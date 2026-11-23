@@ -1,0 +1,260 @@
+# VBA performance patterns
+
+Fix recipes for each checker rule, with the traps that turn a speed-up into
+a behavior change. Sections follow the order of impact.
+
+Contents
+1. Application-state guard (PERF021, PERF022)
+2. Read and write blocks as arrays (PERF002)
+3. Lookups through a Dictionary (PERF007, PERF023)
+4. Building strings (PERF003)
+5. Growing arrays (PERF004)
+6. Deleting rows (PERF005)
+7. Select / Activate / clipboard (PERF001, PERF006)
+8. Whole columns, Evaluate, Calculate, DoEvents (PERF008-010, PERF012, PERF024)
+9. UDFs (PERF013)
+10. Collections and small costs (PERF011, PERF014-020)
+
+## 1. Application-state guard
+
+Turn off what Excel does on every write, and restore it on every exit path,
+including errors. Save the previous values: the caller may already have
+turned them off.
+
+```vba
+Public Sub Report_Build()
+    Dim OldScreen      As Boolean
+    Dim OldEvents      As Boolean
+    Dim OldCalc        As XlCalculation
+
+    OldScreen = Application.ScreenUpdating
+    OldEvents = Application.EnableEvents
+    OldCalc = Application.Calculation
+    On Error GoTo ErrorHandler
+
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    Application.Calculation = xlCalculationManual
+
+    '... work ...
+
+CleanExit:
+    Application.Calculation = OldCalc
+    Application.EnableEvents = OldEvents
+    Application.ScreenUpdating = OldScreen
+    Exit Sub
+
+ErrorHandler:
+    Dim ErrNumber       As Long        'Captured before cleanup resets Err
+    Dim ErrDescription  As String      'Captured before cleanup resets Err
+    ErrNumber = Err.Number
+    ErrDescription = Err.Description
+    Application.Calculation = OldCalc
+    Application.EnableEvents = OldEvents
+    Application.ScreenUpdating = OldScreen
+    Err.Raise ErrNumber, "Report_Build", ErrDescription
+End Sub
+```
+
+Traps
+- Setting `Calculation` fails when no workbook is open; set it after the
+  workbook exists.
+- With calculation manual, cells the macro reads after writing formulas are
+  stale: call `Calculate` (once) or `Range.Calculate` before reading them.
+- `EnableEvents = False` also silences the user's own event handlers the
+  macro may rely on. Check before disabling.
+- A UDF must never change these settings (Excel ignores or errors).
+
+## 2. Read and write blocks as arrays
+
+```vba
+'Slow: two COM calls per row
+For RowIndex = 2 To LastRow
+    Ws.Cells(RowIndex, 3).Value = Ws.Cells(RowIndex, 1).Value * 2
+Next RowIndex
+
+'Fast: one read, one write
+Dim Data As Variant
+Data = Ws.Range(Ws.Cells(2, 1), Ws.Cells(LastRow, 3)).Value2
+For RowIndex = 1 To UBound(Data, 1)
+    Data(RowIndex, 3) = Data(RowIndex, 1) * 2
+Next RowIndex
+Ws.Range(Ws.Cells(2, 1), Ws.Cells(LastRow, 3)).Value2 = Data
+```
+
+Typical gain: 10x-1000x on thousands of rows.
+
+Traps
+- `Range.Value` returns a **1-based 2-D** array `(row, column)`, even for one
+  column. A **single cell** returns a scalar, not an array: guard with
+  `If Rng.CountLarge = 1 Then`.
+- `.Value2` returns dates as Double and currency as Double; `.Value`
+  returns `Date` / `Currency`. Use the one the original code observed, or
+  convert explicitly. Writing a Double back to a date-formatted cell keeps
+  the format, so writing is usually safe either way.
+- Writing the array back writes **every** cell of the block: formulas in it
+  become values. Write back only the columns you changed, or read
+  `.Formula` for columns that hold formulas.
+- `.Text` (the displayed string) has no array form; if the original read
+  `.Text`, reproduce the formatting with `Format$` or keep the per-cell
+  read and say why.
+- Error cells come back as `Variant/Error` (`IsError(Data(r, c))`): the
+  original per-cell code may have raised a type mismatch there; keep the
+  same outcome.
+- Multi-area ranges (`Union`) return only the first area.
+- Formatting (`.Font`, `.Interior`, `.NumberFormat`) has no array form:
+  apply it to the whole block at once, or to a `Union` of the cells, or use
+  conditional formatting / a style.
+
+## 3. Lookups through a Dictionary
+
+```vba
+'Slow: rows x table
+For RowIndex = 1 To UBound(Data, 1)
+    Data(RowIndex, 2) = Application.VLookup(Data(RowIndex, 1), Table, 2, False)
+Next RowIndex
+
+'Fast: build an index once
+Dim Index As Object, Key As Variant, TableData As Variant, T As Long
+Set Index = CreateObject("Scripting.Dictionary")
+Index.CompareMode = vbTextCompare             'VLookup is case-insensitive
+TableData = Table.Value2
+For T = 1 To UBound(TableData, 1)
+    Key = TableData(T, 1)
+    If Not Index.Exists(Key) Then Index.Add Key, TableData(T, 2)  'first match wins, like VLookup
+Next T
+For RowIndex = 1 To UBound(Data, 1)
+    If Index.Exists(Data(RowIndex, 1)) Then
+        Data(RowIndex, 2) = Index(Data(RowIndex, 1))
+    Else
+        Data(RowIndex, 2) = CVErr(xlErrNA)   'what Application.VLookup returned
+    End If
+Next RowIndex
+```
+
+Traps
+- Keep first-match semantics (`If Not .Exists`), case sensitivity
+  (`CompareMode` before the first `Add`), and the not-found result
+  (`Application.VLookup` returns an error value; `WorksheetFunction.VLookup`
+  raises error 1004).
+- Keys of different types differ: `1` (Double) and `"1"` (String) are
+  different keys; cell numbers come back as Double. Normalize with `CStr`
+  or `CDbl` on both sides if the original lookup matched across types.
+- `Scripting.Dictionary` is Windows-only. On Mac, use a sorted array plus
+  binary search or a Collection with keys.
+- Approximate-match lookups (`VLookup(..., True)`) need a sorted array and a
+  binary search instead.
+
+## 4. Building strings
+
+```vba
+'Slow: copies the whole string every pass
+For Item = 1 To Count
+    Csv = Csv & Values(Item) & ","
+Next Item
+
+'Fast: collect parts, join once
+Dim Parts() As String
+ReDim Parts(1 To Count)
+For Item = 1 To Count
+    Parts(Item) = Values(Item)
+Next Item
+Csv = VBA.Join(Parts, ",") & ","
+```
+
+For character-by-character building (escaping, parsing), pre-size a buffer
+with `Space$(n)` and fill it with the `Mid$` statement, then `Left$` to the
+used length. Matters from a few thousand concatenations upward; below that,
+leave it.
+
+## 5. Growing arrays
+
+`ReDim Preserve` copies the array. Size it once when the count is known
+(rows in the source block is an upper bound), and trim once at the end. When
+unknown, double the capacity when full:
+
+```vba
+If Used > UBound(Buffer) Then ReDim Preserve Buffer(1 To 2 * UBound(Buffer))
+```
+
+Only the **last** dimension of a multi-dimensional array can be preserved;
+build rows-as-columns or use a 1-D array per column if needed.
+
+## 6. Deleting rows
+
+Deleting inside a loop shifts the sheet each time (and forces a backwards
+loop to stay correct). Instead:
+
+- collect the rows with `Union` and delete once:
+  `If Doomed Is Nothing Then Set Doomed = Cell Else Set Doomed = Union(Doomed, Cell)`,
+  then `Doomed.EntireRow.Delete` (Union gets slow beyond a few thousand
+  areas: sort first so the rows are contiguous, or use the next option);
+- or rebuild the kept rows in an array, clear the block and write the array
+  back (loses formulas and formats in the block - say so);
+- or `AutoFilter` on the criterion and delete the visible rows.
+
+## 7. Select / Activate / clipboard
+
+```vba
+'Slow: recorder style
+Sheets("Data").Select
+Range("A1:D100").Select
+Selection.Copy
+Sheets("Out").Select
+Range("A1").PasteSpecial xlPasteValues
+
+'Fast: references, no clipboard
+With ThisWorkbook.Worksheets("Data").Range("A1:D100")
+    ThisWorkbook.Worksheets("Out").Range("A1").Resize(.Rows.Count, .Columns.Count).Value2 = .Value2
+End With
+```
+
+`Src.Copy Destination:=Dest` copies formats and formulas without the
+clipboard. Keep `Activate`/`Select` when the macro's purpose is to leave the
+user on a given sheet or cell (once, at the end), or to restore the user's
+selection.
+
+## 8. Whole columns, Evaluate, Calculate, DoEvents
+
+- Bound ranges to the data: `Ws.Cells(Ws.Rows.Count, 1).End(xlUp).Row`,
+  `CurrentRegion`, `ListObject.DataBodyRange`. `Range("A:A").Value` reads
+  1,048,576 cells.
+- `Evaluate` parses a formula each call. One `Evaluate` over a whole block
+  (an array formula) can replace a loop; one per row cannot.
+- `Calculate` once after the loop, or `Ws.Range(...).Calculate` for the
+  part that matters.
+- `DoEvents` keeps Excel responsive but costs per call: throttle with
+  `If Counter Mod 500 = 0 Then DoEvents`. A status-bar update
+  (`Application.StatusBar`) per row is the same problem: throttle it too.
+- `Do While Counter <= Col.Count` re-reads `Count` every pass; `For` bounds
+  are read once.
+
+## 9. UDFs
+
+- `Application.Volatile` recalculates the function on every change anywhere
+  in the workbook. Make every input an argument instead, so Excel's
+  dependency tree tracks it. Removing Volatile changes **when** the function
+  recalculates: if it reads something not passed as an argument (another
+  sheet by name, `Now`, a file), it will show stale values. Propose, don't
+  impose.
+- A UDF that takes a `Range` and loops `Cells` should read `Rng.Value2` once.
+- Return an array (dynamic-array spill, or array-entered) instead of
+  calling the UDF once per cell when the inputs are shared.
+- Cache expensive, input-independent setup in module-level `Static`/state
+  (calendars, lookup tables), with a clear invalidation rule.
+- Excel may call a UDF with uncalculated arguments (`IsEmpty` while the
+  dependency is pending) and calls it again later: keep it cheap to fail
+  fast.
+
+## 10. Collections and small costs
+
+- `Col(i)` / `Col.Item(i)` on a `Collection` walks from the head: use
+  `For Each`, or copy to an array once. Keyed access `Col(Key)` is fine.
+- `Dim X As Long` not `Integer`; declare every variable's type (`Dim A As
+  Long, B As Long`, not `Dim A, B As Long`).
+- In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`), avoid
+  `IIf`, avoid `Dim X As New T`, avoid `Debug.Print`, and hoist
+  `CreateObject` out of the loop.
+- `For Each` over a Collection or a Range is fast; over an array it is
+  slower than an indexed `For` with `LBound`/`UBound`.
+- These rarely matter outside loops that run tens of thousands of times.

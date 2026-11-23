@@ -1,0 +1,599 @@
+#!/usr/bin/env python3
+"""Static performance checker for exported VBA source (.bas, .cls, .frm).
+
+Finds the code shapes that usually make VBA slow: Excel object-model calls
+inside loops, Select/Activate, quadratic string building, ReDim Preserve in
+a loop, row deletion in a loop, clipboard copies, lookups repeated per row,
+volatile UDFs, missing application-state guards, and a few cheaper slips
+(implicit Variants, Integer, Variant string functions).
+
+It is a heuristic: it reads text, not a compiled project, so it cannot know
+the type of an expression. Every finding is a lead to confirm by reading the
+code, not a verdict. Silence a confirmed false positive with a trailing
+comment ``'perf-ignore`` (all rules) or ``'perf-ignore: PERF002, PERF016``.
+
+Usage:
+    python check_vba_perf.py <files or folders> [--json] [--min-severity LOW]
+                             [--fail-on HIGH] [--list-rules]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+SEVERITIES = ("INFO", "LOW", "MEDIUM", "HIGH")
+VBA_EXTENSIONS = {".bas", ".cls", ".frm"}
+
+RULES: dict[str, tuple[str, str]] = {
+    "PERF001": ("Select / Activate / Selection",
+                "Work on object references (Set Rng = Ws.Range(...)) instead "
+                "of selecting; Select/Activate repaint and switch context."),
+    "PERF002": ("Excel object-model access inside a loop",
+                "Each Range/Cells/.Value call crosses into Excel (COM). Read "
+                "the block once into a Variant array (Arr = Rng.Value2), loop "
+                "over the array, write it back once."),
+    "PERF003": ("String built by repeated concatenation in a loop",
+                "S = S & X copies the whole string every pass (quadratic). "
+                "Collect parts in an array and VBA.Join them, or use a "
+                "pre-sized buffer with the Mid$ statement."),
+    "PERF004": ("ReDim Preserve inside a loop",
+                "Each ReDim Preserve copies the array. Size it once (upper "
+                "bound known), or grow geometrically (double) and trim once "
+                "at the end."),
+    "PERF005": ("Rows/cells deleted or inserted inside a loop",
+                "Each Delete/Insert shifts the sheet and recalculates. Build "
+                "one Union range (or filter/sort) and delete once, or rebuild "
+                "the block in an array and write it back."),
+    "PERF006": ("Clipboard copy / paste",
+                "Copy/PasteSpecial go through the clipboard. For values use "
+                "Dest.Value2 = Src.Value2 (same size); for formats use "
+                "Src.Copy Destination:=Dest."),
+    "PERF007": ("Lookup repeated inside a loop",
+                "VLookup/Match/Find/CountIf per row is O(rows x table). Load "
+                "the table once into a Scripting.Dictionary (key -> row or "
+                "value) and look up in memory."),
+    "PERF008": ("Evaluate / [A1] shorthand inside a loop",
+                "Evaluate parses a formula string on every call. Compute in "
+                "VBA or evaluate once over the whole block."),
+    "PERF009": ("DoEvents on every iteration",
+                "DoEvents yields to Windows each pass. Throttle it: "
+                "If Counter Mod 1000 = 0 Then DoEvents."),
+    "PERF010": ("Calculate inside a loop",
+                "Recalculating per iteration multiplies the cost. Calculate "
+                "once after the loop, or restrict to the range that needs it."),
+    "PERF011": ("Object created inside a loop",
+                "CreateObject/New per iteration allocates each pass. Create "
+                "once before the loop and reset (e.g. Dict.RemoveAll) if "
+                "possible."),
+    "PERF012": ("Whole-column or whole-row reference",
+                "\"A:A\" / \"1:1\" spans 1,048,576 cells or 16,384 columns. "
+                "Bound the range to the used block (End(xlUp), "
+                "CurrentRegion, a ListObject)."),
+    "PERF013": ("Volatile UDF",
+                "Application.Volatile recalculates the function on every "
+                "change anywhere in the workbook. Pass every input as an "
+                "argument and drop Volatile unless the result really depends "
+                "on something Excel cannot see."),
+    "PERF014": ("Implicit Variant declaration",
+                "In 'Dim A, B As Long' only B is Long; A is Variant. Declare "
+                "the type of every variable (Variants are slower and hide "
+                "type errors)."),
+    "PERF015": ("Integer instead of Long",
+                "Integer gives no speed gain on 32/64-bit VBA (it is widened "
+                "to Long) and overflows at 32,767 - a real risk for row "
+                "counters. Use Long."),
+    "PERF016": ("Variant string function in a loop",
+                "Left/Mid/Trim/UCase... return Variant; the $ forms "
+                "(VBA.Mid$, VBA.Trim$) return String and avoid a conversion "
+                "per call."),
+    "PERF017": ("Dim ... As New (auto-instancing)",
+                "Every use of an auto-instancing variable checks whether it "
+                "is Nothing first. Dim X As T, then Set X = New T once."),
+    "PERF018": ("IIf inside a loop",
+                "IIf evaluates both branches and returns Variant. Use "
+                "If ... Then ... Else in hot loops."),
+    "PERF019": ("Collection read by index inside a For loop",
+                "Col(i) / Col.Item(i) walks the linked list from the start "
+                "(O(n) per read, O(n^2) per loop). Use For Each, or copy to "
+                "an array."),
+    "PERF020": ("Debug.Print inside a loop",
+                "Writing to the Immediate window per pass is slow and the "
+                "window truncates at ~200 lines. Log once, or behind a flag."),
+    "PERF021": ("Sheet writes in a loop without an application-state guard",
+                "Set ScreenUpdating = False, Calculation = "
+                "xlCalculationManual and EnableEvents = False before the "
+                "loop, and restore all three on the exit AND error paths."),
+    "PERF022": ("Application state changed but not restored",
+                "ScreenUpdating/Calculation/EnableEvents is turned off but "
+                "no restore was found anywhere in the module. Restore on the clean "
+                "exit and in the error handler."),
+    "PERF023": ("Deeply nested loops",
+                "Three or more nested loops: check the algorithmic "
+                "complexity. A Dictionary index or a sort+single pass often "
+                "removes a whole loop level."),
+    "PERF024": ("Loop condition re-evaluated each pass",
+                "A Do/While condition is evaluated every iteration (unlike "
+                "For bounds). Cache Count/UBound/Range reads in a variable "
+                "before the loop."),
+}
+
+DEFAULT_SEVERITY = {
+    "PERF001": "MEDIUM", "PERF002": "HIGH", "PERF003": "HIGH",
+    "PERF004": "HIGH", "PERF005": "HIGH", "PERF006": "MEDIUM",
+    "PERF007": "HIGH", "PERF008": "MEDIUM", "PERF009": "MEDIUM",
+    "PERF010": "HIGH", "PERF011": "LOW", "PERF012": "MEDIUM",
+    "PERF013": "MEDIUM", "PERF014": "LOW", "PERF015": "LOW",
+    "PERF016": "LOW", "PERF017": "LOW", "PERF018": "LOW",
+    "PERF019": "MEDIUM", "PERF020": "LOW", "PERF021": "MEDIUM",
+    "PERF022": "MEDIUM", "PERF023": "INFO", "PERF024": "LOW",
+}
+
+
+@dataclass
+class Finding:
+    file: str
+    line: int
+    rule: str
+    severity: str
+    title: str
+    hint: str
+    code: str
+    procedure: str = ""
+
+
+@dataclass
+class Statement:
+    line: int          # physical line number (1-based) of the logical line
+    text: str          # code, comments removed, string contents blanked
+    raw: str           # code, comments removed, strings kept
+    suppress: set = field(default_factory=set)   # rule ids, or {"*"}
+
+
+@dataclass
+class Loop:
+    kind: str                  # FOR / DO / WHILE
+    counter: str = ""
+    count_source: str = ""     # X in "For i = 1 To X.Count"
+
+
+# --------------------------------------------------------------------------
+# Lexing
+# --------------------------------------------------------------------------
+
+def split_comment(line: str) -> tuple[str, str]:
+    """Return (code, comment) splitting at the first apostrophe outside a
+    string literal. Handles Rem at statement start."""
+    in_string = False
+    for index, char in enumerate(line):
+        if char == '"':
+            in_string = not in_string
+        elif char == "'" and not in_string:
+            return line[:index], line[index + 1:]
+    if re.match(r"^\s*Rem(\s|$)", line, re.IGNORECASE):
+        return "", line
+    return line, ""
+
+
+def blank_strings(code: str) -> str:
+    """Replace string literal contents with nothing, keeping the quotes."""
+    return re.sub(r'"[^"]*"', '""', code)
+
+
+def split_statements(code: str) -> list[str]:
+    """Split a logical line on ':' separators outside strings (not ':=')."""
+    parts, current, in_string = [], [], False
+    for index, char in enumerate(code):
+        if char == '"':
+            in_string = not in_string
+        if (char == ":" and not in_string
+                and not code[index + 1:index + 2] == "="):
+            parts.append("".join(current))
+            current = []
+            continue
+        current.append(char)
+    parts.append("".join(current))
+    return [part for part in parts if part.strip()]
+
+
+def parse_suppress(comment: str) -> set:
+    match = re.search(r"perf-ignore(?:\s*:\s*([A-Z0-9 ,]+))?", comment,
+                      re.IGNORECASE)
+    if not match:
+        return set()
+    if not match.group(1):
+        return {"*"}
+    return {rule.strip().upper() for rule in match.group(1).split(",")
+            if rule.strip()}
+
+
+def read_statements(path: Path) -> list[Statement]:
+    raw_bytes = path.read_bytes()
+    try:
+        text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw_bytes.decode("cp1252", errors="replace")
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+    # Skip the .frm designer block and the Attribute header: code starts
+    # after the first run of Attribute lines.
+    start = next((i for i, l in enumerate(lines)
+                  if l.startswith("Attribute ")), 0)
+    while start < len(lines) and lines[start].startswith("Attribute "):
+        start += 1
+
+    statements: list[Statement] = []
+    buffer_code, buffer_comment, first_line = [], [], None
+    for number, line in enumerate(lines[start:], start=start + 1):
+        code, comment = split_comment(line)
+        if first_line is None:
+            first_line = number
+        buffer_comment.append(comment)
+        stripped = code.rstrip()
+        if stripped.endswith(" _") or stripped == "_":
+            buffer_code.append(stripped[:-1])
+            continue
+        buffer_code.append(code)
+        logical = " ".join(part.strip() for part in buffer_code)
+        suppress = parse_suppress(" ".join(buffer_comment))
+        for part in split_statements(logical):
+            raw = part.strip()
+            raw = re.sub(r"^\d+\s+", "", raw)       # numeric line label
+            statements.append(Statement(first_line, blank_strings(raw), raw,
+                                        suppress))
+        buffer_code, buffer_comment, first_line = [], [], None
+    return statements
+
+
+# --------------------------------------------------------------------------
+# Patterns
+# --------------------------------------------------------------------------
+
+I = re.IGNORECASE
+PROC_START = re.compile(
+    r"^(?:(?:Public|Private|Friend)\s+)?(?:Static\s+)?"
+    r"(Sub|Function|Property\s+(?:Get|Let|Set))\s+(\w+)", I)
+PROC_END = re.compile(r"^End\s+(Sub|Function|Property)\b", I)
+FOR_START = re.compile(
+    r"^For\s+(?:Each\s+(\w+)|(\w+)\s*=.*?\bTo\b\s*(.+?)(?:\s+Step\b.*)?$)", I)
+NEXT = re.compile(r"^Next\b(.*)$", I)
+DO_START = re.compile(r"^Do\b(.*)$", I)
+LOOP_END = re.compile(r"^Loop\b(.*)$", I)
+WHILE_START = re.compile(r"^While\b", I)
+WEND = re.compile(r"^Wend\b", I)
+
+SELECT_ACTIVATE = re.compile(r"\.(Select|Activate)\b(?!\s*=)", I)
+SELECTION_READ = re.compile(r"\bSelection\b|\bActiveCell\b", I)
+OBJECT_MODEL = re.compile(
+    r"\b(Cells|Range)\s*\(|\.(Value2?|Formula\w*|Offset|Resize|Interior|"
+    r"Font|NumberFormat\w*|HasFormula)\b", I)
+SHEET_WRITE = re.compile(
+    r"^(?!(?:If|ElseIf|Do|Loop|While|Case|Select|For|Debug)\b)"
+    r"[\w.()\s,]*?(?:\b(?:Cells|Range)\s*\([^=]*\)[\w.]*|"
+    r"\.(?:Value2?|Formula\w*))\s*=", I)
+CONCAT = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=\s*\1\s*&", I)
+REDIM_PRESERVE = re.compile(r"^ReDim\s+Preserve\b", I)
+DELETE_INSERT = re.compile(
+    r"\b(?:Rows|Columns|Cells|Range|EntireRow|EntireColumn)\b.*"
+    r"\.(?:Delete|Insert)\b|\.(?:Delete|Insert)\s+Shift\s*:=", I)
+CLIPBOARD = re.compile(r"\.(Copy|Cut)\s*$|\.(PasteSpecial|Paste)\b", I)
+LOOKUP = re.compile(
+    r"\b(?:WorksheetFunction|Application)\s*\.\s*"
+    r"(VLookup|HLookup|XLookup|Match|XMatch|Index|CountIfs?|SumIfs?|"
+    r"AverageIfs?|Lookup)\b|\.(Find|FindNext)\s*\(", I)
+EVALUATE = re.compile(r"\bEvaluate\s*\(|\[[A-Za-z]{1,3}\$?\d+\]", I)
+DOEVENTS = re.compile(r"\bDoEvents\b", I)
+CALCULATE = re.compile(r"\.Calculate(Full)?\b|^Calculate\b", I)
+CREATE_OBJECT = re.compile(r"\bCreateObject\s*\(|=\s*New\s+\w", I)
+WHOLE_COL_ROW_LITERAL = re.compile(
+    r"\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+", I)
+WHOLE_COL_ROW = re.compile(
+    r"\.Entire(?:Column|Row)\.(?:Value|Formula|ClearContents|Find|"
+    r"SpecialCells)\b", I)
+VOLATILE = re.compile(r"\bApplication\.Volatile\b(?!\s*\(?\s*False)", I)
+DECLARATION = re.compile(
+    r"^(?:Dim|Private|Public|Static|Global)\s+(?!Const\b|Sub\b|Function\b|"
+    r"Property\b|Declare\b|Enum\b|Type\b|Event\b|WithEvents\s+\w+\s+As\b)"
+    r"(?:WithEvents\s+)?(.+)$", I)
+AS_INTEGER = re.compile(r"\bAs\s+Integer\b", I)
+AS_NEW = re.compile(r"\bAs\s+New\b", I)
+VARIANT_STRFUNC = re.compile(
+    r"(?<![\w.$])(?:VBA\.)?(Left|Right|Mid|Trim|LTrim|RTrim|UCase|LCase|"
+    r"Space|Chr|ChrW|Format|Hex|Oct)\s*\(", I)
+IIF = re.compile(r"\bIIf\s*\(", I)
+DEBUG_PRINT = re.compile(r"^Debug\.Print\b", I)
+STATE_OFF = re.compile(
+    r"\b(ScreenUpdating|EnableEvents)\s*=\s*False\b|"
+    r"\bCalculation\s*=\s*(xlCalculationManual|-4135)\b", I)
+STATE_ON = {
+    "screenupdating": re.compile(r"\bScreenUpdating\s*=\s*(True|\w+)", I),
+    "enableevents": re.compile(r"\bEnableEvents\s*=\s*(True|\w+)", I),
+    "calculation": re.compile(
+        r"\bCalculation\s*=\s*(?!xlCalculationManual\b|-4135\b)\w+", I),
+}
+WRITE_GUARD = re.compile(r"\bScreenUpdating\s*=\s*False\b", I)
+
+
+# --------------------------------------------------------------------------
+# Analysis
+# --------------------------------------------------------------------------
+
+def declared_names_without_type(declaration: str) -> list[str]:
+    """Names in a Dim list with no 'As' clause (ignores type suffixes)."""
+    names, depth, current = [], 0, []
+    for char in declaration:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        if char == "," and depth == 0:
+            names.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    names.append("".join(current))
+    untyped = []
+    for item in names:
+        item = item.strip()
+        if not item or re.search(r"\bAs\b", item, I):
+            continue
+        match = re.match(r"(\w+[%&!#@$]?)", item)
+        if match and not re.search(r"[%&!#@$]$", match.group(1)):
+            untyped.append(match.group(1))
+    return untyped
+
+
+def check_file(path: Path) -> list[Finding]:
+    findings: list[Finding] = []
+    statements = read_statements(path)
+    procedure = ""
+    loops: list[Loop] = []
+    proc_has_write_in_loop: Statement | None = None
+    proc_has_guard = False
+    proc_state_off: dict[str, Statement] = {}
+    proc_state_on: set[str] = set()
+    reported_depth = False
+
+    def add(rule: str, stmt: Statement, severity: str | None = None) -> None:
+        if "*" in stmt.suppress or rule in stmt.suppress:
+            return
+        if any(f.rule == rule and f.line == stmt.line for f in findings):
+            return
+        title, hint = RULES[rule]
+        findings.append(Finding(str(path), stmt.line, rule,
+                                severity or DEFAULT_SEVERITY[rule], title,
+                                hint, stmt.raw[:120], procedure))
+
+    state_off: list[tuple[str, Statement, str]] = []
+    state_on: set[str] = set()
+
+    def close_procedure(stmt: Statement) -> None:
+        if proc_has_write_in_loop is not None and not proc_has_guard:
+            add("PERF021", proc_has_write_in_loop)
+        for key, off_stmt in proc_state_off.items():
+            state_off.append((key, off_stmt, procedure))
+        state_on.update(proc_state_on)
+
+    for stmt in statements:
+        code = stmt.text.strip()
+        if not code:
+            continue
+
+        start = PROC_START.match(code)
+        if start and not code.lower().startswith(("declare", "end")):
+            procedure = start.group(2)
+            loops = []
+            proc_has_write_in_loop = None
+            proc_has_guard = False
+            proc_state_off, proc_state_on = {}, set()
+            reported_depth = False
+            continue
+        if PROC_END.match(code):
+            close_procedure(stmt)
+            procedure = ""
+            loops = []
+            continue
+
+        # Declarations (module level and inside procedures)
+        declaration = DECLARATION.match(code)
+        if declaration and not PROC_START.match(code):
+            body = declaration.group(1)
+            if declared_names_without_type(body):
+                add("PERF014", stmt)
+            if AS_INTEGER.search(body):
+                add("PERF015", stmt)
+            if AS_NEW.search(body):
+                add("PERF017", stmt)
+            continue
+        if procedure and AS_INTEGER.search(code) and start:
+            add("PERF015", stmt)
+
+        if not procedure:
+            continue
+
+        # Loop structure
+        header_is_for = False
+        condition_each_pass = False
+        closing = 0
+        match_for = FOR_START.match(code)
+        if match_for:
+            counter = match_for.group(2) or match_for.group(1) or ""
+            bound = (match_for.group(3) or "").strip()
+            count_source = ""
+            count_match = re.match(r"([\w.]+)\.Count\b", bound, I)
+            if count_match:
+                count_source = count_match.group(1)
+            loops.append(Loop("FOR", counter, count_source))
+            header_is_for = True
+        elif DO_START.match(code):
+            loops.append(Loop("DO"))
+            condition_each_pass = bool(DO_START.match(code).group(1).strip())
+        elif WHILE_START.match(code):
+            loops.append(Loop("WHILE"))
+            condition_each_pass = True
+        else:
+            next_match = NEXT.match(code)
+            if next_match:
+                counters = [c for c in next_match.group(1).split(",")
+                            if c.strip()]
+                closing = max(1, len(counters))
+            elif LOOP_END.match(code):
+                closing = 1
+                condition_each_pass = bool(
+                    LOOP_END.match(code).group(1).strip())
+            elif WEND.match(code):
+                closing = 1
+
+        in_loop = bool(loops) and not header_is_for
+        depth = len(loops)
+
+        if depth >= 3 and not reported_depth:
+            add("PERF023", stmt)
+            reported_depth = True
+
+        # Rules that apply anywhere in a procedure
+        if SELECT_ACTIVATE.search(code):
+            add("PERF001", stmt, "HIGH" if in_loop else None)
+        elif SELECTION_READ.search(code):
+            add("PERF001", stmt, "MEDIUM" if in_loop else "LOW")
+        if CLIPBOARD.search(code):
+            add("PERF006", stmt, "HIGH" if in_loop else None)
+        if WHOLE_COL_ROW.search(code) or any(
+                WHOLE_COL_ROW_LITERAL.fullmatch(literal)
+                for literal in re.findall(r'"([^"]*)"', stmt.raw)):
+            add("PERF012", stmt)
+        if VOLATILE.search(code):
+            add("PERF013", stmt)
+        if WRITE_GUARD.search(code):
+            proc_has_guard = True
+        off = STATE_OFF.search(code)
+        if off:
+            key = (off.group(1) or "calculation").lower()
+            proc_state_off.setdefault(key, stmt)
+        else:
+            for key, pattern in STATE_ON.items():
+                if pattern.search(code) and not STATE_OFF.search(code):
+                    proc_state_on.add(key)
+
+        # Rules that apply inside loops (including Do/While conditions)
+        if in_loop:
+            if OBJECT_MODEL.search(code):
+                add("PERF002", stmt)
+            if SHEET_WRITE.search(code) and proc_has_write_in_loop is None:
+                proc_has_write_in_loop = stmt
+            if CONCAT.search(code):
+                add("PERF003", stmt)
+            if REDIM_PRESERVE.search(code):
+                add("PERF004", stmt)
+            if DELETE_INSERT.search(code):
+                add("PERF005", stmt)
+            if LOOKUP.search(code):
+                add("PERF007", stmt)
+            if EVALUATE.search(code):
+                add("PERF008", stmt)
+            if DOEVENTS.search(code) and not re.search(r"\bMod\b", code, I):
+                add("PERF009", stmt)
+            if CALCULATE.search(code):
+                add("PERF010", stmt)
+            if CREATE_OBJECT.search(code):
+                add("PERF011", stmt)
+            if VARIANT_STRFUNC.search(code):
+                add("PERF016", stmt)
+            if IIF.search(code):
+                add("PERF018", stmt)
+            if DEBUG_PRINT.search(code):
+                add("PERF020", stmt)
+            for loop in loops:
+                if loop.kind == "FOR" and loop.count_source and loop.counter:
+                    source = re.escape(loop.count_source)
+                    counter = re.escape(loop.counter)
+                    if re.search(rf"\b{source}(?:\.Item)?\s*\(\s*{counter}"
+                                 rf"\s*\)", code, I):
+                        add("PERF019", stmt)
+            if condition_each_pass and re.search(
+                    r"\.Count\b|\bUBound\s*\(|\bLen\s*\(", code, I):
+                add("PERF024", stmt)
+
+        for _ in range(closing):
+            if loops:
+                loops.pop()
+
+    # A restore may live in a shared cleanup helper, so look module-wide.
+    for key, off_stmt, procedure in state_off:
+        if key not in state_on:
+            add("PERF022", off_stmt)
+
+    return findings
+
+
+# --------------------------------------------------------------------------
+# CLI
+# --------------------------------------------------------------------------
+
+def collect(paths: list[str]) -> list[Path]:
+    files: list[Path] = []
+    for item in paths:
+        path = Path(item)
+        if path.is_dir():
+            files.extend(sorted(p for p in path.rglob("*")
+                                if p.suffix.lower() in VBA_EXTENSIONS))
+        elif path.is_file():
+            files.append(path)
+        else:
+            print(f"warning: {item} not found", file=sys.stderr)
+    return files
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("paths", nargs="*", help="files or folders")
+    parser.add_argument("--json", action="store_true", help="JSON output")
+    parser.add_argument("--min-severity", default="LOW",
+                        choices=SEVERITIES, help="hide lower findings")
+    parser.add_argument("--fail-on", choices=SEVERITIES,
+                        help="exit 1 if a finding at this level or above")
+    parser.add_argument("--list-rules", action="store_true")
+    args = parser.parse_args(argv)
+
+    if args.list_rules:
+        for rule, (title, hint) in RULES.items():
+            print(f"{rule} [{DEFAULT_SEVERITY[rule]}] {title}\n    {hint}")
+        return 0
+    if not args.paths:
+        parser.error("give at least one file or folder")
+
+    floor = SEVERITIES.index(args.min_severity)
+    findings = [f for path in collect(args.paths) for f in check_file(path)
+                if SEVERITIES.index(f.severity) >= floor]
+    findings.sort(key=lambda f: (f.file, f.line, f.rule))
+
+    if args.json:
+        print(json.dumps([asdict(f) for f in findings], indent=2))
+    else:
+        current = None
+        for f in findings:
+            if f.file != current:
+                current = f.file
+                print(f"\n{current}")
+            where = f" in {f.procedure}" if f.procedure else ""
+            print(f"  {f.line:>5}  {f.severity:<6} {f.rule}  {f.title}{where}")
+            print(f"         | {f.code}")
+        counts = {s: sum(1 for f in findings if f.severity == s)
+                  for s in reversed(SEVERITIES)}
+        summary = ", ".join(f"{n} {s}" for s, n in counts.items() if n)
+        print(f"\n{len(findings)} finding(s){': ' + summary if summary else ''}")
+        print("Run with --list-rules for the fix behind each rule.")
+
+    if args.fail_on:
+        gate = SEVERITIES.index(args.fail_on)
+        if any(SEVERITIES.index(f.severity) >= gate for f in findings):
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

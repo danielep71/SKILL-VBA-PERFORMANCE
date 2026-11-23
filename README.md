@@ -1,0 +1,148 @@
+<div align="center">
+
+# ⚡ VBA-PERFORMANCE
+
+**Find what makes VBA slow, fix it without changing results, measure the gain.**
+
+[![Plugin](https://img.shields.io/badge/plugin-v1.0.0-6f42c1?style=for-the-badge)](.claude-plugin/plugin.json)
+[![VBA](https://img.shields.io/badge/VBA-.bas%20%C2%B7%20.cls%20%C2%B7%20.frm-217346?style=for-the-badge)](skills/vba-performance/references/M_PerfTimer.bas)
+[![Python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB?style=for-the-badge&logo=python&logoColor=white)](skills/vba-performance/scripts/check_vba_perf.py)
+[![EOL](https://img.shields.io/badge/line%20endings-CRLF-555555?style=for-the-badge)](.gitattributes)
+[![License](https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge)](LICENSE)
+
+[✨ Features](#-features) ·
+[📁 Layout](#-layout) ·
+[🔍 Checker](#-the-checker) ·
+[⏱️ Measure](#️-measure-in-excel) ·
+[🚀 Release](#-release-a-new-version) ·
+[💻 Local install](#-local-only-install)
+
+</div>
+
+---
+
+## ✨ Features
+
+| | Step | In short |
+|---|---|---|
+| 🔍 | **Static scan** | 24 rules for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
+| 🎯 | **Hot-path triage** | Findings ranked by how often the code runs; a slow line that runs five times is dismissed, with the reason |
+| 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one `Union` delete, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
+| ⏱️ | **Measured gain** | `M_PerfTimer.bas`: section timers and an old-versus-new benchmark (median of several runs) in the Immediate window |
+| 🛡️ | **Behavior preserving** | Same results, same errors, same sheet state on exit; a fix that changes behavior is proposed, not applied |
+
+## 📁 Layout
+
+```text
+vba-performance/
+├── .claude-plugin/
+│   ├── marketplace.json            🛒 lets claude.ai sync the plugin from this repo
+│   └── plugin.json                 📦 name, version, description
+├── skills/
+│   └── vba-performance/
+│       ├── SKILL.md                📘 the workflow and the report format
+│       ├── references/
+│       │   ├── patterns.md         🧰 fix recipe and traps for each rule
+│       │   └── M_PerfTimer.bas     ⏱️ timing module to import into Excel
+│       └── scripts/
+│           └── check_vba_perf.py   🔍 static checker
+├── tests/
+│   ├── fixtures/M_Slow.bas         🐢 a deliberately slow module
+│   └── test_check_vba_perf.py      🧪 checker tests
+└── tools/
+    └── build_plugin.py             🛠️ builds the uploadable ZIP
+```
+
+## 🔍 The checker
+
+```powershell
+python skills\vba-performance\scripts\check_vba_perf.py src\                          # report
+python skills\vba-performance\scripts\check_vba_perf.py src\ --min-severity MEDIUM    # hide LOW
+python skills\vba-performance\scripts\check_vba_perf.py src\ --json                   # for tools
+python skills\vba-performance\scripts\check_vba_perf.py --list-rules                  # every rule and its fix
+```
+
+| Level | Flags |
+|---|---|
+| 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font`... inside a loop · `S = S & X` in a loop · `ReDim Preserve` in a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Calculate` in a loop · `Select` / `Activate` or clipboard in a loop |
+| 🟠 **MEDIUM** | `.Select` / `.Activate` · `.Copy` / `.Paste` / `.PasteSpecial` · `Evaluate` / `[A1]` in a loop · `DoEvents` every iteration · whole column / row (`"A:A"`) · `Application.Volatile` · `Collection(i)` by index in a loop · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored |
+| 🟡 **LOW** | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Debug.Print` / `CreateObject` in a loop · `Do While` condition with `.Count` / `UBound` · `Selection` / `ActiveCell` reads |
+| ⚪ **INFO** | three or more nested loops |
+
+The checker reads text, not a compiled project: it does not know types or data
+sizes, and it does not follow calls into helpers. Every finding is a lead to
+confirm. Silence a confirmed false positive with a trailing `'perf-ignore` or
+`'perf-ignore: PERF002, PERF016`. `--fail-on HIGH` exits `1` when a finding at
+that level or above remains.
+
+Tests (standard library only):
+
+```powershell
+python -m unittest discover -s tests
+```
+
+## ⏱️ Measure in Excel
+
+Import `skills\vba-performance\references\M_PerfTimer.bas` into the workbook
+(**VBE > File > Import File**), then in the Immediate window (**Ctrl+G**):
+
+```vb
+M_Perf_Compare "Report_BuildOld", "Report_BuildNew", 5, "Data_Reset"
+```
+
+It runs each macro once untimed, then five timed runs (calling `Data_Reset`
+before each, when given), and prints both medians and the speed-up. For one
+procedure, wrap blocks in `M_Perf_Start "label"` / `M_Perf_Stop "label"` and
+call `M_Perf_Report`. Remove the module when the measurement is done.
+
+## 🚀 Release a new version
+
+1. ✏️ Change the skill under `skills/vba-performance/`.
+2. 🔢 Raise `version` in `.claude-plugin/plugin.json` (for example 1.0.0 to
+   1.0.1) and the **plugin** badge at the top of this file. The build stops
+   if the two differ.
+3. 🔀 Merge into `main`.
+4. 🔄 On claude.ai, **Manage marketplaces > Check for updates** to pull the
+   new version now; only a raised version reaches users.
+5. 🆕 Open a new session: a running session keeps the version it started
+   with.
+
+### ☁️ One-time setup on claude.ai
+
+**Customize > Plugins > Add > Add marketplace**, enter
+`danielep71/SKILL-VBA-PERFORMANCE` and turn on **Sync automatically**. Then
+open the plugin `vba-performance` and press **Add**: until then it is only
+listed, not installed, and gets no updates. After each release, **Check for
+updates** pulls the new version.
+
+### 📦 Fallback: upload a ZIP
+
+```powershell
+python tools\build_plugin.py
+```
+
+It writes `dist\vba-performance-plugin-<version>.zip`; the latest **CI** run
+on `main` has the same ZIP as the artifact `vba-performance-plugin`. Upload it
+under **Plugins > Add > Upload plugin**.
+
+## 💻 Local-only install
+
+Without claude.ai, copy the skill folder into your user skills:
+
+```powershell
+$dest = Join-Path $HOME '.claude\skills'
+git clone https://github.com/danielep71/SKILL-VBA-PERFORMANCE.git "$env:TEMP\vba-performance"
+Copy-Item "$env:TEMP\vba-performance\skills\vba-performance" $dest -Recurse -Force
+```
+
+> [!WARNING]
+> Install one way only: the claude.ai plugin already syncs to a signed-in
+> local Claude Code, and two copies (marketplace, ZIP upload, `.skill` file or
+> folder) would show up as two skills. If you saved the `.skill` file earlier,
+> remove that copy before adding the plugin.
+
+---
+
+<div align="center">
+<sub>MIT licensed · see <a href="LICENSE">LICENSE</a></sub>
+</div>

@@ -1,0 +1,146 @@
+---
+name: vba-performance
+description: Check and improve the performance of VBA code (Excel macros, UDFs, exported .bas/.cls/.frm modules) - finds Range/Cells calls inside loops, Select/Activate, quadratic string building, ReDim Preserve in loops, row deletes in loops, clipboard copies, per-row VLookup/Match/Find, volatile UDFs, missing ScreenUpdating/Calculation guards, implicit Variants, and proposes measured, behavior-preserving fixes. Use whenever the user says a macro or workbook is slow, hangs, takes minutes, freezes Excel, recalculates too often, or asks to profile, benchmark, optimize, speed up or review VBA for performance, even if they do not say "performance".
+---
+
+# VBA performance review
+
+Goal: find what actually makes the code slow, fix it without changing what
+it does, and prove the gain with a measurement. A list of style nits is not
+a performance review.
+
+## Where VBA time goes
+
+Almost every slow macro is slow for one of these reasons, in rough order of
+impact. Keep them in mind while reading; they are what the checker hunts for.
+
+1. **Crossing into Excel per cell.** Every `Range`, `Cells`, `.Value`,
+   `.Font`, `.Offset` call is a COM round trip (microseconds each, plus
+   screen and recalc side effects). Ten thousand rows read one cell at a
+   time is tens of thousands of calls; read as one `Variant` array it is one.
+2. **Excel doing work you didn't ask for** during the macro: repainting
+   (`ScreenUpdating`), recalculating after each write (`Calculation`),
+   firing `Worksheet_Change` handlers (`EnableEvents`), volatile UDFs
+   recalculating on every edit.
+3. **Algorithmic blow-ups:** a lookup per row (`VLookup`/`Match`/`Find`
+   against a table: rows x table), `S = S & X` in a loop, `ReDim Preserve`
+   per item, `Collection(i)` by index, deleting rows one by one.
+4. **Per-operation overhead in VBA itself:** Variants, Variant string
+   functions, `IIf`, auto-instancing `As New`. Real, but usually 10x smaller
+   than the above. Fix them only in hot loops.
+
+## Workflow
+
+1. **Scope.** Find what the user calls slow: which macro, button or UDF,
+   how long it takes, and on how much data. If they don't say, ask once;
+   otherwise start from the procedures with loops. Read the code paths that
+   run, including the helpers they call: a cheap-looking call inside a loop
+   may hide a sheet read.
+2. **Static scan.** Run the checker on the files or folder:
+
+   ```
+   python scripts/check_vba_perf.py <files or folders> [--min-severity MEDIUM] [--json]
+   ```
+
+   `--list-rules` prints every rule with its fix. It reads text, not a
+   compiled project: it doesn't know types or data sizes, and loop bounds
+   it sees only lexically (a sheet read in a helper called from a loop is
+   invisible to it). Treat each finding as a lead.
+3. **Triage by hot path.** For each finding, decide: is it on the slow path,
+   and how many times does it run? A `S = S & X` over 5 menu items is
+   irrelevant; the same line over 50,000 rows is the bottleneck. Discard
+   findings that run a handful of times, and say why. Saving and restoring
+   the user's `Selection`/`ActiveSheet` with `Activate` is fine; selecting
+   in order to write is not. Read `references/patterns.md` for the fix and
+   the traps of each pattern.
+4. **Look past the checker.** Read the hot loops yourself for what text
+   matching can't see: the same value computed every iteration, a helper
+   that re-reads a sheet or re-opens a file per call, nested loops that a
+   `Scripting.Dictionary` index would flatten, whole-sheet operations
+   (`UsedRange` on a bloated sheet, `SpecialCells` over full columns), and
+   UDFs whose arguments make Excel recalculate them more than needed.
+5. **Fix, behavior first.** Rewrite the hot spots (see
+   `references/patterns.md`). Preserve behavior exactly: same results, same
+   errors raised, same sheet state on exit. Watch the traps that change
+   results when moving to arrays: `.Value` vs `.Value2` (dates/currency),
+   1-based 2-D arrays from `Range.Value`, a single cell returning a scalar
+   instead of an array, `.Text` returning the displayed string, formulas
+   overwritten by values. When a fix would change behavior (e.g. dropping
+   `Application.Volatile`), propose it and explain the trade-off instead of
+   applying it. If the repository has a VBA style (e.g. the vba-house-style
+   skill), write the new code in that style.
+6. **Measure.** Static analysis can't run Excel. Give the user
+   `references/M_PerfTimer.bas` (import it into the workbook's VBA project)
+   and a short harness that times the old and new procedure on the same
+   data, with the steps to run it. Ask for the numbers back; don't claim a
+   speed-up you haven't measured - give an expected order of magnitude and
+   say it's an estimate.
+7. **Re-run the checker** on the changed files: the fixed findings should
+   be gone and no new HIGH ones added.
+
+## Report format
+
+Keep it short and ranked by impact:
+
+```
+## VBA performance review - <component / macro>
+
+Hot path: <macro> -> <helpers>, runs over ~<N> rows (<source of the number>)
+
+### Fix first (HIGH impact)
+1. <file>:<line> <Procedure> - <what happens, times per run>
+   Fix: <one line>. Expected: <order of magnitude, estimate>
+
+### Worth fixing (MEDIUM)
+...
+
+### Not worth it / false positives
+- <file>:<line> PERF0xx - <why it doesn't matter here>
+
+### How to measure
+<harness call and what to send back>
+```
+
+Then the changed code (or a diff), and the checker result after the change.
+
+## Rules at a glance
+
+| Rule | Severity | Pattern |
+|---|---|---|
+| PERF001 | MEDIUM (HIGH in loop) | `.Select` / `.Activate`; `Selection` / `ActiveCell` reads are LOW |
+| PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` ... inside a loop |
+| PERF003 | HIGH | `S = S & X` inside a loop |
+| PERF004 | HIGH | `ReDim Preserve` inside a loop |
+| PERF005 | HIGH | rows / cells `Delete` or `Insert` inside a loop |
+| PERF006 | MEDIUM | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard) |
+| PERF007 | HIGH | `VLookup` / `Match` / `CountIf` / `.Find` inside a loop |
+| PERF008 | MEDIUM | `Evaluate` / `[A1]` inside a loop |
+| PERF009 | MEDIUM | `DoEvents` on every iteration |
+| PERF010 | HIGH | `Calculate` inside a loop |
+| PERF011 | LOW | `CreateObject` / `New` inside a loop |
+| PERF012 | MEDIUM | whole column / row (`"A:A"`, `"1:1"`, `.EntireColumn.Value`) |
+| PERF013 | MEDIUM | `Application.Volatile` |
+| PERF014 | LOW | implicit Variant (`Dim A, B As Long`) |
+| PERF015 | LOW | `As Integer` |
+| PERF016 | LOW | `Left` / `Mid` / `Trim` ... without `$` in a loop |
+| PERF017 | LOW | `Dim X As New T` |
+| PERF018 | LOW | `IIf` in a loop |
+| PERF019 | MEDIUM | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
+| PERF020 | LOW | `Debug.Print` in a loop |
+| PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
+| PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |
+| PERF023 | INFO | three or more nested loops |
+| PERF024 | LOW | `Do While` / `While` condition with `.Count` / `UBound` / `Len` |
+
+Silence a confirmed false positive with a trailing comment `'perf-ignore`
+or `'perf-ignore: PERF002, PERF016`, only when the user wants the suppression
+kept in the code.
+
+## What not to do
+
+- Don't report every LOW finding as a problem. Lead with what costs seconds.
+- Don't change results, raised errors, public names or signatures to win
+  speed without saying so.
+- Don't leave `ScreenUpdating`, `Calculation` or `EnableEvents` off on an
+  error path: restore them in the error handler too.
+- Don't promise a speed-up figure you haven't measured.

@@ -1,0 +1,14 @@
+{
+  "name": "vba-performance",
+  "description": "Private marketplace for the VBA performance plugin.",
+  "owner": {
+    "name": "Daniele Penza"
+  },
+  "plugins": [
+    {
+      "name": "vba-performance",
+      "source": "./",
+      "description": "Find and fix what makes VBA slow: static checker, fix recipes and a timing module to measure the gain."
+    }
+  ]
+}
