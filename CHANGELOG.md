@@ -27,15 +27,17 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
   only literals passed to `Range(`, `Columns(` or `Rows(`, so a string such
   as `"dev:all"` is no longer a whole-column reference; `PERF003` reports
   each variable once per loop, and as LOW when the variable is reset
-  earlier in the same pass. On that code base: 127 findings down to 114.
+  earlier in the same pass (an assignment that runs on every pass and does
+  not reuse the old value). On that code base: 127 findings down to 114.
 - Checker noise found on a second code base (#8): `PERF012` skips a whole
   column or row followed only by formatting (`.ColumnWidth`, `.RowHeight`,
   `.AutoFit`, `.Hidden`, alignment, `.NumberFormat`, `.Font`, ...), which
   Excel applies in one call; in `.frm` files `PERF002` and `PERF021` count
   only explicit `Range(` / `Cells(` calls, because `.Value` / `.Font` there
   are form controls. On that code base: 85 findings down to 74.
-- `PERF004` no longer flags a `ReDim Preserve` that grows by a factor
-  (`2 * N`, `N * 1.5`), the recipe in `references/patterns.md` B2, and now
+- `PERF004` no longer flags a `ReDim Preserve` that grows capacity by a
+  factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound(...)` check),
+  the recipe in `references/patterns.md` B2, and now
   also finds a `ReDim Preserve` after a single-line `If ... Then` (#8). On
   a third code base: 6 of 10 findings were that recipe; 328 findings down
   to 322 (351 on main).

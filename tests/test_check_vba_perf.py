@@ -130,13 +130,35 @@ class Rules(unittest.TestCase):
         head = "Sub A()\nDim I As Long, N As Long, B() As Long\nFor I = 1 To 9\n"
         tail = "\nNext I\nEnd Sub\n"
         for line in ("If N > UBound(B) Then ReDim Preserve B(1 To 2 * UBound(B))",
-                     "ReDim Preserve B(0 To N * 2 - 1)",
-                     "ReDim Preserve B(1 To N * 1.5)"):
+                     "ReDim Preserve B(1 To UBound(B) * 2)",
+                     "If N > UBound(B) Then\nReDim Preserve B(0 To N * 2 - 1)\n"
+                     "End If",
+                     "If N > UBound(C) Then\nReDim Preserve B(1 To N * 1.5)\n"
+                     "End If"):
             self.assertNotIn("PERF004", rules(head + line + tail), line)
         for line in ("ReDim Preserve B(1 To I)",
                      "If N > 0 Then ReDim Preserve B(1 To N + 1)",
-                     "ReDim Preserve B(1 To N + 1000)"):
+                     "ReDim Preserve B(1 To N + 1000)",
+                     "ReDim Preserve B(1 To 2 * I)",
+                     "ReDim Preserve B(1 To UBound(B) + 2 * 1)",
+                     "If N > UBound(B) Then\nN = 0\nElse\n"
+                     "ReDim Preserve B(1 To N * 2)\nEnd If"):
             self.assertIn("PERF004", rules(head + line + tail), line)
+
+    def test_concat_reset_must_run_every_pass_and_drop_the_value(self):
+        head = "Sub A()\nDim I As Long, S As String\nFor I = 1 To 9\n"
+        tail = "\nS = S & \"x\"\nNext I\nEnd Sub\n"
+        for reset in ('S = Trim$(S)', 'If I = 1 Then\nS = ""\nEnd If',
+                      'Select Case I\nCase 1: S = ""\nEnd Select',
+                      'If I = 1 Then S = ""'):
+            severity = {f.severity for f in scan(head + reset + tail)
+                        if f.rule == "PERF003"}
+            self.assertEqual({"HIGH"}, severity, reset)
+        severity = {f.severity for f in scan(
+            "Sub A()\nDim I As Long, S As String\nIf True Then\n"
+            "For I = 1 To 9\nS = \"\"\nS = S & \"x\"\nNext I\nEnd If\n"
+            "End Sub\n") if f.rule == "PERF003"}
+        self.assertEqual({"LOW"}, severity)
 
     def test_form_controls_are_not_the_workbook(self):
         body = ("Sub A()\nDim I As Long\nFor I = 1 To 7\n"
