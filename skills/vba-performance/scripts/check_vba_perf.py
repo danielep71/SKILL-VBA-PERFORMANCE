@@ -324,7 +324,8 @@ DOEVENTS = re.compile(r"\bDoEvents\b", I)
 CALCULATE = re.compile(r"\.Calculate(Full)?\b|^Calculate\b", I)
 CREATE_OBJECT = re.compile(r"\bCreateObject\s*\(|=\s*New\s+\w", I)
 RANGE_LITERAL = re.compile(
-    r'\b(?:Range|Columns|Rows)\s*\(\s*"([^"]*)"\s*\)(?:\s*\.\s*(\w+))?', I)
+    r'\b(?:Range|Columns|Rows)\s*\(\s*"([^"]*)"\s*(?:,\s*"([^"]*)"\s*)?\)'
+    r'(?:\s*\.\s*(\w+))?', I)
 # One Excel call however many cells: formatting a whole column is cheap.
 FORMAT_ONLY = {
     "autofit", "borders", "columnwidth", "delete", "font", "group",
@@ -410,16 +411,17 @@ def check_file(path: Path) -> list[Finding]:
     object_model = FORM_OBJECT_MODEL if is_form else OBJECT_MODEL
     sheet_write = FORM_SHEET_WRITE if is_form else SHEET_WRITE
 
-    def add(rule: str, stmt: Statement, severity: str | None = None) -> None:
+    def add(rule: str, stmt: Statement, severity: str | None = None) -> bool:
         if "*" in stmt.suppress or rule in stmt.suppress:
-            return
+            return False
         if any(f.rule == rule and f.line == stmt.line for f in findings):
-            return
+            return False
         title, hint = RULES[rule]
         findings.append(Finding(str(path), stmt.line, rule,
                                 severity or DEFAULT_SEVERITY[rule], title,
                                 hint, stmt.raw[:120], procedure,
                                 CATEGORY[rule]))
+        return True
 
     state_off: list[tuple[str, Statement, str]] = []
     state_on: set[str] = set()
@@ -529,9 +531,10 @@ def check_file(path: Path) -> list[Finding]:
         if CLIPBOARD.search(code):
             add("PERF006", stmt, "HIGH" if in_loop else None)
         if WHOLE_COL_ROW.search(code) or any(
-                WHOLE_COL_ROW_LITERAL.fullmatch(literal)
+                any(WHOLE_COL_ROW_LITERAL.fullmatch(literal)
+                    for literal in (first, second))
                 and member.lower() not in FORMAT_ONLY
-                for literal, member in RANGE_LITERAL.findall(stmt.raw)):
+                for first, second, member in RANGE_LITERAL.findall(stmt.raw)):
             add("PERF012", stmt)
         if VOLATILE.search(code):
             add("PERF013", stmt)
@@ -559,10 +562,10 @@ def check_file(path: Path) -> list[Finding]:
                 # One finding per variable per loop; a string reset earlier
                 # in the same pass does not grow across passes.
                 name = concat.group(1).lower()
-                if name not in inner.appended:
+                if name not in inner.appended and add(
+                        "PERF003", stmt,
+                        "LOW" if name in inner.reset else None):
                     inner.appended.add(name)
-                    add("PERF003", stmt,
-                        "LOW" if name in inner.reset else None)
             elif assign:
                 # A reset runs on every pass (not inside an If / Select
                 # opened in the loop) and does not keep the old value.

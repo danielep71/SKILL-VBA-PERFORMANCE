@@ -122,6 +122,8 @@ class Rules(unittest.TestCase):
             self.assertNotIn("PERF012", rules(
                 "Sub A()\n" + call + "\nEnd Sub\n"), call)
         for call in ('X = Range("A:A").Value', 'Range("A:A").ClearContents',
+                     'X = Range("A1", "C:C").Value',
+                     'X = Range("A:A", "C:C").Value',
                      'Set R = Columns("B:B").Find(1)'):
             self.assertIn("PERF012", rules(
                 "Sub A()\n" + call + "\nEnd Sub\n"), call)
@@ -178,6 +180,13 @@ class Rules(unittest.TestCase):
             "Next I\nFor J = 1 To 9\nS = S & \"d\"\nNext J\nEnd Sub\n")
             if f.rule == "PERF003"]
         self.assertEqual([7, 9, 13], [f.line for f in found])
+
+    def test_suppressed_append_does_not_hide_the_next(self):
+        found = [f.line for f in scan(
+            "Sub A()\nDim I As Long, S As String\nFor I = 1 To 9\n"
+            "S = S & \"x\" 'perf-ignore: PERF003\nS = S & \"y\"\nNext I\n"
+            "End Sub\n") if f.rule == "PERF003"]
+        self.assertEqual([7], found)
 
     def test_concat_after_reset_in_same_pass_is_low(self):
         found = {f.line: f.severity for f in scan(
