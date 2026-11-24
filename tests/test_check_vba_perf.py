@@ -15,11 +15,11 @@ sys.path.insert(0, str(HERE.parent / "skills" / "vba-performance" / "scripts"))
 import check_vba_perf as cvp  # noqa: E402
 
 
-def scan(body: str) -> list:
+def scan(body: str, suffix: str = ".bas") -> list:
     text = 'Attribute VB_Name = "T"\r\nOption Explicit\r\n' + body.replace(
         "\n", "\r\n")
     with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "T.bas"
+        path = Path(folder) / ("T" + suffix)
         path.write_bytes(text.encode("cp1252"))
         return cvp.check_file(path)
 
@@ -113,6 +113,28 @@ class Rules(unittest.TestCase):
         self.assertNotIn("PERF012", rules(
             "Sub A()\nDim V As Variant\nV = Array(\"fn\", \"dev:all\")\n"
             "Run \"ab:cd\"\nEnd Sub\n"))
+
+    def test_whole_column_formatting_is_clean(self):
+        for call in ('Columns("C:K").AutoFit', 'Rows("4:9").RowHeight = 15',
+                     'Columns("A:J").ColumnWidth = 16',
+                     'Sh.Columns("C:F").HorizontalAlignment = 1',
+                     'Range("A:A").NumberFormat = "@"'):
+            self.assertNotIn("PERF012", rules(
+                "Sub A()\n" + call + "\nEnd Sub\n"), call)
+        for call in ('X = Range("A:A").Value', 'Range("A:A").ClearContents',
+                     'Set R = Columns("B:B").Find(1)'):
+            self.assertIn("PERF012", rules(
+                "Sub A()\n" + call + "\nEnd Sub\n"), call)
+
+    def test_form_controls_are_not_the_workbook(self):
+        body = ("Sub A()\nDim I As Long\nFor I = 1 To 7\n"
+                "Set Lbl.Font = F\nTxt.Value = I\nNext I\nEnd Sub\n")
+        self.assertFalse({"PERF002", "PERF021"} & {
+            f.rule for f in scan(body, ".frm")})
+        self.assertIn("PERF002", {f.rule for f in scan(body)})
+        self.assertTrue({"PERF002", "PERF021"} <= {f.rule for f in scan(
+            "Sub A()\nDim I As Long\nFor I = 1 To 7\n"
+            "Cells(I, 1).Value = I\nNext I\nEnd Sub\n", ".frm")})
 
     def test_concat_once_per_variable_per_loop(self):
         found = [f for f in scan(

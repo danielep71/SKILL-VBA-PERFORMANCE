@@ -121,13 +121,13 @@ outside Excel, use `--category vba`.
 | Rule | Severity | Pattern |
 |---|---|---|
 | PERF001 | MEDIUM (HIGH in loop) | `.Select` / `.Activate`; `Selection` / `ActiveCell` reads are LOW |
-| PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` ... inside a loop |
+| PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` ... inside a loop (in a `.frm`, only `Range(` / `Cells(`) |
 | PERF005 | HIGH | rows / cells `Delete` or `Insert` inside a loop |
 | PERF006 | MEDIUM | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard) |
 | PERF007 | HIGH | `VLookup` / `Match` / `CountIf` / `.Find` inside a loop |
 | PERF008 | MEDIUM | `Evaluate` / `[A1]` inside a loop |
 | PERF010 | HIGH | `Calculate` inside a loop |
-| PERF012 | MEDIUM | whole column / row (`Range("A:A")`, `Rows("1:1")`, `.EntireColumn.Value`) |
+| PERF012 | MEDIUM | whole column / row (`Range("A:A")`, `Rows("1:1")`, `.EntireColumn.Value`); formatting only (`.ColumnWidth`, `.AutoFit`, ...) is not flagged |
 | PERF013 | MEDIUM | `Application.Volatile` |
 | PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
 | PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |

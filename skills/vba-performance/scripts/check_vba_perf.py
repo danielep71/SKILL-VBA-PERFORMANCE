@@ -78,7 +78,8 @@ RULES: dict[str, tuple[str, str]] = {
     "PERF012": ("Whole-column or whole-row reference",
                 "\"A:A\" / \"1:1\" spans 1,048,576 cells or 16,384 columns. "
                 "Bound the range to the used block (End(xlUp), "
-                "CurrentRegion, a ListObject)."),
+                "CurrentRegion, a ListObject). Formatting a whole column "
+                "(.ColumnWidth, .AutoFit, ...) is one call and not flagged."),
     "PERF013": ("Volatile UDF",
                 "Application.Volatile recalculates the function on every "
                 "change anywhere in the workbook. Pass every input as an "
@@ -309,7 +310,20 @@ EVALUATE = re.compile(r"\bEvaluate\s*\(|\[[A-Za-z]{1,3}\$?\d+\]", I)
 DOEVENTS = re.compile(r"\bDoEvents\b", I)
 CALCULATE = re.compile(r"\.Calculate(Full)?\b|^Calculate\b", I)
 CREATE_OBJECT = re.compile(r"\bCreateObject\s*\(|=\s*New\s+\w", I)
-RANGE_LITERAL = re.compile(r'\b(?:Range|Columns|Rows)\s*\(\s*"([^"]*)"', I)
+RANGE_LITERAL = re.compile(
+    r'\b(?:Range|Columns|Rows)\s*\(\s*"([^"]*)"\s*\)(?:\s*\.\s*(\w+))?', I)
+# One Excel call however many cells: formatting a whole column is cheap.
+FORMAT_ONLY = {
+    "autofit", "borders", "columnwidth", "delete", "font", "group",
+    "hidden", "horizontalalignment", "insert", "interior", "numberformat",
+    "numberformatlocal", "rowheight", "ungroup", "verticalalignment",
+    "wraptext"}
+# In a UserForm, .Value / .Font ... are form controls: only an explicit
+# Range( / Cells( call reaches the workbook.
+FORM_OBJECT_MODEL = re.compile(r"\b(Cells|Range)\s*\(", I)
+FORM_SHEET_WRITE = re.compile(
+    r"^(?!(?:If|ElseIf|Do|Loop|While|Case|Select|For|Debug)\b)"
+    r"[\w.()\s,]*?\b(?:Cells|Range)\s*\([^=]*\)[\w.]*\s*=", I)
 WHOLE_COL_ROW_LITERAL = re.compile(
     r"\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+", I)
 WHOLE_COL_ROW = re.compile(
@@ -378,6 +392,9 @@ def check_file(path: Path) -> list[Finding]:
     proc_state_off: dict[str, Statement] = {}
     proc_state_on: set[str] = set()
     reported_depth = False
+    is_form = path.suffix.lower() == ".frm"
+    object_model = FORM_OBJECT_MODEL if is_form else OBJECT_MODEL
+    sheet_write = FORM_SHEET_WRITE if is_form else SHEET_WRITE
 
     def add(rule: str, stmt: Statement, severity: str | None = None) -> None:
         if "*" in stmt.suppress or rule in stmt.suppress:
@@ -486,7 +503,8 @@ def check_file(path: Path) -> list[Finding]:
             add("PERF006", stmt, "HIGH" if in_loop else None)
         if WHOLE_COL_ROW.search(code) or any(
                 WHOLE_COL_ROW_LITERAL.fullmatch(literal)
-                for literal in RANGE_LITERAL.findall(stmt.raw)):
+                and member.lower() not in FORMAT_ONLY
+                for literal, member in RANGE_LITERAL.findall(stmt.raw)):
             add("PERF012", stmt)
         if VOLATILE.search(code):
             add("PERF013", stmt)
@@ -503,9 +521,9 @@ def check_file(path: Path) -> list[Finding]:
 
         # Rules that apply inside loops (including Do/While conditions)
         if in_loop:
-            if OBJECT_MODEL.search(code):
+            if object_model.search(code):
                 add("PERF002", stmt)
-            if SHEET_WRITE.search(code) and proc_has_write_in_loop is None:
+            if sheet_write.search(code) and proc_has_write_in_loop is None:
                 proc_has_write_in_loop = stmt
             concat = CONCAT.search(code)
             assign = ASSIGN.match(code)

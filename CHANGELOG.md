@@ -28,6 +28,12 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
   as `"dev:all"` is no longer a whole-column reference; `PERF003` reports
   each variable once per loop, and as LOW when the variable is reset
   earlier in the same pass. On that code base: 127 findings down to 114.
+- Checker noise found on a second code base (#8): `PERF012` skips a whole
+  column or row followed only by formatting (`.ColumnWidth`, `.RowHeight`,
+  `.AutoFit`, `.Hidden`, alignment, `.NumberFormat`, `.Font`, ...), which
+  Excel applies in one call; in `.frm` files `PERF002` and `PERF021` count
+  only explicit `Range(` / `Cells(` calls, because `.Value` / `.Font` there
+  are form controls. On that code base: 85 findings down to 74.
 - CI runs the unit tests and the checker on Python 3.11, 3.12 and 3.13
   (#8).
 
