@@ -23,6 +23,13 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
   (#6). Rule IDs, severities and detection are unchanged.
 - `SKILL.md`, `references/patterns.md` (part A workbook, part B pure VBA,
   new section B3 on nested loops) and the README split by category (#6).
+- Checker noise found on an existing VBA code base (#8): `PERF012` reads
+  only literals passed to `Range(`, `Columns(` or `Rows(`, so a string such
+  as `"dev:all"` is no longer a whole-column reference; `PERF003` reports
+  each variable once per loop, and as LOW when the variable is reset
+  earlier in the same pass. On that code base: 127 findings down to 114.
+- CI runs the unit tests and the checker on Python 3.11, 3.12 and 3.13
+  (#8).
 
 ## [1.0.0] - 2026-11-23
 

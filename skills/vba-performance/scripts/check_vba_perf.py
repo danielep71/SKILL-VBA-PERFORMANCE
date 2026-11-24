@@ -176,6 +176,8 @@ class Loop:
     kind: str                  # FOR / DO / WHILE
     counter: str = ""
     count_source: str = ""     # X in "For i = 1 To X.Count"
+    appended: set = field(default_factory=set)   # PERF003 already reported
+    reset: set = field(default_factory=set)      # assigned afresh this pass
 
 
 # --------------------------------------------------------------------------
@@ -293,6 +295,7 @@ SHEET_WRITE = re.compile(
     r"[\w.()\s,]*?(?:\b(?:Cells|Range)\s*\([^=]*\)[\w.]*|"
     r"\.(?:Value2?|Formula\w*))\s*=", I)
 CONCAT = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=\s*\1\s*&", I)
+ASSIGN = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=", I)
 REDIM_PRESERVE = re.compile(r"^ReDim\s+Preserve\b", I)
 DELETE_INSERT = re.compile(
     r"\b(?:Rows|Columns|Cells|Range|EntireRow|EntireColumn)\b.*"
@@ -306,6 +309,7 @@ EVALUATE = re.compile(r"\bEvaluate\s*\(|\[[A-Za-z]{1,3}\$?\d+\]", I)
 DOEVENTS = re.compile(r"\bDoEvents\b", I)
 CALCULATE = re.compile(r"\.Calculate(Full)?\b|^Calculate\b", I)
 CREATE_OBJECT = re.compile(r"\bCreateObject\s*\(|=\s*New\s+\w", I)
+RANGE_LITERAL = re.compile(r'\b(?:Range|Columns|Rows)\s*\(\s*"([^"]*)"', I)
 WHOLE_COL_ROW_LITERAL = re.compile(
     r"\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+", I)
 WHOLE_COL_ROW = re.compile(
@@ -482,7 +486,7 @@ def check_file(path: Path) -> list[Finding]:
             add("PERF006", stmt, "HIGH" if in_loop else None)
         if WHOLE_COL_ROW.search(code) or any(
                 WHOLE_COL_ROW_LITERAL.fullmatch(literal)
-                for literal in re.findall(r'"([^"]*)"', stmt.raw)):
+                for literal in RANGE_LITERAL.findall(stmt.raw)):
             add("PERF012", stmt)
         if VOLATILE.search(code):
             add("PERF013", stmt)
@@ -503,8 +507,19 @@ def check_file(path: Path) -> list[Finding]:
                 add("PERF002", stmt)
             if SHEET_WRITE.search(code) and proc_has_write_in_loop is None:
                 proc_has_write_in_loop = stmt
-            if CONCAT.search(code):
-                add("PERF003", stmt)
+            concat = CONCAT.search(code)
+            assign = ASSIGN.match(code)
+            inner = loops[-1]
+            if concat:
+                # One finding per variable per loop; a string reset earlier
+                # in the same pass does not grow across passes.
+                name = concat.group(1).lower()
+                if name not in inner.appended:
+                    inner.appended.add(name)
+                    add("PERF003", stmt,
+                        "LOW" if name in inner.reset else None)
+            elif assign:
+                inner.reset.add(assign.group(1).lower())
             if REDIM_PRESERVE.search(code):
                 add("PERF004", stmt)
             if DELETE_INSERT.search(code):

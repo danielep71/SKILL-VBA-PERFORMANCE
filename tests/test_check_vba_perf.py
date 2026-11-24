@@ -105,6 +105,33 @@ class Rules(unittest.TestCase):
             "Sub A()\nDim I As Long, S As String\nFor I = 1 To 3\n"
             "S = VBA.Mid$(S, 1, 2) & CStr(I)\nNext I\nEnd Sub\n"))
 
+    def test_whole_column_only_in_range_calls(self):
+        for call in ('Range("A:A")', 'Columns("B:D")', 'Rows("1:5")',
+                     'Sh.Range("$A:$C")'):
+            self.assertIn("PERF012", rules(
+                "Sub A()\nX = " + call + ".Address\nEnd Sub\n"), call)
+        self.assertNotIn("PERF012", rules(
+            "Sub A()\nDim V As Variant\nV = Array(\"fn\", \"dev:all\")\n"
+            "Run \"ab:cd\"\nEnd Sub\n"))
+
+    def test_concat_once_per_variable_per_loop(self):
+        found = [f for f in scan(
+            "Sub A()\nDim I As Long, J As Long, S As String, T As String\n"
+            "For I = 1 To 9\nSelect Case I\nCase 1: S = S & \"a\"\n"
+            "Case 2: S = S & \"b\"\nCase Else: T = T & \"c\"\nEnd Select\n"
+            "Next I\nFor J = 1 To 9\nS = S & \"d\"\nNext J\nEnd Sub\n")
+            if f.rule == "PERF003"]
+        self.assertEqual([7, 9, 13], [f.line for f in found])
+
+    def test_concat_after_reset_in_same_pass_is_low(self):
+        found = {f.line: f.severity for f in scan(
+            "Sub A()\nDim I As Long, J As Long, D As String, S As String\n"
+            "For I = 1 To 9\nD = \"\"\nD = D & \"x\"\nS = S & D\n"
+            "Next I\nFor I = 1 To 9\nS = \"\"\nFor J = 1 To 9\n"
+            "S = S & \"y\"\nNext J\nNext I\nEnd Sub\n")
+            if f.rule == "PERF003"}
+        self.assertEqual({7: "LOW", 8: "HIGH", 13: "HIGH"}, found)
+
 
 class ExcelBenchmarkModules(unittest.TestCase):
     MODULES = HERE / "modules"
