@@ -35,7 +35,12 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    how long it takes, and on how much data. If they don't say, ask once;
    otherwise start from the procedures with loops. Read the code paths that
    run, including the helpers they call: a cheap-looking call inside a loop
-   may hide a sheet read.
+   may hide a sheet read. If nobody can answer, infer the size before
+   guessing: look for the project's documented limits, record caps,
+   benchmarks or test-data generators (README, install notes, test modules),
+   and state the assumed size and where it came from. When the project has
+   its own benchmark, reuse it in step 6 and use `M_PerfTimer` only for what
+   it does not cover.
 2. **Static scan.** Run the checker on the files or folder:
 
    ```
@@ -47,11 +52,15 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    every rule with its category and fix. It reads text, not a
    compiled project: it doesn't know types or data sizes, and loop bounds
    it sees only lexically (a sheet read in a helper called from a loop is
-   invisible to it). Treat each finding as a lead.
+   invisible to it; a guard such as `ScreenUpdating` turned off by the
+   calling procedure is just as invisible, so check the callers before
+   reporting `PERF021` / `PERF022`). Treat each finding as a lead.
 3. **Triage by hot path.** For each finding, decide: is it on the slow path,
    and how many times does it run? A `S = S & X` over 5 menu items is
    irrelevant; the same line over 50,000 rows is the bottleneck. Discard
-   findings that run a handful of times, and say why. Saving and restoring
+   findings that run a handful of times, and say why: a loop over a small
+   fixed bound (`For k = 1 To 2`, a short `Array(...)` list, a header row)
+   is the commonest case. Saving and restoring
    the user's `Selection`/`ActiveSheet` with `Activate` is fine; selecting
    in order to write is not. Read `references/patterns.md` for the fix and
    the traps of each pattern.
@@ -60,7 +69,11 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    that re-reads a sheet or re-opens a file per call, nested loops that a
    `Scripting.Dictionary` index would flatten, whole-sheet operations
    (`UsedRange` on a bloated sheet, `SpecialCells` over full columns), and
-   UDFs whose arguments make Excel recalculate them more than needed.
+   UDFs whose arguments make Excel recalculate them more than needed. Look
+   too for the same expensive result recomputed several times per operation
+   (a fingerprint, a total, a rate or calendar table), for a costly pure-VBA
+   helper called once per row, and for a large `Variant` array passed
+   `ByVal`, which copies the whole array on every call (`patterns.md` B6).
 5. **Fix, behavior first.** Rewrite the hot spots (see
    `references/patterns.md`). Preserve behavior exactly: same results, same
    errors raised, same sheet state on exit. Watch the traps that change
@@ -69,16 +82,30 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    instead of an array, `.Text` returning the displayed string, formulas
    overwritten by values. When a fix would change behavior (e.g. dropping
    `Application.Volatile`), propose it and explain the trade-off instead of
-   applying it. If the repository has a VBA style (e.g. the vba-house-style
-   skill), write the new code in that style.
+   applying it. Write new code in the style of the file it goes into: where
+   the repository has its own conventions (headers, naming, section
+   banners), follow them; use the vba-house-style skill only when the
+   repository has no style of its own or the user asks for it.
 6. **Measure.** Static analysis can't run Excel. Give the user
    `references/M_PerfTimer.bas` (import it into the workbook's VBA project)
    and a short harness that times the old and new procedure on the same
    data, with the steps to run it. Ask for the numbers back; don't claim a
    speed-up you haven't measured - give an expected order of magnitude and
-   say it's an estimate.
+   say it's an estimate. When the old and new code cannot sit in one
+   project (the fix changes a module the macro depends on), time the same
+   macro in build A and in build B on the same data and compare the printed
+   lines: the result line must be identical between the builds. The macro
+   named in `M_Perf_Measure` / `M_Perf_Compare` is run with
+   `Application.Run`: a `Function` with no required arguments is called the
+   same way and its result is ignored; if `Application.Run` cannot find a
+   procedure, add a public wrapper `Sub`.
 7. **Re-run the checker** on the changed files: the fixed findings should
-   be gone and no new HIGH ones added.
+   be gone and no new HIGH ones added. One expected exception: the
+   formatting fixes in `patterns.md` A2 (one call per run of cells, a
+   `Union`) still keep a `Range` call inside a loop and stay flagged as
+   `PERF002`; say so in the report instead of suppressing them. Then run the
+   repository's own tests or static checks on the changed files, when it
+   has any, and report the result.
 
 ## Report format
 
@@ -93,6 +120,8 @@ Hot path: <macro> -> <helpers>, runs over ~<N> rows (<source of the number>)
 
 ### Fix first (HIGH impact)
 1. <file>:<line> <Procedure> [workbook|vba] - <what happens, times per run>
+   Also at: <file>:<line>, ...        (when it spans several places)
+   Only when: <setting or data it depends on>   (when it is conditional)
    Fix: <one line>. Expected: <order of magnitude, estimate>
 
 ### Worth fixing (MEDIUM)
@@ -100,6 +129,9 @@ Hot path: <macro> -> <helpers>, runs over ~<N> rows (<source of the number>)
 
 ### Not worth it / false positives
 - <file>:<line> PERF0xx - <why it doesn't matter here>
+
+### Already good, keep as it is
+- <file>:<line> <what the code already does right>
 
 ### How to measure
 <harness call and what to send back>
