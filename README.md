@@ -48,6 +48,9 @@ vba-performance/
 │           └── check_vba_perf.py   🔍 static checker
 ├── tests/
 │   ├── fixtures/M_Slow.bas         🐢 a deliberately slow module
+│   ├── modules/
+│   │   ├── M_PerfTimer.bas         ⏱️ copy of the skill's timer (a test keeps it identical)
+│   │   └── M_PerfTimer_Test.bas    🧪 Excel benchmark: per-cell vs array write
 │   └── test_check_vba_perf.py      🧪 checker tests
 └── tools/
     └── build_plugin.py             🛠️ builds the uploadable ZIP
@@ -94,6 +97,14 @@ It runs each macro once untimed, then five timed runs (calling `Data_Reset`
 before each, when given), and prints both medians and the speed-up. For one
 procedure, wrap blocks in `M_Perf_Start "label"` / `M_Perf_Stop "label"` and
 call `M_Perf_Report`. Remove the module when the measurement is done.
+
+To check the timing module itself, import `tests\modules\M_PerfTimer.bas`
+and `tests\modules\M_PerfTimer_Test.bas` into an empty `.xlsm` and run
+`M_PerfTest_Run` in the Immediate window. It writes 5,000 values to its own
+`PerfTest` sheet, one cell at a time and then from one array; the array
+write should be tens of times faster (x147.6 on the first check,
+2026-11-24). Edit the timer in `skills\vba-performance\references\` and copy
+it to `tests\modules\`: a unit test fails while the two differ.
 
 ## 🚀 Release a new version
 
