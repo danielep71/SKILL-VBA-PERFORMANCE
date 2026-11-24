@@ -297,7 +297,9 @@ SHEET_WRITE = re.compile(
     r"\.(?:Value2?|Formula\w*))\s*=", I)
 CONCAT = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=\s*\1\s*&", I)
 ASSIGN = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=", I)
-REDIM_PRESERVE = re.compile(r"^ReDim\s+Preserve\b", I)
+REDIM_PRESERVE = re.compile(r"^(?:If\b.*?\bThen\s+)?ReDim\s+Preserve\b(.*)$", I)
+# Growing by a factor (2 * N, N * 1.5) copies O(n) in total: the B2 recipe.
+GEOMETRIC_GROWTH = re.compile(r"\d\s*\*|\*\s*\d")
 DELETE_INSERT = re.compile(
     r"\b(?:Rows|Columns|Cells|Range|EntireRow|EntireColumn)\b.*"
     r"\.(?:Delete|Insert)\b|\.(?:Delete|Insert)\s+Shift\s*:=", I)
@@ -538,7 +540,8 @@ def check_file(path: Path) -> list[Finding]:
                         "LOW" if name in inner.reset else None)
             elif assign:
                 inner.reset.add(assign.group(1).lower())
-            if REDIM_PRESERVE.search(code):
+            redim = REDIM_PRESERVE.search(code)
+            if redim and not GEOMETRIC_GROWTH.search(redim.group(1)):
                 add("PERF004", stmt)
             if DELETE_INSERT.search(code):
                 add("PERF005", stmt)

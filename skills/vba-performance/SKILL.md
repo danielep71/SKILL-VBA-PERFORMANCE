@@ -137,7 +137,7 @@ outside Excel, use `--category vba`.
 | Rule | Severity | Pattern |
 |---|---|---|
 | PERF003 | HIGH (LOW if `S` is reset earlier in the same pass) | `S = S & X` inside a loop; one finding per variable per loop |
-| PERF004 | HIGH | `ReDim Preserve` inside a loop |
+| PERF004 | HIGH | `ReDim Preserve` inside a loop, unless it grows by a factor (`2 * N`) |
 | PERF009 | MEDIUM | `DoEvents` on every iteration |
 | PERF011 | LOW | `CreateObject` / `New` inside a loop |
 | PERF014 | LOW | implicit Variant (`Dim A, B As Long`) |

@@ -126,6 +126,18 @@ class Rules(unittest.TestCase):
             self.assertIn("PERF012", rules(
                 "Sub A()\n" + call + "\nEnd Sub\n"), call)
 
+    def test_redim_preserve_geometric_growth_is_clean(self):
+        head = "Sub A()\nDim I As Long, N As Long, B() As Long\nFor I = 1 To 9\n"
+        tail = "\nNext I\nEnd Sub\n"
+        for line in ("If N > UBound(B) Then ReDim Preserve B(1 To 2 * UBound(B))",
+                     "ReDim Preserve B(0 To N * 2 - 1)",
+                     "ReDim Preserve B(1 To N * 1.5)"):
+            self.assertNotIn("PERF004", rules(head + line + tail), line)
+        for line in ("ReDim Preserve B(1 To I)",
+                     "If N > 0 Then ReDim Preserve B(1 To N + 1)",
+                     "ReDim Preserve B(1 To N + 1000)"):
+            self.assertIn("PERF004", rules(head + line + tail), line)
+
     def test_form_controls_are_not_the_workbook(self):
         body = ("Sub A()\nDim I As Long\nFor I = 1 To 7\n"
                 "Set Lbl.Font = F\nTxt.Value = I\nNext I\nEnd Sub\n")

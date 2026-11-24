@@ -34,6 +34,11 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
   Excel applies in one call; in `.frm` files `PERF002` and `PERF021` count
   only explicit `Range(` / `Cells(` calls, because `.Value` / `.Font` there
   are form controls. On that code base: 85 findings down to 74.
+- `PERF004` no longer flags a `ReDim Preserve` that grows by a factor
+  (`2 * N`, `N * 1.5`), the recipe in `references/patterns.md` B2, and now
+  also finds a `ReDim Preserve` after a single-line `If ... Then` (#8). On
+  a third code base: 6 of 10 findings were that recipe; 328 findings down
+  to 322 (351 on main).
 - CI runs the unit tests and the checker on Python 3.11, 3.12 and 3.13
   (#8).
 
