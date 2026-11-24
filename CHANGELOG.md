@@ -3,6 +3,15 @@
 All notable changes to the `vba-performance` plugin. Dates are in
 Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
 
+## [Unreleased]
+
+### Added
+
+- `tests/modules/`: a copy of `M_PerfTimer.bas` (a unit test fails when it
+  differs from the skill copy) and `M_PerfTimer_Test.bas`, the Excel
+  benchmark that compares a per-cell write with an array write on its own
+  `PerfTest` sheet (#1). Plugin content unchanged.
+
 ## [1.0.0] - 2026-11-23
 
 ### Added
