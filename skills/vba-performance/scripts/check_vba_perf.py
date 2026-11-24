@@ -7,6 +7,10 @@ a loop, row deletion in a loop, clipboard copies, lookups repeated per row,
 volatile UDFs, missing application-state guards, and a few cheaper slips
 (implicit Variants, Integer, Variant string functions).
 
+Each rule has a category: "workbook" for calls into the Excel object model
+(Excel only) and "vba" for costs inside VBA itself (any VBA host). The report
+groups each file's findings by category, then by severity.
+
 It is a heuristic: it reads text, not a compiled project, so it cannot know
 the type of an expression. Every finding is a lead to confirm by reading the
 code, not a verdict. Silence a confirmed false positive with a trailing
@@ -14,7 +18,8 @@ comment ``'perf-ignore`` (all rules) or ``'perf-ignore: PERF002, PERF016``.
 
 Usage:
     python check_vba_perf.py <files or folders> [--json] [--min-severity LOW]
-                             [--fail-on HIGH] [--list-rules]
+                             [--category workbook|vba] [--fail-on HIGH]
+    python check_vba_perf.py --list-rules [--category workbook|vba]
 """
 
 from __future__ import annotations
@@ -133,6 +138,17 @@ DEFAULT_SEVERITY = {
     "PERF022": "MEDIUM", "PERF023": "INFO", "PERF024": "LOW",
 }
 
+# What a rule detects: a call into the Excel object model ("workbook", Excel
+# only), or a cost inside VBA itself ("vba", any VBA host). Category is not
+# impact: severity says how much a finding usually costs.
+CATEGORIES = ("workbook", "vba")
+WORKBOOK_RULES = {
+    "PERF001", "PERF002", "PERF005", "PERF006", "PERF007", "PERF008",
+    "PERF010", "PERF012", "PERF013", "PERF021", "PERF022",
+}
+CATEGORY = {rule: "workbook" if rule in WORKBOOK_RULES else "vba"
+            for rule in RULES}
+
 
 @dataclass
 class Finding:
@@ -144,6 +160,7 @@ class Finding:
     hint: str
     code: str
     procedure: str = ""
+    category: str = ""
 
 
 @dataclass
@@ -366,7 +383,8 @@ def check_file(path: Path) -> list[Finding]:
         title, hint = RULES[rule]
         findings.append(Finding(str(path), stmt.line, rule,
                                 severity or DEFAULT_SEVERITY[rule], title,
-                                hint, stmt.raw[:120], procedure))
+                                hint, stmt.raw[:120], procedure,
+                                CATEGORY[rule]))
 
     state_off: list[tuple[str, Statement, str]] = []
     state_on: set[str] = set()
@@ -555,37 +573,60 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-severity", default="LOW",
                         choices=SEVERITIES, help="hide lower findings")
     parser.add_argument("--fail-on", choices=SEVERITIES,
-                        help="exit 1 if a finding at this level or above")
+                        help="exit 1 if a shown finding is at this level "
+                             "or above")
+    parser.add_argument("--category", choices=CATEGORIES,
+                        help="show only workbook-interaction or pure-VBA "
+                             "findings")
     parser.add_argument("--list-rules", action="store_true")
     args = parser.parse_args(argv)
 
     if args.list_rules:
-        for rule, (title, hint) in RULES.items():
-            print(f"{rule} [{DEFAULT_SEVERITY[rule]}] {title}\n    {hint}")
+        for category in CATEGORIES:
+            if args.category and category != args.category:
+                continue
+            print(f"[{category}]")
+            for rule, (title, hint) in RULES.items():
+                if CATEGORY[rule] == category:
+                    print(f"{rule} [{DEFAULT_SEVERITY[rule]}] {title}\n"
+                          f"    {hint}")
         return 0
     if not args.paths:
         parser.error("give at least one file or folder")
 
     floor = SEVERITIES.index(args.min_severity)
     findings = [f for path in collect(args.paths) for f in check_file(path)
-                if SEVERITIES.index(f.severity) >= floor]
-    findings.sort(key=lambda f: (f.file, f.line, f.rule))
+                if SEVERITIES.index(f.severity) >= floor
+                and (not args.category or f.category == args.category)]
+    # Per file: workbook findings first, then by severity (highest first),
+    # then by line.
+    findings.sort(key=lambda f: (f.file, CATEGORIES.index(f.category),
+                                 -SEVERITIES.index(f.severity), f.line,
+                                 f.rule))
 
     if args.json:
         print(json.dumps([asdict(f) for f in findings], indent=2))
     else:
-        current = None
+        current, group = None, None
         for f in findings:
             if f.file != current:
-                current = f.file
+                current, group = f.file, None
                 print(f"\n{current}")
+            if f.category != group:
+                group = f.category
+                print(f"  [{group}]")
             where = f" in {f.procedure}" if f.procedure else ""
             print(f"  {f.line:>5}  {f.severity:<6} {f.rule}  {f.title}{where}")
             print(f"         | {f.code}")
-        counts = {s: sum(1 for f in findings if f.severity == s)
-                  for s in reversed(SEVERITIES)}
-        summary = ", ".join(f"{n} {s}" for s, n in counts.items() if n)
-        print(f"\n{len(findings)} finding(s){': ' + summary if summary else ''}")
+        print(f"\n{len(findings)} finding(s)")
+        for category in CATEGORIES:
+            counts = {s: sum(1 for f in findings if f.category == category
+                             and f.severity == s)
+                      for s in reversed(SEVERITIES)}
+            total = sum(counts.values())
+            if total:
+                detail = ", ".join(f"{n} {s}" for s, n in counts.items() if n)
+                print(f"  {category}: {total} ({detail})")
         print("Run with --list-rules for the fix behind each rule.")
 
     if args.fail_on:

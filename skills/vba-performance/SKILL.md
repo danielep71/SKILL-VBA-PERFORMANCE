@@ -39,10 +39,12 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
 2. **Static scan.** Run the checker on the files or folder:
 
    ```
-   python scripts/check_vba_perf.py <files or folders> [--min-severity MEDIUM] [--json]
+   python scripts/check_vba_perf.py <files or folders> [--min-severity MEDIUM] [--category workbook|vba] [--json]
    ```
 
-   `--list-rules` prints every rule with its fix. It reads text, not a
+   The report groups each file's findings by category (workbook
+   interaction first, then pure VBA) and by severity. `--list-rules` prints
+   every rule with its category and fix. It reads text, not a
    compiled project: it doesn't know types or data sizes, and loop bounds
    it sees only lexically (a sheet read in a helper called from a loop is
    invisible to it). Treat each finding as a lead.
@@ -80,7 +82,9 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
 
 ## Report format
 
-Keep it short and ranked by impact:
+Keep it short and ranked by impact across both categories; tag each
+finding with its category (workbook / vba) so the reader sees which ones
+need Excel:
 
 ```
 ## VBA performance review - <component / macro>
@@ -88,7 +92,7 @@ Keep it short and ranked by impact:
 Hot path: <macro> -> <helpers>, runs over ~<N> rows (<source of the number>)
 
 ### Fix first (HIGH impact)
-1. <file>:<line> <Procedure> - <what happens, times per run>
+1. <file>:<line> <Procedure> [workbook|vba] - <what happens, times per run>
    Fix: <one line>. Expected: <order of magnitude, estimate>
 
 ### Worth fixing (MEDIUM)
@@ -105,21 +109,37 @@ Then the changed code (or a diff), and the checker result after the change.
 
 ## Rules at a glance
 
+Each rule has a **category**: `workbook` rules find calls into the Excel
+object model (they apply to Excel only); `vba` rules find costs inside VBA
+itself (they apply to any VBA host: Excel, Access, Word, Outlook). Category
+is not impact: a pure-VBA `S = S & X` over 50,000 rows outweighs one
+`.Select`. Filter with `--category workbook` or `--category vba`; for VBA
+outside Excel, use `--category vba`.
+
+### Workbook interaction (`workbook`)
+
 | Rule | Severity | Pattern |
 |---|---|---|
 | PERF001 | MEDIUM (HIGH in loop) | `.Select` / `.Activate`; `Selection` / `ActiveCell` reads are LOW |
 | PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` ... inside a loop |
-| PERF003 | HIGH | `S = S & X` inside a loop |
-| PERF004 | HIGH | `ReDim Preserve` inside a loop |
 | PERF005 | HIGH | rows / cells `Delete` or `Insert` inside a loop |
 | PERF006 | MEDIUM | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard) |
 | PERF007 | HIGH | `VLookup` / `Match` / `CountIf` / `.Find` inside a loop |
 | PERF008 | MEDIUM | `Evaluate` / `[A1]` inside a loop |
-| PERF009 | MEDIUM | `DoEvents` on every iteration |
 | PERF010 | HIGH | `Calculate` inside a loop |
-| PERF011 | LOW | `CreateObject` / `New` inside a loop |
 | PERF012 | MEDIUM | whole column / row (`"A:A"`, `"1:1"`, `.EntireColumn.Value`) |
 | PERF013 | MEDIUM | `Application.Volatile` |
+| PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
+| PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |
+
+### Pure VBA (`vba`)
+
+| Rule | Severity | Pattern |
+|---|---|---|
+| PERF003 | HIGH | `S = S & X` inside a loop |
+| PERF004 | HIGH | `ReDim Preserve` inside a loop |
+| PERF009 | MEDIUM | `DoEvents` on every iteration |
+| PERF011 | LOW | `CreateObject` / `New` inside a loop |
 | PERF014 | LOW | implicit Variant (`Dim A, B As Long`) |
 | PERF015 | LOW | `As Integer` |
 | PERF016 | LOW | `Left` / `Mid` / `Trim` ... without `$` in a loop |
@@ -127,8 +147,6 @@ Then the changed code (or a diff), and the checker result after the change.
 | PERF018 | LOW | `IIf` in a loop |
 | PERF019 | MEDIUM | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
 | PERF020 | LOW | `Debug.Print` in a loop |
-| PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
-| PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |
 | PERF023 | INFO | three or more nested loops |
 | PERF024 | LOW | `Do While` / `While` condition with `.Count` / `UBound` / `Len` |
 

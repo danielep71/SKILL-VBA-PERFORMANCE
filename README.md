@@ -25,7 +25,7 @@
 
 | | Step | In short |
 |---|---|---|
-| 🔍 | **Static scan** | 24 rules for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
+| 🔍 | **Static scan** | 24 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
 | 🎯 | **Hot-path triage** | Findings ranked by how often the code runs; a slow line that runs five times is dismissed, with the reason |
 | 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one `Union` delete, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
 | ⏱️ | **Measured gain** | `M_PerfTimer.bas`: section timers and an old-versus-new benchmark (median of several runs) in the Immediate window |
@@ -42,7 +42,7 @@ vba-performance/
 │   └── vba-performance/
 │       ├── SKILL.md                📘 the workflow and the report format
 │       ├── references/
-│       │   ├── patterns.md         🧰 fix recipe and traps for each rule
+│       │   ├── patterns.md         🧰 fix recipes: part A workbook, part B pure VBA
 │       │   └── M_PerfTimer.bas     ⏱️ timing module to import into Excel
 │       └── scripts/
 │           └── check_vba_perf.py   🔍 static checker
@@ -58,16 +58,23 @@ vba-performance/
 ```powershell
 python skills\vba-performance\scripts\check_vba_perf.py src\                          # report
 python skills\vba-performance\scripts\check_vba_perf.py src\ --min-severity MEDIUM    # hide LOW
+python skills\vba-performance\scripts\check_vba_perf.py src\ --category vba           # pure VBA only (any host)
 python skills\vba-performance\scripts\check_vba_perf.py src\ --json                   # for tools
 python skills\vba-performance\scripts\check_vba_perf.py --list-rules                  # every rule and its fix
 ```
 
-| Level | Flags |
-|---|---|
-| 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font`... inside a loop · `S = S & X` in a loop · `ReDim Preserve` in a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Calculate` in a loop · `Select` / `Activate` or clipboard in a loop |
-| 🟠 **MEDIUM** | `.Select` / `.Activate` · `.Copy` / `.Paste` / `.PasteSpecial` · `Evaluate` / `[A1]` in a loop · `DoEvents` every iteration · whole column / row (`"A:A"`) · `Application.Volatile` · `Collection(i)` by index in a loop · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored |
-| 🟡 **LOW** | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Debug.Print` / `CreateObject` in a loop · `Do While` condition with `.Count` / `UBound` · `Selection` / `ActiveCell` reads |
-| ⚪ **INFO** | three or more nested loops |
+Each rule has a **category**. 🧮 **workbook** rules find calls into the Excel
+object model and apply to Excel only; ⚙️ **vba** rules find costs inside VBA
+itself and apply to any VBA host (Excel, Access, Word, Outlook). The report
+groups each file's findings by category, workbook first, then by severity;
+`--category workbook|vba` shows one category only.
+
+| Level | 🧮 workbook | ⚙️ vba |
+|---|---|---|
+| 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font`... inside a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Calculate` in a loop · `Select` / `Activate` or clipboard in a loop | `S = S & X` in a loop · `ReDim Preserve` in a loop |
+| 🟠 **MEDIUM** | `.Select` / `.Activate` · `.Copy` / `.Paste` / `.PasteSpecial` · `Evaluate` / `[A1]` in a loop · whole column / row (`"A:A"`) · `Application.Volatile` · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored | `DoEvents` every iteration · `Collection(i)` by index in a loop |
+| 🟡 **LOW** | `Selection` / `ActiveCell` reads | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Debug.Print` / `CreateObject` in a loop · `Do While` condition with `.Count` / `UBound` |
+| ⚪ **INFO** | | three or more nested loops |
 
 The checker reads text, not a compiled project: it does not know types or data
 sizes, and it does not follow calls into helpers. Every finding is a lead to
