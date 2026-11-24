@@ -55,7 +55,7 @@
     {
       "name": "P1",
       "color": "B60205",
-      "description": "Confirmed defect: checker crashes on valid VBA, or a documented fix changes results (only with bug)"
+      "description": "Confirmed calculation bug: wrong results for valid inputs (reserved for this case)"
     },
     {
       "name": "P2",
