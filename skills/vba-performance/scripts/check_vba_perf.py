@@ -78,7 +78,8 @@ RULES: dict[str, tuple[str, str]] = {
     "PERF012": ("Whole-column or whole-row reference",
                 "\"A:A\" / \"1:1\" spans 1,048,576 cells or 16,384 columns. "
                 "Bound the range to the used block (End(xlUp), "
-                "CurrentRegion, a ListObject)."),
+                "CurrentRegion, a ListObject). Formatting a whole column "
+                "(.ColumnWidth, .AutoFit, ...) is one call and not flagged."),
     "PERF013": ("Volatile UDF",
                 "Application.Volatile recalculates the function on every "
                 "change anywhere in the workbook. Pass every input as an "
@@ -176,6 +177,9 @@ class Loop:
     kind: str                  # FOR / DO / WHILE
     counter: str = ""
     count_source: str = ""     # X in "For i = 1 To X.Count"
+    appended: set = field(default_factory=set)   # PERF003 already reported
+    block_depth: int = 0       # If / Select blocks open when the loop began
+    reset: set = field(default_factory=set)      # assigned afresh this pass
 
 
 # --------------------------------------------------------------------------
@@ -293,7 +297,20 @@ SHEET_WRITE = re.compile(
     r"[\w.()\s,]*?(?:\b(?:Cells|Range)\s*\([^=]*\)[\w.]*|"
     r"\.(?:Value2?|Formula\w*))\s*=", I)
 CONCAT = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=\s*\1\s*&", I)
-REDIM_PRESERVE = re.compile(r"^ReDim\s+Preserve\b", I)
+ASSIGN = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=", I)
+REDIM_PRESERVE = re.compile(r"^(?:If\b.*?\bThen\s+)?ReDim\s+Preserve\b(.*)$", I)
+# Growing capacity by a factor copies O(n) in total (patterns.md B2): the new
+# bound multiplies UBound(...) by a constant, or multiplies by a constant
+# under an "If ... UBound(...)" capacity check.
+MULTIPLIED = re.compile(r"\d\s*\*|\*\s*\d")
+UBOUND_TIMES = re.compile(
+    r"\bUBound\s*\([^()]*\)\s*\*\s*\d|\d\s*\*\s*UBound\s*\(", I)
+UBOUND = re.compile(r"\bUBound\s*\(", I)
+BLOCK_IF = re.compile(r"^If\b(.*)\bThen$", I)
+BLOCK_ELSEIF = re.compile(r"^ElseIf\b(.*)\bThen$", I)
+BLOCK_ELSE = re.compile(r"^Else$", I)
+BLOCK_SELECT = re.compile(r"^Select\s+Case\b", I)
+BLOCK_END = re.compile(r"^End\s+(?:If|Select)\b", I)
 DELETE_INSERT = re.compile(
     r"\b(?:Rows|Columns|Cells|Range|EntireRow|EntireColumn)\b.*"
     r"\.(?:Delete|Insert)\b|\.(?:Delete|Insert)\s+Shift\s*:=", I)
@@ -306,6 +323,21 @@ EVALUATE = re.compile(r"\bEvaluate\s*\(|\[[A-Za-z]{1,3}\$?\d+\]", I)
 DOEVENTS = re.compile(r"\bDoEvents\b", I)
 CALCULATE = re.compile(r"\.Calculate(Full)?\b|^Calculate\b", I)
 CREATE_OBJECT = re.compile(r"\bCreateObject\s*\(|=\s*New\s+\w", I)
+RANGE_LITERAL = re.compile(
+    r'\b(?:Range|Columns|Rows)\s*\(\s*"([^"]*)"\s*(?:,\s*"([^"]*)"\s*)?\)'
+    r'(?:\s*\.\s*(\w+))?', I)
+# One Excel call however many cells: formatting a whole column is cheap.
+FORMAT_ONLY = {
+    "autofit", "borders", "columnwidth", "delete", "font", "group",
+    "hidden", "horizontalalignment", "insert", "interior", "numberformat",
+    "numberformatlocal", "rowheight", "ungroup", "verticalalignment",
+    "wraptext"}
+# In a UserForm, .Value / .Font ... are form controls: only an explicit
+# Range( / Cells( call reaches the workbook.
+FORM_OBJECT_MODEL = re.compile(r"\b(Cells|Range)\s*\(", I)
+FORM_SHEET_WRITE = re.compile(
+    r"^(?!(?:If|ElseIf|Do|Loop|While|Case|Select|For|Debug)\b)"
+    r"[\w.()\s,]*?\b(?:Cells|Range)\s*\([^=]*\)[\w.]*\s*=", I)
 WHOLE_COL_ROW_LITERAL = re.compile(
     r"\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+", I)
 WHOLE_COL_ROW = re.compile(
@@ -374,17 +406,22 @@ def check_file(path: Path) -> list[Finding]:
     proc_state_off: dict[str, Statement] = {}
     proc_state_on: set[str] = set()
     reported_depth = False
+    blocks: list[str] = []     # conditions of the open If / Select blocks
+    is_form = path.suffix.lower() == ".frm"
+    object_model = FORM_OBJECT_MODEL if is_form else OBJECT_MODEL
+    sheet_write = FORM_SHEET_WRITE if is_form else SHEET_WRITE
 
-    def add(rule: str, stmt: Statement, severity: str | None = None) -> None:
+    def add(rule: str, stmt: Statement, severity: str | None = None) -> bool:
         if "*" in stmt.suppress or rule in stmt.suppress:
-            return
+            return False
         if any(f.rule == rule and f.line == stmt.line for f in findings):
-            return
+            return False
         title, hint = RULES[rule]
         findings.append(Finding(str(path), stmt.line, rule,
                                 severity or DEFAULT_SEVERITY[rule], title,
                                 hint, stmt.raw[:120], procedure,
                                 CATEGORY[rule]))
+        return True
 
     state_off: list[tuple[str, Statement, str]] = []
     state_on: set[str] = set()
@@ -409,6 +446,7 @@ def check_file(path: Path) -> list[Finding]:
             proc_has_guard = False
             proc_state_off, proc_state_on = {}, set()
             reported_depth = False
+            blocks = []
             continue
         if PROC_END.match(code):
             close_procedure(stmt)
@@ -433,6 +471,17 @@ def check_file(path: Path) -> list[Finding]:
         if not procedure:
             continue
 
+        # Conditional blocks (an assignment inside one is not a reset)
+        if BLOCK_IF.match(code) or BLOCK_SELECT.match(code):
+            block = BLOCK_IF.match(code)
+            blocks.append(block.group(1) if block else "")
+        elif BLOCK_ELSEIF.match(code) and blocks:
+            blocks[-1] = BLOCK_ELSEIF.match(code).group(1)
+        elif BLOCK_ELSE.match(code) and blocks:
+            blocks[-1] = ""
+        elif BLOCK_END.match(code) and blocks:
+            blocks.pop()
+
         # Loop structure
         header_is_for = False
         condition_each_pass = False
@@ -445,13 +494,14 @@ def check_file(path: Path) -> list[Finding]:
             count_match = re.match(r"([\w.]+)\.Count\b", bound, I)
             if count_match:
                 count_source = count_match.group(1)
-            loops.append(Loop("FOR", counter, count_source))
+            loops.append(Loop("FOR", counter, count_source,
+                              block_depth=len(blocks)))
             header_is_for = True
         elif DO_START.match(code):
-            loops.append(Loop("DO"))
+            loops.append(Loop("DO", block_depth=len(blocks)))
             condition_each_pass = bool(DO_START.match(code).group(1).strip())
         elif WHILE_START.match(code):
-            loops.append(Loop("WHILE"))
+            loops.append(Loop("WHILE", block_depth=len(blocks)))
             condition_each_pass = True
         else:
             next_match = NEXT.match(code)
@@ -481,8 +531,10 @@ def check_file(path: Path) -> list[Finding]:
         if CLIPBOARD.search(code):
             add("PERF006", stmt, "HIGH" if in_loop else None)
         if WHOLE_COL_ROW.search(code) or any(
-                WHOLE_COL_ROW_LITERAL.fullmatch(literal)
-                for literal in re.findall(r'"([^"]*)"', stmt.raw)):
+                any(WHOLE_COL_ROW_LITERAL.fullmatch(literal)
+                    for literal in (first, second))
+                and member.lower() not in FORMAT_ONLY
+                for first, second, member in RANGE_LITERAL.findall(stmt.raw)):
             add("PERF012", stmt)
         if VOLATILE.search(code):
             add("PERF013", stmt)
@@ -499,13 +551,36 @@ def check_file(path: Path) -> list[Finding]:
 
         # Rules that apply inside loops (including Do/While conditions)
         if in_loop:
-            if OBJECT_MODEL.search(code):
+            if object_model.search(code):
                 add("PERF002", stmt)
-            if SHEET_WRITE.search(code) and proc_has_write_in_loop is None:
+            if sheet_write.search(code) and proc_has_write_in_loop is None:
                 proc_has_write_in_loop = stmt
-            if CONCAT.search(code):
-                add("PERF003", stmt)
-            if REDIM_PRESERVE.search(code):
+            concat = CONCAT.search(code)
+            assign = ASSIGN.match(code)
+            inner = loops[-1]
+            if concat:
+                # One finding per variable per loop; a string reset earlier
+                # in the same pass does not grow across passes.
+                name = concat.group(1).lower()
+                if name not in inner.appended and add(
+                        "PERF003", stmt,
+                        "LOW" if name in inner.reset else None):
+                    inner.appended.add(name)
+            elif assign:
+                # A reset runs on every pass (not inside an If / Select
+                # opened in the loop) and does not keep the old value.
+                name = assign.group(1)
+                rest = code[assign.end():]
+                if len(blocks) == inner.block_depth and not re.search(
+                        rf"\b{re.escape(name)}\b", rest, I):
+                    inner.reset.add(name.lower())
+            redim = REDIM_PRESERVE.search(code)
+            guarded = UBOUND.search(code[:redim.start(1)] if redim else "") \
+                or any(UBOUND.search(cond) for cond in blocks)
+            geometric = redim and (
+                UBOUND_TIMES.search(redim.group(1))
+                or (guarded and MULTIPLIED.search(redim.group(1))))
+            if redim and not geometric:
                 add("PERF004", stmt)
             if DELETE_INSERT.search(code):
                 add("PERF005", stmt)

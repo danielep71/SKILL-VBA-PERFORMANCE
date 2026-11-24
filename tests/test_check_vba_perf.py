@@ -15,11 +15,11 @@ sys.path.insert(0, str(HERE.parent / "skills" / "vba-performance" / "scripts"))
 import check_vba_perf as cvp  # noqa: E402
 
 
-def scan(body: str) -> list:
+def scan(body: str, suffix: str = ".bas") -> list:
     text = 'Attribute VB_Name = "T"\r\nOption Explicit\r\n' + body.replace(
         "\n", "\r\n")
     with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "T.bas"
+        path = Path(folder) / ("T" + suffix)
         path.write_bytes(text.encode("cp1252"))
         return cvp.check_file(path)
 
@@ -104,6 +104,98 @@ class Rules(unittest.TestCase):
         self.assertNotIn("PERF016", rules(
             "Sub A()\nDim I As Long, S As String\nFor I = 1 To 3\n"
             "S = VBA.Mid$(S, 1, 2) & CStr(I)\nNext I\nEnd Sub\n"))
+
+    def test_whole_column_only_in_range_calls(self):
+        for call in ('Range("A:A")', 'Columns("B:D")', 'Rows("1:5")',
+                     'Sh.Range("$A:$C")'):
+            self.assertIn("PERF012", rules(
+                "Sub A()\nX = " + call + ".Address\nEnd Sub\n"), call)
+        self.assertNotIn("PERF012", rules(
+            "Sub A()\nDim V As Variant\nV = Array(\"fn\", \"dev:all\")\n"
+            "Run \"ab:cd\"\nEnd Sub\n"))
+
+    def test_whole_column_formatting_is_clean(self):
+        for call in ('Columns("C:K").AutoFit', 'Rows("4:9").RowHeight = 15',
+                     'Columns("A:J").ColumnWidth = 16',
+                     'Sh.Columns("C:F").HorizontalAlignment = 1',
+                     'Range("A:A").NumberFormat = "@"'):
+            self.assertNotIn("PERF012", rules(
+                "Sub A()\n" + call + "\nEnd Sub\n"), call)
+        for call in ('X = Range("A:A").Value', 'Range("A:A").ClearContents',
+                     'X = Range("A1", "C:C").Value',
+                     'X = Range("A:A", "C:C").Value',
+                     'Set R = Columns("B:B").Find(1)'):
+            self.assertIn("PERF012", rules(
+                "Sub A()\n" + call + "\nEnd Sub\n"), call)
+
+    def test_redim_preserve_geometric_growth_is_clean(self):
+        head = "Sub A()\nDim I As Long, N As Long, B() As Long\nFor I = 1 To 9\n"
+        tail = "\nNext I\nEnd Sub\n"
+        for line in ("If N > UBound(B) Then ReDim Preserve B(1 To 2 * UBound(B))",
+                     "ReDim Preserve B(1 To UBound(B) * 2)",
+                     "If N > UBound(B) Then\nReDim Preserve B(0 To N * 2 - 1)\n"
+                     "End If",
+                     "If N > UBound(C) Then\nReDim Preserve B(1 To N * 1.5)\n"
+                     "End If"):
+            self.assertNotIn("PERF004", rules(head + line + tail), line)
+        for line in ("ReDim Preserve B(1 To I)",
+                     "If N > 0 Then ReDim Preserve B(1 To N + 1)",
+                     "ReDim Preserve B(1 To N + 1000)",
+                     "ReDim Preserve B(1 To 2 * I)",
+                     "ReDim Preserve B(1 To UBound(B) + 2 * 1)",
+                     "If N > UBound(B) Then\nN = 0\nElse\n"
+                     "ReDim Preserve B(1 To N * 2)\nEnd If"):
+            self.assertIn("PERF004", rules(head + line + tail), line)
+
+    def test_concat_reset_must_run_every_pass_and_drop_the_value(self):
+        head = "Sub A()\nDim I As Long, S As String\nFor I = 1 To 9\n"
+        tail = "\nS = S & \"x\"\nNext I\nEnd Sub\n"
+        for reset in ('S = Trim$(S)', 'If I = 1 Then\nS = ""\nEnd If',
+                      'Select Case I\nCase 1: S = ""\nEnd Select',
+                      'If I = 1 Then S = ""'):
+            severity = {f.severity for f in scan(head + reset + tail)
+                        if f.rule == "PERF003"}
+            self.assertEqual({"HIGH"}, severity, reset)
+        severity = {f.severity for f in scan(
+            "Sub A()\nDim I As Long, S As String\nIf True Then\n"
+            "For I = 1 To 9\nS = \"\"\nS = S & \"x\"\nNext I\nEnd If\n"
+            "End Sub\n") if f.rule == "PERF003"}
+        self.assertEqual({"LOW"}, severity)
+
+    def test_form_controls_are_not_the_workbook(self):
+        body = ("Sub A()\nDim I As Long\nFor I = 1 To 7\n"
+                "Set Lbl.Font = F\nTxt.Value = I\nNext I\nEnd Sub\n")
+        self.assertFalse({"PERF002", "PERF021"} & {
+            f.rule for f in scan(body, ".frm")})
+        self.assertIn("PERF002", {f.rule for f in scan(body)})
+        self.assertTrue({"PERF002", "PERF021"} <= {f.rule for f in scan(
+            "Sub A()\nDim I As Long\nFor I = 1 To 7\n"
+            "Cells(I, 1).Value = I\nNext I\nEnd Sub\n", ".frm")})
+
+    def test_concat_once_per_variable_per_loop(self):
+        found = [f for f in scan(
+            "Sub A()\nDim I As Long, J As Long, S As String, T As String\n"
+            "For I = 1 To 9\nSelect Case I\nCase 1: S = S & \"a\"\n"
+            "Case 2: S = S & \"b\"\nCase Else: T = T & \"c\"\nEnd Select\n"
+            "Next I\nFor J = 1 To 9\nS = S & \"d\"\nNext J\nEnd Sub\n")
+            if f.rule == "PERF003"]
+        self.assertEqual([7, 9, 13], [f.line for f in found])
+
+    def test_suppressed_append_does_not_hide_the_next(self):
+        found = [f.line for f in scan(
+            "Sub A()\nDim I As Long, S As String\nFor I = 1 To 9\n"
+            "S = S & \"x\" 'perf-ignore: PERF003\nS = S & \"y\"\nNext I\n"
+            "End Sub\n") if f.rule == "PERF003"]
+        self.assertEqual([7], found)
+
+    def test_concat_after_reset_in_same_pass_is_low(self):
+        found = {f.line: f.severity for f in scan(
+            "Sub A()\nDim I As Long, J As Long, D As String, S As String\n"
+            "For I = 1 To 9\nD = \"\"\nD = D & \"x\"\nS = S & D\n"
+            "Next I\nFor I = 1 To 9\nS = \"\"\nFor J = 1 To 9\n"
+            "S = S & \"y\"\nNext J\nNext I\nEnd Sub\n")
+            if f.rule == "PERF003"}
+        self.assertEqual({7: "LOW", 8: "HIGH", 13: "HIGH"}, found)
 
 
 class ExcelBenchmarkModules(unittest.TestCase):
