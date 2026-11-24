@@ -2,7 +2,7 @@
 
 This repository defines 20 issue labels, each with a name, a description and a
 colour. `.github/labels.json` is the source of truth: change a label through a
-pull request, never in the GitHub UI. The `P1` description is specific to this repository: it covers checker crashes and fix recipes that change results.
+pull request, never in the GitHub UI. The catalogue is identical to K-TEMPLATE's: change it there first.
 
 ## Automation
 
@@ -24,7 +24,7 @@ Every issue has exactly one priority and the type labels that fit the work.
 
 | Label | Use |
 | --- | --- |
-| `P1` | Only together with `bug`: the checker crashes on valid VBA, or a fix recipe in the skill changes what the code computes. A false positive or a missed pattern is `P2`. Never for documentation, tooling or release work. |
+| `P1` | Reserved for a confirmed calculation bug: wrong results for valid inputs. Only together with `bug`; never for setup, documentation, or tooling work. Here: the checker or a fix recipe in the skill gives wrong results on valid VBA. A false positive or a missed pattern is `P2`. |
 | `P2` | Material correctness, robustness or maintainability defect. |
 | `P3` | Non-blocking quality, testing, documentation, setup or technical-debt work. |
 
@@ -56,7 +56,7 @@ checker reports or what the skill recommends), `refactor`, `tests`, `ci`,
 | `good first issue` | `#7057FF` | Well-scoped task suitable for a first contribution |
 | `help wanted` | `#008672` | I welcome external investigation, implementation, validation, or review |
 | `invalid` | `#E4E669` | Report is incomplete, unsupported, or not actionable as submitted |
-| `P1` | `#B60205` | Confirmed defect: checker crashes on valid VBA, or a documented fix changes results (only with bug) |
+| `P1` | `#B60205` | Confirmed calculation bug: wrong results for valid inputs (reserved for this case) |
 | `P2` | `#D93F0B` | Material correctness, robustness, or maintainability defect |
 | `P3` | `#FBCA04` | Non-blocking quality, testing, documentation, setup or technical-debt work |
 | `question` | `#D876E3` | I need further information or need to make a decision |

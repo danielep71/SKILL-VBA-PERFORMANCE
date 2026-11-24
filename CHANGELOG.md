@@ -5,6 +5,13 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
 
 ## [Unreleased]
 
+### Added
+
+- `tests/modules/`: a copy of `M_PerfTimer.bas` (a unit test fails when it
+  differs from the skill copy) and `M_PerfTimer_Test.bas`, the Excel
+  benchmark that compares a per-cell write with an array write on its own
+  `PerfTest` sheet (#1). Plugin content unchanged.
+
 ### Changed
 
 - Checker: every rule has a category, `workbook` (calls into the Excel

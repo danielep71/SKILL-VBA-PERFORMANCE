@@ -106,6 +106,31 @@ class Rules(unittest.TestCase):
             "S = VBA.Mid$(S, 1, 2) & CStr(I)\nNext I\nEnd Sub\n"))
 
 
+class ExcelBenchmarkModules(unittest.TestCase):
+    MODULES = HERE / "modules"
+    SKILL_COPY = (HERE.parent / "skills" / "vba-performance" / "references"
+                  / "M_PerfTimer.bas")
+
+    def test_timer_copy_matches_the_skill(self):
+        self.assertEqual(self.SKILL_COPY.read_bytes(),
+                         (self.MODULES / "M_PerfTimer.bas").read_bytes(),
+                         "tests/modules/M_PerfTimer.bas differs from the "
+                         "skill copy: copy the skill file over it")
+
+    def test_modules_are_crlf(self):
+        for path in self.MODULES.glob("*.bas"):
+            data = path.read_bytes()
+            self.assertNotIn(b"\n", data.replace(b"\r\n", b""), path.name)
+            self.assertTrue(data.endswith(b"\r\n"), path.name)
+
+    def test_checker_flags_slow_not_fast(self):
+        findings = cvp.check_file(self.MODULES / "M_PerfTimer_Test.bas")
+        slow = {f.rule for f in findings if f.procedure == "M_PerfTest_Slow"}
+        self.assertIn("PERF002", slow)
+        self.assertFalse([f for f in findings
+                          if f.procedure != "M_PerfTest_Slow"])
+
+
 def run_cli(*args: str) -> tuple[int, str]:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
