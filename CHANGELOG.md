@@ -43,6 +43,16 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
   to 322 (351 on main).
 - CI runs the unit tests and the checker on Python 3.11, 3.12 and 3.13
   (#8).
+- `SKILL.md` workflow and report format, from following the skill on a
+  third code base with nobody to ask (#10): infer the data size from
+  documented limits and benchmarks and reuse the project's own benchmark;
+  caller guards and small fixed loops in the triage; the costs the checker
+  cannot see (result recomputed per operation, costly helper per row,
+  large `ByVal` array); the repository's own style first; build A against
+  build B timing; step 7 expects the A2 formatting fixes to stay flagged
+  and runs the repository's own checks; report slots for conditional,
+  multi-location and already-good findings. New `patterns.md` B6. Checker
+  and `M_PerfTimer.bas` unchanged.
 
 ## [1.0.0] - 2026-11-23
 

@@ -22,6 +22,7 @@ Part B - Pure VBA (`vba`)
 - B3. Nested loops (PERF023)
 - B4. DoEvents and loop conditions (PERF009, PERF024)
 - B5. Collections and small costs (PERF011, PERF014-020)
+- B6. Results recomputed, costly helpers, large ByVal arrays (no rule)
 
 # Part A - Workbook interaction
 
@@ -114,7 +115,9 @@ Traps
 - Multi-area ranges (`Union`) return only the first area.
 - Formatting (`.Font`, `.Interior`, `.NumberFormat`) has no array form:
   apply it to the whole block at once, or to a `Union` of the cells, or use
-  conditional formatting / a style.
+  conditional formatting / a style. The checker still flags the rewritten
+  line as PERF002 when a call stays inside a loop over runs of cells (one
+  call per run instead of one per row): report it as reduced, not removed.
 
 ## A3. Lookups through a Dictionary
 
@@ -282,3 +285,26 @@ coordinates of a point, the 12 months of a year) are fine.
 - `For Each` over a Collection or a Range is fast; over an array it is
   slower than an indexed `For` with `LBound`/`UBound`.
 - These rarely matter outside loops that run tens of thousands of times.
+
+## B6. Results recomputed, costly helpers, large ByVal arrays
+
+Three costs the checker cannot see. Find them by reading the hot path.
+
+- **The same result recomputed several times per operation**: a hash or
+  fingerprint of the inputs, a total, a rate or calendar table rebuilt by
+  each caller. Compute it once at the start of the operation and pass it
+  down, or keep it in a module-level variable that the operation sets and
+  clears. Traps: invalidate it when the inputs can change during the
+  operation (events, a macro that edits them), and never let it outlive the
+  operation, or a later run reads a stale value. When the cost is an
+  algorithm that produces an identifier, prove the new version returns the
+  same output as the old one on random and edge inputs before shipping it.
+- **A costly pure-VBA helper called once per row**: it builds a Collection
+  or Dictionary, re-derives a calendar, re-parses a string. Count the
+  distinct arguments; when they are far fewer than the rows, memoize by
+  argument (a `Scripting.Dictionary` keyed on it) for the duration of the
+  run, or hoist the setup out of the helper.
+- **A large array passed `ByVal` as `Variant`**: VBA copies the whole array
+  on every call. Pass it `ByRef` (the default) when the callee only reads
+  it. Trap: a callee that assigns into the parameter then changes the
+  caller's array; keep `ByVal`, or copy on purpose, in that case.
