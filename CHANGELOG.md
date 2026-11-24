@@ -12,6 +12,18 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
   benchmark that compares a per-cell write with an array write on its own
   `PerfTest` sheet (#1). Plugin content unchanged.
 
+### Changed
+
+- Checker: every rule has a category, `workbook` (calls into the Excel
+  object model: PERF001, 002, 005, 006, 007, 008, 010, 012, 013, 021, 022)
+  or `vba` (costs inside VBA itself, any host: the other 13). Findings
+  carry it in text and `--json`; the text report groups each file's
+  findings by category, then severity, then line, and counts per category;
+  `--category workbook|vba` filters the findings and `--list-rules`
+  (#6). Rule IDs, severities and detection are unchanged.
+- `SKILL.md`, `references/patterns.md` (part A workbook, part B pure VBA,
+  new section B3 on nested loops) and the README split by category (#6).
+
 ## [1.0.0] - 2026-11-23
 
 ### Added

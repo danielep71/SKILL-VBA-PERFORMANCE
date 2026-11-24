@@ -1,21 +1,31 @@
 # VBA performance patterns
 
 Fix recipes for each checker rule, with the traps that turn a speed-up into
-a behavior change. Sections follow the order of impact.
+a behavior change. Part A covers the `workbook` rules (calls into the Excel
+object model, Excel only), part B the `vba` rules (costs inside VBA itself,
+any VBA host). Within each part, sections follow the order of impact.
 
 Contents
-1. Application-state guard (PERF021, PERF022)
-2. Read and write blocks as arrays (PERF002)
-3. Lookups through a Dictionary (PERF007, PERF023)
-4. Building strings (PERF003)
-5. Growing arrays (PERF004)
-6. Deleting rows (PERF005)
-7. Select / Activate / clipboard (PERF001, PERF006)
-8. Whole columns, Evaluate, Calculate, DoEvents (PERF008-010, PERF012, PERF024)
-9. UDFs (PERF013)
-10. Collections and small costs (PERF011, PERF014-020)
 
-## 1. Application-state guard
+Part A - Workbook interaction (`workbook`)
+- A1. Application-state guard (PERF021, PERF022)
+- A2. Read and write blocks as arrays (PERF002)
+- A3. Lookups through a Dictionary (PERF007)
+- A4. Deleting rows (PERF005)
+- A5. Select / Activate / clipboard (PERF001, PERF006)
+- A6. Whole columns, Evaluate, Calculate (PERF008, PERF010, PERF012)
+- A7. UDFs (PERF013)
+
+Part B - Pure VBA (`vba`)
+- B1. Building strings (PERF003)
+- B2. Growing arrays (PERF004)
+- B3. Nested loops (PERF023)
+- B4. DoEvents and loop conditions (PERF009, PERF024)
+- B5. Collections and small costs (PERF011, PERF014-020)
+
+# Part A - Workbook interaction
+
+## A1. Application-state guard
 
 Turn off what Excel does on every write, and restore it on every exit path,
 including errors. Save the previous values: the caller may already have
@@ -65,7 +75,7 @@ Traps
   macro may rely on. Check before disabling.
 - A UDF must never change these settings (Excel ignores or errors).
 
-## 2. Read and write blocks as arrays
+## A2. Read and write blocks as arrays
 
 ```vba
 'Slow: two COM calls per row
@@ -106,7 +116,7 @@ Traps
   apply it to the whole block at once, or to a `Union` of the cells, or use
   conditional formatting / a style.
 
-## 3. Lookups through a Dictionary
+## A3. Lookups through a Dictionary
 
 ```vba
 'Slow: rows x table
@@ -145,7 +155,70 @@ Traps
 - Approximate-match lookups (`VLookup(..., True)`) need a sorted array and a
   binary search instead.
 
-## 4. Building strings
+## A4. Deleting rows
+
+Deleting inside a loop shifts the sheet each time (and forces a backwards
+loop to stay correct). Instead:
+
+- collect the rows with `Union` and delete once:
+  `If Doomed Is Nothing Then Set Doomed = Cell Else Set Doomed = Union(Doomed, Cell)`,
+  then `Doomed.EntireRow.Delete` (Union gets slow beyond a few thousand
+  areas: sort first so the rows are contiguous, or use the next option);
+- or rebuild the kept rows in an array, clear the block and write the array
+  back (loses formulas and formats in the block - say so);
+- or `AutoFilter` on the criterion and delete the visible rows.
+
+## A5. Select / Activate / clipboard
+
+```vba
+'Slow: recorder style
+Sheets("Data").Select
+Range("A1:D100").Select
+Selection.Copy
+Sheets("Out").Select
+Range("A1").PasteSpecial xlPasteValues
+
+'Fast: references, no clipboard
+With ThisWorkbook.Worksheets("Data").Range("A1:D100")
+    ThisWorkbook.Worksheets("Out").Range("A1").Resize(.Rows.Count, .Columns.Count).Value2 = .Value2
+End With
+```
+
+`Src.Copy Destination:=Dest` copies formats and formulas without the
+clipboard. Keep `Activate`/`Select` when the macro's purpose is to leave the
+user on a given sheet or cell (once, at the end), or to restore the user's
+selection.
+
+## A6. Whole columns, Evaluate, Calculate
+
+- Bound ranges to the data: `Ws.Cells(Ws.Rows.Count, 1).End(xlUp).Row`,
+  `CurrentRegion`, `ListObject.DataBodyRange`. `Range("A:A").Value` reads
+  1,048,576 cells.
+- `Evaluate` parses a formula each call. One `Evaluate` over a whole block
+  (an array formula) can replace a loop; one per row cannot.
+- `Calculate` once after the loop, or `Ws.Range(...).Calculate` for the
+  part that matters.
+
+## A7. UDFs
+
+- `Application.Volatile` recalculates the function on every change anywhere
+  in the workbook. Make every input an argument instead, so Excel's
+  dependency tree tracks it. Removing Volatile changes **when** the function
+  recalculates: if it reads something not passed as an argument (another
+  sheet by name, `Now`, a file), it will show stale values. Propose, don't
+  impose.
+- A UDF that takes a `Range` and loops `Cells` should read `Rng.Value2` once.
+- Return an array (dynamic-array spill, or array-entered) instead of
+  calling the UDF once per cell when the inputs are shared.
+- Cache expensive, input-independent setup in module-level `Static`/state
+  (calendars, lookup tables), with a clear invalidation rule.
+- Excel may call a UDF with uncalculated arguments (`IsEmpty` while the
+  dependency is pending) and calls it again later: keep it cheap to fail
+  fast.
+
+# Part B - Pure VBA
+
+## B1. Building strings
 
 ```vba
 'Slow: copies the whole string every pass
@@ -167,7 +240,7 @@ with `Space$(n)` and fill it with the `Mid$` statement, then `Left$` to the
 used length. Matters from a few thousand concatenations upward; below that,
 leave it.
 
-## 5. Growing arrays
+## B2. Growing arrays
 
 `ReDim Preserve` copies the array. Size it once when the count is known
 (rows in the source block is an upper bound), and trim once at the end. When
@@ -180,73 +253,24 @@ If Used > UBound(Buffer) Then ReDim Preserve Buffer(1 To 2 * UBound(Buffer))
 Only the **last** dimension of a multi-dimensional array can be preserved;
 build rows-as-columns or use a 1-D array per column if needed.
 
-## 6. Deleting rows
+## B3. Nested loops
 
-Deleting inside a loop shifts the sheet each time (and forces a backwards
-loop to stay correct). Instead:
+Three or more nested loops are a complexity question before a speed one:
+an inner loop that searches another list for a match makes the whole loop
+rows x list. Build the index once (a `Scripting.Dictionary` from key to
+position, as in A3, which works the same on plain VBA arrays), or sort both
+lists and walk them together in one pass. Small fixed inner loops (the 3
+coordinates of a point, the 12 months of a year) are fine.
 
-- collect the rows with `Union` and delete once:
-  `If Doomed Is Nothing Then Set Doomed = Cell Else Set Doomed = Union(Doomed, Cell)`,
-  then `Doomed.EntireRow.Delete` (Union gets slow beyond a few thousand
-  areas: sort first so the rows are contiguous, or use the next option);
-- or rebuild the kept rows in an array, clear the block and write the array
-  back (loses formulas and formats in the block - say so);
-- or `AutoFilter` on the criterion and delete the visible rows.
+## B4. DoEvents and loop conditions
 
-## 7. Select / Activate / clipboard
-
-```vba
-'Slow: recorder style
-Sheets("Data").Select
-Range("A1:D100").Select
-Selection.Copy
-Sheets("Out").Select
-Range("A1").PasteSpecial xlPasteValues
-
-'Fast: references, no clipboard
-With ThisWorkbook.Worksheets("Data").Range("A1:D100")
-    ThisWorkbook.Worksheets("Out").Range("A1").Resize(.Rows.Count, .Columns.Count).Value2 = .Value2
-End With
-```
-
-`Src.Copy Destination:=Dest` copies formats and formulas without the
-clipboard. Keep `Activate`/`Select` when the macro's purpose is to leave the
-user on a given sheet or cell (once, at the end), or to restore the user's
-selection.
-
-## 8. Whole columns, Evaluate, Calculate, DoEvents
-
-- Bound ranges to the data: `Ws.Cells(Ws.Rows.Count, 1).End(xlUp).Row`,
-  `CurrentRegion`, `ListObject.DataBodyRange`. `Range("A:A").Value` reads
-  1,048,576 cells.
-- `Evaluate` parses a formula each call. One `Evaluate` over a whole block
-  (an array formula) can replace a loop; one per row cannot.
-- `Calculate` once after the loop, or `Ws.Range(...).Calculate` for the
-  part that matters.
 - `DoEvents` keeps Excel responsive but costs per call: throttle with
   `If Counter Mod 500 = 0 Then DoEvents`. A status-bar update
   (`Application.StatusBar`) per row is the same problem: throttle it too.
 - `Do While Counter <= Col.Count` re-reads `Count` every pass; `For` bounds
   are read once.
 
-## 9. UDFs
-
-- `Application.Volatile` recalculates the function on every change anywhere
-  in the workbook. Make every input an argument instead, so Excel's
-  dependency tree tracks it. Removing Volatile changes **when** the function
-  recalculates: if it reads something not passed as an argument (another
-  sheet by name, `Now`, a file), it will show stale values. Propose, don't
-  impose.
-- A UDF that takes a `Range` and loops `Cells` should read `Rng.Value2` once.
-- Return an array (dynamic-array spill, or array-entered) instead of
-  calling the UDF once per cell when the inputs are shared.
-- Cache expensive, input-independent setup in module-level `Static`/state
-  (calendars, lookup tables), with a clear invalidation rule.
-- Excel may call a UDF with uncalculated arguments (`IsEmpty` while the
-  dependency is pending) and calls it again later: keep it cheap to fail
-  fast.
-
-## 10. Collections and small costs
+## B5. Collections and small costs
 
 - `Col(i)` / `Col.Item(i)` on a `Collection` walks from the head: use
   `For Each`, or copy to an array once. Keyed access `Col(Key)` is fine.

@@ -2,6 +2,9 @@
 
 Run: python -m unittest discover -s tests
 """
+import contextlib
+import io
+import json
 import sys
 import tempfile
 import unittest
@@ -126,6 +129,78 @@ class ExcelBenchmarkModules(unittest.TestCase):
         self.assertIn("PERF002", slow)
         self.assertFalse([f for f in findings
                           if f.procedure != "M_PerfTest_Slow"])
+
+
+def run_cli(*args: str) -> tuple[int, str]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = cvp.main(list(args))
+    return code, out.getvalue()
+
+
+FIXTURE = str(HERE / "fixtures" / "M_Slow.bas")
+
+
+class Categories(unittest.TestCase):
+    WORKBOOK = {"PERF001", "PERF002", "PERF005", "PERF006", "PERF007",
+                "PERF008", "PERF010", "PERF012", "PERF013", "PERF021",
+                "PERF022"}
+
+    def test_every_rule_has_one_known_category(self):
+        self.assertEqual(set(cvp.RULES), set(cvp.CATEGORY))
+        self.assertTrue(set(cvp.CATEGORY.values()) <= set(cvp.CATEGORIES))
+        self.assertEqual(24, len(cvp.CATEGORY))
+
+    def test_split_matches_the_documented_list(self):
+        workbook = {r for r, c in cvp.CATEGORY.items() if c == "workbook"}
+        self.assertEqual(self.WORKBOOK, workbook)
+        self.assertEqual(13, sum(1 for c in cvp.CATEGORY.values()
+                                 if c == "vba"))
+
+    def test_findings_carry_their_rule_category(self):
+        for f in cvp.check_file(Path(FIXTURE)):
+            self.assertEqual(cvp.CATEGORY[f.rule], f.category)
+
+    def test_json_filter(self):
+        for category in cvp.CATEGORIES:
+            code, out = run_cli(FIXTURE, "--json", "--category", category)
+            findings = json.loads(out)
+            self.assertTrue(findings)
+            self.assertEqual({category}, {f["category"] for f in findings})
+
+    def test_text_groups_workbook_then_vba_by_severity(self):
+        _, out = run_cli(FIXTURE)
+        self.assertLess(out.index("[workbook]"), out.index("[vba]"))
+        rows = [line.split() for line in out.splitlines()
+                if line.strip()[:1].isdigit() and "PERF" in line]
+        order = [(cvp.CATEGORIES.index(cvp.CATEGORY[r[2]]),
+                  -cvp.SEVERITIES.index(r[1]), int(r[0])) for r in rows]
+        self.assertEqual(sorted(order), order)
+        self.assertIn("workbook:", out)
+        self.assertIn("vba:", out)
+
+    def test_fail_on_counts_only_shown_findings(self):
+        self.assertEqual(1, run_cli(FIXTURE, "--fail-on", "HIGH")[0])
+        code, _ = run_cli(FIXTURE, "--category", "vba", "--min-severity",
+                          "LOW", "--fail-on", "HIGH")
+        self.assertEqual(1, code)   # PERF003 / PERF004 are vba HIGH
+        body = ("Sub A()\nRange(\"A1\").Select\nEnd Sub\n")
+        text = 'Attribute VB_Name = "T"\r\nOption Explicit\r\n' + \
+            body.replace("\n", "\r\n")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "T.bas"
+            path.write_bytes(text.encode("cp1252"))
+            self.assertEqual(0, run_cli(str(path), "--category", "vba",
+                                        "--fail-on", "INFO")[0])
+            self.assertEqual(1, run_cli(str(path), "--category", "workbook",
+                                        "--fail-on", "INFO")[0])
+
+    def test_list_rules_by_category(self):
+        _, out = run_cli("--list-rules", "--category", "vba")
+        listed = {line.split()[0] for line in out.splitlines()
+                  if line.startswith("PERF")}
+        self.assertEqual({r for r, c in cvp.CATEGORY.items() if c == "vba"},
+                         listed)
 
 
 if __name__ == "__main__":
