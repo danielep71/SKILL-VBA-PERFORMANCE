@@ -26,6 +26,11 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- Repository files for a public repository (#24): every action in `ci.yml`
+  is pinned to a full commit SHA, with `persist-credentials: false` on
+  checkout; `.github/dependabot.yml` proposes weekly updates of the pinned
+  actions into the active release branch; `SECURITY.md`,
+  `CODE_OF_CONDUCT.md` and `.editorconfig`. Plugin content unchanged.
 - A4, A2, the PERF005 hint, `SKILL.md` and `README.md` no longer propose
   `Union` first for scattered rows or cells: run I measured it slower than
   the loop (delete 7.6 s vs 2.1 s; format 0.39 s vs 0.19 s). The array
