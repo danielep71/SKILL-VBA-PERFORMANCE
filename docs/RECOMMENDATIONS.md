@@ -15,43 +15,136 @@ Each entry has a status:
 
 ## Measurement runs
 
-| Run | Host | Method | Raw output |
-| --- | --- | --- | --- |
-| 2026-11-29 | Excel 365 (16.0 build 20723), 64-bit, Windows desktop | `M_BookBench`: 1 warm-up and 5 timed runs per variant, order alternated, median; every variant checked to return the same result; no other Excel, no runner job, CPU 2% | [2026-11-29-results.txt](benchmarks/2026-11-29-results.txt) |
+All runs: Excel 365 (16.0 build 20723), 64-bit, Windows desktop, no other
+Excel instance, no runner job, CPU under 10%.
 
-To repeat a run: import [`benchmarks/M_BookBench.bas`](benchmarks/M_BookBench.bas)
-into an empty macro-enabled workbook, close every other Excel window, run
-`BENCH_RunAll` and save the sheet it writes as a new results file. The figures
-hold for that host and data size; record a new run rather than editing an old
-one.
+| Run | Scope | Method | Raw output |
+| --- | --- | --- | --- |
+| 2026-11-29 A | Chapter 1 of the VB6 tips book (language) | `M_BookBench`: 1 warm-up and 5 timed runs per variant, order alternated, median; every variant checked to return the same result | [2026-11-29-results.txt](benchmarks/2026-11-29-results.txt) |
+| 2026-11-29 B | Chapter 2 (numbers and dates), plus behaviour facts | `M_BookBench2`: same method; groups whose variants legitimately differ print each checksum | [2026-11-29-ch2-results.txt](benchmarks/2026-11-29-ch2-results.txt) |
+| 2026-11-29 C | Cross-check of run A with VBA Performance Manager | `M_BookBench_PM`: four workloads of run A timed with `cPerformanceManager.MeasureProcedure` (10 runs, 2 warm-up), plus the Manager's timer diagnostics | [2026-11-29-pm-crosscheck.txt](benchmarks/2026-11-29-pm-crosscheck.txt) |
+| 2026-11-29 D | Chapter 3 (strings), plus behaviour facts | `M_BookBench3`: same method as run B; `RegExp` is late-bound `VBScript.RegExp` | [2026-11-29-ch3-results.txt](benchmarks/2026-11-29-ch3-results.txt) |
+| 2026-11-29 E | Chapter 4 (arrays and collections) | `M_BookBench4`: same method; `Scripting.Dictionary` late bound, `WorksheetFunction.Sort` late bound | [2026-11-29-ch4-results.txt](benchmarks/2026-11-29-ch4-results.txt) |
+
+To repeat a run: import the module from [`benchmarks/`](benchmarks/) into an
+empty macro-enabled workbook, close every other Excel window and run its entry
+point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`; for `BENCH_PM_CrossCheck`, import the
+Performance Manager first). Save the sheet it writes as a new results file;
+never edit an old one.
+
+### How far the numbers can be trusted
+
+- **Cross-check (run C):** for the three workloads that run 14-700 ms (two
+  `If`, `WorksheetFunction.Min`, `ByVal` array), the Performance Manager
+  reproduces run A within 4-8% in absolute time and within 2% in ratio
+  (`WorksheetFunction.Min` against two `If`: 32.3x against 31.8x). The fourth,
+  the `ByRef` array at 0.026 ms, is dominated by the `Application.Run`
+  dispatch in run C (0.058 ms), so its time and the `ByVal`/`ByRef` ratio
+  (26,000x in run A, about 12,000x in run C) are not comparable; the absolute
+  cost of the `ByVal` copy (3.4-3.5 ms per call) agrees. Quote two significant
+  figures and rely on ratios more than on absolute times, except for workloads
+  shorter than about 1 ms.
+- **`Application.Run` costs about 24 us per call** (run C baseline). A harness
+  that dispatches through it, such as `M_PerfTimer`, must time blocks of at
+  least about 10 ms, or subtract a baseline measured on an empty `Sub`.
+- **Clock resolution** (runs B and C): `Timer` steps by 3.9 ms (1/256 s),
+  `timeGetTime` by 1 ms, the system tick is 15.6 ms; `QueryPerformanceCounter`
+  ticks at 10 MHz, but one read through `Declare` costs about 1.5-3 us. Time a
+  loop of many operations, never one short operation.
 
 ## What costs time
 
-Ranked by cost over 100,000 calls or loop passes, from the 2026-11-29 run.
+Ranked by cost over 100,000 calls or loop passes.
 
-| # | Pattern | Cost per call or pass | Ratio | Over 100,000 | Status | Fix |
+| # | Pattern | Cost per call or pass | Ratio | Over 100,000 | Run | Fix |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | Large array passed `ByVal ... As Variant` (10,000 x 20) | 3.4 ms | 26,000x `ByRef` | **about 340 s** | Measured | Pass `ByRef` when the callee only reads it |
-| R2 | `DoEvents` on every loop pass | 46 us | 1,700x no `DoEvents` | **about 4.6 s** | Measured | `If i Mod 1000 = 0 Then DoEvents`, or every 0.1 s by `Timer`: cost close to zero |
-| R3 | `WorksheetFunction.Min` on three scalars in a loop | 2.2 us | 32x two `If` | about 0.2 s | Measured | Compare in VBA |
-| R4 | Long `String` (100,000 chars) passed `ByVal` | 4.9 us | 100x `ByRef` | about 0.5 s | Measured | Pass `ByRef` when the callee only reads it |
-| R5 | `ParamArray` helper (max of three) | 415 ns | 6x inline `If`; a typed two-argument function is 2.2x | about 0.04 s | Measured | Inline `If`, or a typed function with a fixed argument list |
-| R6 | `Switch(...)` instead of `If`/`ElseIf` | 380 ns | 5.5x | about 0.04 s | Measured | `If`/`ElseIf` or `Select Case` |
-| R7 | `For Each p In Array(...)` inside a large loop | 77 ns per element | 5x a typed array built once | about 0.08 s for 10 elements | Measured | Build a typed array once, loop with `For i` |
-| R8 | Value read through `Property Get`, or a `Sub` call per pass | 45 ns | 5x a local variable | about 0.005 s | Measured | Matters only past millions of passes: copy to a local before the loop |
+| R1 | Large array passed `ByVal ... As Variant` (10,000 x 20) | 3.4 ms | 26,000x `ByRef` | **about 340 s** | A, C | Pass `ByRef` when the callee only reads it |
+| R2 | `S = S & X` in a loop (`PERF003`) | grows with the length built: 0.8 us per append at 10,000 numbers, 2.6 us at 30,000 | 11x a buffer at 10,000, 35x at 30,000 | about 0.9 s for 100,000 short pieces (estimate, quadratic); minutes for 100,000 CSV lines (estimate) | D | `Join` of a `String` array (simplest, 1.8x the buffer), or `Mid$` into a buffer that doubles |
+| R3 | `DoEvents` on every loop pass | 46 us | 1,700x no `DoEvents` | **about 4.6 s** | A | `If i Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock: cost close to zero |
+| R4 | `VBScript.RegExp` created per call; `RegExp` where `Like` or `InStr` would do | 3.6 us per creation; 0.8 us per `Test` | 61x `Like` when created per call, 13x when created once; 12 `InStr` loops beat one alternation `Execute` 24x | about 0.36 s per call site | D | `Like` for fixed shapes, `InStr` for literal words; `RegExp` only for patterns they cannot express, created once outside the loop |
+| R5 | Any `WorksheetFunction` call in a loop (`Min`, `Round`) | 2.2 us | 25-32x the VBA equivalent | about 0.2 s | A, B, C | Compute in VBA; for Excel-identical rounding see the traps below |
+| R6 | Long `String` (100,000 chars) passed `ByVal` | 4.9 us | 100x `ByRef` | about 0.5 s | A | Pass `ByRef` when the callee only reads it |
+| R7 | Scanning a string character by character with `Mid$` | 62 ns per character | 16x `InStr` to find a character; 5x a `Byte` array to process each one | about 0.06 s per million characters | D | `InStr` / `InStrRev` / `Like` to find; `b() = s` and step 2 through the bytes to process |
+| R8 | Functions taking an interval or format string: `DateDiff`, `DatePart`, `Format$` | 0.3-0.9 us | 3-14x the direct form | about 0.03-0.09 s | B | `d1 = d2`, `d2 - d1`, `Year`, `Month`, `Day`, `Weekday`; `CLng(d)` as a key |
+| R9 | `ParamArray` helper (max of three) | 415 ns | 6x inline `If`; a typed two-argument function is 2.2x | about 0.04 s | A | Inline `If`, or a typed function with a fixed argument list |
+| R10 | `Switch(...)` instead of `If`/`ElseIf` | 380 ns | 5.5x | about 0.04 s | A | `If`/`ElseIf` or `Select Case` |
+| R11 | Swapping long strings (1,500 chars) while sorting | 190 ns | 12x swapping two `Long` indices | about 0.02 s | D | Sort an index array and leave the strings in place |
+| R12 | `For Each p In Array(...)` inside a large loop | 77 ns per element | 5x a typed array built once | about 0.08 s for 10 elements | A | Build a typed array once, loop with `For i` |
+| R13 | Value read through `Property Get`, or a `Sub` call per pass | 45 ns | 5x a local variable | about 0.005 s | A | Matters only past millions of passes: copy to a local before the loop |
 
-Not worth changing for speed (same run):
+### Searching, sorting and collections (run E)
 
-| Pattern | Result | Status |
+These costs grow with the size of the data, so a per-call figure is not
+enough: the table gives the size measured and what it becomes at a larger
+size. Figures at the larger size are estimates from the growth rate.
+
+| # | Pattern | Measured | Ratio | At a larger size | Fix |
+| --- | --- | --- | --- | --- | --- |
+| S1 | Linear scan to find a value, once per item (`For j ... If a(j) = x`) | 650 us per search in 100,000 sorted values | 1,100x a binary search | 100,000 searches: about 65 s | Binary search on a sorted array (0.6 us), or a `Dictionary` built once |
+| S2 | `col(i)` inside `For i = 1 To col.Count` (`PERF019`) | 27 us per read at 20,000 items: 0.54 s for one pass | 520x `For Each` | 100,000 items: about 13 s per pass (estimate, quadratic) | `For Each`, or copy to an array once |
+| S3 | Nested loops comparing every pair (duplicates, matching two lists) | 0.12 s for 5,000 items | 19x a `Dictionary` pass | 50,000 items: about 12 s (estimate, quadratic) | One pass with a `Dictionary`; copying `a(i)` to a variable saves only 22% |
+| S4 | Emptying a `Collection` with `Remove` from the end | about 15 us per `Remove` at 10,000 items (17.7 us with the build) | 7.7x `Remove 1`; `Set col = New Collection` costs nothing | | `Set col = New Collection` |
+| S5 | Sorting a `Variant` array | 2.6 us per element (50,000 values) | 4.4x QuickSort on `Double()`; ShellSort on `Double()` is 2.5x | | QuickSort on a typed array, or one `WorksheetFunction.Sort` call (1.14x QuickSort) |
+| S6 | Sorting dates (or any integer keys in a narrow range) with a comparison sort | 0.48 us per element | 7x CountSort | | CountSort: one counter per day |
+| S7 | Loops over `Variant` arrays, as `Range.Value` returns | 34 ns per element | 2x a `Double()`; 2.8x when a `Double()` is passed `As Variant` | 1,000,000 elements: about 16 ms extra per pass | Copy to a typed array when the data is read several times |
+| S8 | `Collection` plus `On Error Resume Next` to drop duplicates | 2.6 us per item | 2.2x `Dictionary.Exists` | | `Dictionary.Exists`; also stops the error trap hiding real errors |
+
+Lookups by key, 100,000 lookups among 100,000 string keys:
+
+| Method | Per lookup | Note |
 | --- | --- | --- |
-| `Static` or module-level variable against a local | 1.2x, about 3 ns | Measured |
-| `GoSub` against a `Sub` call | `GoSub` is faster (15 ns against 55 ns), but harder to read: do not use it | Measured |
-| `Integer` against `Long` counter | `Integer` 10% faster; use `Long` anyway, `Integer` overflows at 32,767 | Measured |
-| `Variant` against typed counter and sum | `Variant` was not slower in a simple numeric loop; the test was unbalanced (the typed version converted `Long` to `Double` each pass), to be repeated | Measured, inconclusive |
+| Hash table written in VBA | 0.72 us | Fastest, but code to write and test |
+| Binary search on a sorted `String` array | 0.76 us | Simple; needs the keys sorted once |
+| `Collection` key plus `On Error` | 2.7 us | Raises an error on every miss |
+| `Scripting.Dictionary.Exists` (late bound) | 2.9 us | Each call crosses into a COM object, like a `WorksheetFunction` call (R5) |
+
+`Scripting.Dictionary` is the right replacement for an O(n) scan or a nested
+loop (S1, S3), but each call costs about 1-3 us. For many lookups in a fixed
+table, such as a holiday calendar or curve pillars, a sorted typed array with a
+binary search is about 4x faster per lookup. Early binding (a reference to
+Microsoft Scripting Runtime) has not been measured.
+
+Details of R8 (run B, 1,000,000 calls each):
+
+| Task | Slow form | Fast form | Ratio |
+| --- | --- | --- | --- |
+| Compare two whole dates | `DateDiff("d", d1, d2) = 0` | `d1 = d2` | 13.7x |
+| Days in a month | `DateDiff` of two `DateSerial` | `Select Case` on the month plus the `Mod` leap rule | 9.6x (the day-0 `DateSerial` is 2x) |
+| Leap year | `IsDate("2/29/" & y)` | `Mod 4 / 100 / 400` | 7.8x |
+| Weekday | `DatePart("w", d, vbMonday)` | `Weekday(d, vbMonday)` | 7.8x |
+| Key from a date | `Format$(d, "yyyy-mm-dd")` (with `Replace`: 12.5x) | `CStr(CLng(d))` | 5.7x |
+| Days to year end | `DateDiff("d", d, DateSerial(y, 12, 31))` | `DateSerial(y, 12, 31) - d` | 4.4x |
+| Year | `DatePart("yyyy", d)` | `Year(d)` | 3.0x |
+
+Not worth changing for speed:
+
+| Pattern | Result | Run |
+| --- | --- | --- |
+| `Static` or module-level variable against a local | 1.2x, about 3 ns | A |
+| `GoSub` against a `Sub` call | `GoSub` is faster (15 ns against 55 ns), but harder to read: do not use it | A |
+| `Integer` against `Long` counter | `Integer` 10% faster; use `Long` anyway, `Integer` overflows at 32,767 | A |
+| `Variant` against typed counter and sum | `Variant` not slower in a simple numeric loop; the test was unbalanced (the typed version converted `Long` to `Double` each pass), to be repeated | A, inconclusive |
+| `a \ b` against `a / b` into a `Long` | 1.5x, about 12 ns; semantics differ (see traps) | B |
+| `2 ^ n` against a lookup table | 3.7x, about 60 ns | B |
+| `(1 + r) ^ t` against `Exp(t * Log(1 + r))` or repeated multiplication | `^` is the fastest; `Exp/Log` equal within 1 ulp; repeated multiplication 2.2x slower | B |
+| Whole dates compared with `=` | as fast as `Abs(d1 - d2) < 1E-10`, and exact for whole dates | B |
+| `Left$`, `Trim$`, `UCase$` against `Left`, `Trim`, `UCase` | 1.16x, about 24 ns for three calls (already `PERF016`, LOW) | D |
+| Counting a substring with `Replace` and `Len` against an `InStr` loop | `InStr` is 2.3-2.5x faster; both under 20 us on 10 KB | D |
+| `UCase$(t) = LCase$(t)` against `Like "*[A-Za-z]*"` to detect letters | `Like` 1.9x faster, but only `UCase$`/`LCase$` sees accented letters | D |
+| Loop order over a 2-D `Variant` block (rows or columns outer), or one `For Each` | Within 12% of each other | E |
+| `RtlZeroMemory` against a `For` loop to clear part of a numeric array | 84x faster, but 1,000,000 `Double` cost 15 ms with the loop; not worth an API call that corrupts memory on a non-numeric array or a wrong byte count | E |
+| Assigning the result array as the last statement of a `Function` | No difference (1%) | E |
+| Fixed-length `String * 30` arrays against variable-length ones | 1.3-2.7x, but 100,000 strings cost 15 ms in all: allocation is no longer a bottleneck | D |
 
 The pattern behind the results: VBA time goes into copying large data, yielding
-to Windows and calling into Excel. Variants, `Static`, call overhead and
-`ParamArray` cost nanoseconds; they matter only in loops of millions.
+to Windows, calling into Excel (about 2 us a call), building strings by repeated
+concatenation, calling COM objects such as `RegExp` (about 1-4 us a call) and
+parsing strings (interval and format arguments, about 0.5 us; `Mid$` one
+character at a time, about 60 ns). Variants, `Static`, call overhead and
+`ParamArray` cost nanoseconds; they matter only in loops of millions. Above
+all of these sit the algorithmic costs (S1-S3): a scan, an indexed
+`Collection` read or a nested loop that grows with the square of the data
+turns seconds into minutes as the data grows.
 
 ## Correctness traps when optimizing
 
@@ -65,12 +158,28 @@ to Windows and calling into Excel. Variants, `Static`, call overhead and
 | Copying a `Static` or field to a local for a hot loop | Write it back after the loop and on the error path, or the update is lost | Correctness |
 | `And` / `Or` / `Xor` on non-integers | Operands are rounded to `Long` first: `-0.4 Or 1` is not negative; values beyond about 2.1e9 overflow | Correctness |
 | `Debug.Assert False` left in code | VBA always runs in the IDE: it stops the user's macro | Correctness |
+| `CLng`, `CInt`, `Round` round half to even | `CLng(2.5) = 2`, `Round(-2.5) = -2`, while `WorksheetFunction.Round(2.5, 0) = 3`. Moving a calculation between VBA and the sheet changes results at exact halves (run B: 200,000 values to 2 decimals differ by 99.98 in total) | Measured |
+| Rounding half away from zero in `Double` | `Sgn(x) * Int(Abs(x) * 100 + 0.5) / 100` gives 2.67 for 2.675. The same formula through `CDec` matches `WorksheetFunction.Round` on all 200,000 values and is 3.7x faster than it | Measured |
+| `a \ b` against `Int(a / b)` against `CLng(a / b)` | `\` truncates toward zero (`-7 \ 2 = -3`), `Int` floors (`-4`), `CLng(7 / 2)` rounds half to even (`4`, but `CLng(5 / 2) = 2`). Swap them only where operands are non-negative and the division is exact | Measured |
+| `Double` precision | `1E18 + 1 = 1E18`; `0.1 + 0.2 <> 0.3`. Sums of amounts that must reconcile to the cent need `Currency` or `Decimal` | Measured |
+| Literal arithmetic overflows | `Const SECONDS = 60 * 60 * 24` overflows: small literals are `Integer`. Write `60& * 60 * 24` | Correctness |
+| `Timer` at midnight | Resets to 0: a wait loop on `Timer` may never end. A busy wait also holds a CPU at 100%: use `Application.Wait` or `Sleep` | Correctness |
+| `CDbl` and `Val` on text | `CDbl` follows the system locale: with an Italian locale `CDbl("1.5") = 15`, silently. `Val` ignores the locale and stops at a comma: `Val("1,5") = 1`. Convert text only after checking its exact format, or parse the digits yourself | Measured |
+| `IsNumeric` as validation | Accepts `"1e5"`, `"1.000,5"`, `" 42 "`, `"&H10"`, `"(5)"`, `"5-"` and a currency sign: it answers "can VBA coerce this", not "is this a plain number" | Measured |
+| Switching `Left` to `Left$` (and the other `$` functions) on a `Variant` | `Left(Null, 1)` returns `Null`; `Left$(Null, 1)` raises error 94. Excel cells give `Empty`, not `Null`; database fields can give `Null` | Measured |
+| `Like` and letters | Under `Option Compare Binary` (the default) `Like` is case-sensitive, and `[A-Za-z]` does not match accented letters | Measured |
+| Building a `RegExp` pattern with `Join(words, "|")` | A `.`, `(`, `+`, `$` or `\` inside a word changes the pattern; escape each word first | Correctness |
+| `CopyMemory` / `RtlMoveMemory` code from 32-bit sources | Copies of 4 bytes or fixed offsets such as `VarPtr(arr) + 8` assume 4-byte pointers; on 64-bit Office they read or write the wrong memory and crash Excel. Applies to string swaps, array-dimension tricks and `HiWord`/`LoWord` | Correctness |
+| `RtlZeroMemory` on part of an array | Only on numeric element types (`Long`, `Double`, `Currency`); on `String`, `Object` or `Variant` elements it corrupts memory. Byte count = elements x `LenB` of one element | Correctness |
+| Membership through `InStr(Join(arr, vbNullChar), ...)` | A false match if an element contains `vbNullChar`; rebuilds the whole string on every check | Correctness |
+| Multi-key sort through `Format$(number, "0000000.00")` concatenated keys | Negative numbers sort wrongly as text; compare key by key instead | Correctness |
+| Hash code summed in a `Long`, slot table as `Integer` (book) | Overflows on long strings and beyond 32,767 slots | Correctness |
 
 ## Discarded advice
 
 From a review of VB6-era tips (Francesco Balena, *I trucchi di Visual Basic 6*,
-chapter 1). They are either negligible in VBA, do not apply to VBA, or carry a
-risk larger than the gain.
+chapters 1 to 4). They are negligible in VBA, do not apply to VBA, are wrong,
+or carry a risk larger than the gain.
 
 | Advice | Reason |
 | --- | --- |
@@ -78,33 +187,72 @@ risk larger than the gain.
 | Removing explicit initialisation of locals | Nanoseconds per call; conflicts with the house style's INITIALIZE section |
 | Removing the `ExitProc` label and `Resume ExitProc` | The exit block is where Excel state is restored |
 | Calling a function as a `Sub` to ignore its result | Saves one assignment |
-| `#Const DebugMode` for interpreted against compiled | VBA has no compiled mode; the useful switches are `#If VBA7` / `#If Win64` |
+| `#Const DebugMode`; "Allow Unrounded Floating Point Operations" | VBA has no compiled mode; the useful switches are `#If VBA7` / `#If Win64` |
 | `Choose` to fill an array | Runs once; `Split` is clearer if compactness matters (zero-based) |
 | Bitwise sign tests (`(x Xor y) >= 0`) | Nanoseconds; wrong on non-integers (see above) |
-| Comparing UDTs through `CopyMemory` into strings | Slower for small UDTs; padding bytes and `-0` give false "different"; a wrong byte count crashes Excel |
+| Comparing UDTs through `CopyMemory` into strings; `HiWord`/`LoWord` through `CopyMemory` | Slower or no faster than plain code; a wrong byte count crashes Excel |
+| `/` returns a `Single`, so write `1 / 3#` | Wrong in VBA: `/` returns a `Double` (run B) |
+| `IsDate("2/29/" & y)` as the fastest leap test | The slowest of four (7.8x); relies on lenient date parsing |
+| "The year 3600 will not be a leap year" | Not a Gregorian rule; `DateSerial(3600, 2, 29)` is correct |
+| Repeated multiplication instead of `^` | `^` is 2.2x faster (run B) |
+| Bit counting with `n And (n - 1)` | Overflows on every negative `Long` |
+| `MSScriptControl` `Eval` | Not available in 64-bit Office |
+| `SetTimer` with an `AddressOf` callback | An error in the callback, or editing code while it runs, crashes Excel; use `Application.OnTime` |
+| `timeGetSystemTime` for millisecond benchmarks | Superseded by `QueryPerformanceCounter`, already the default of `M_PerfTimer` and the Performance Manager |
+| One `RegExp` alternation to find several words "in one pass" | 24x slower than one `InStr` loop per word (run D) |
+| Fixed-length string arrays "allocated 16x faster" | Measured 1.3-2.7x on a total of 15 ms for 100,000 strings: not worth the conversions on every use |
+| Swapping strings by copying their descriptors with `CopyMemory` | Copies 4 bytes: on 64-bit Office a pointer is 8 bytes, so it corrupts memory. Swap indices instead (R11) |
+| Replacing the last occurrence through three `StrReverse` calls | `InStrRev` plus `Mid$` is clearer and copies less |
+| Counting with `Replace` "only slightly slower" than `InStr` | 2.3-2.5x slower (run D); still small |
+| Copying `a(i)` to a variable in a nested loop "up to 80% faster" | 22% (run E); the real fix is to remove the nested loop (S3) |
+| Assigning a function's result array last "10% faster" | No difference (run E) |
+| Membership "without a loop" through `Join` and `InStr` | 1.2x slower than the plain loop it replaces (run E); a `Dictionary` built once is 4x faster |
+| Loop order over 2-D arrays matters | Within 12% (run E) |
+| Hash table written by hand instead of a ready structure | Fastest per lookup (run E), but a sorted array with binary search is within 6% and far simpler |
+| `ObjPtr` as a `Collection` key; `PropertyBag` defaults | A `Dictionary` takes the object itself as a key; `PropertyBag` is VB6 only |
+| `ZeroMemory` to clear part of an array | 15 ms per million `Double` with a loop; the API risk is not worth it (see traps) |
 
 ## Field evidence
 
 | Date | Scope | Result |
 | --- | --- | --- |
 | 2026-11-29 | R1 in 18 public VBA repositories, text scan | 148 `ByVal` Variant parameters indexed as arrays; one real cost: K-CVA `CORE_BACVA.FindID` receives a whole table `ByVal` and is called inside loops. Most hits are 2-3 element tuples or rows read once. A lookup helper of the same kind in K-SACCR (`CheckEconomicTrades`) is already `ByRef`. |
+| 2026-11-29 | Chapter 2 patterns in K-PRICING date code (clone of 2026-11-18, about 14,000 lines) | Already uses the fastest correct form everywhere it was checked: `Select Case` plus the `Mod` leap rule for days in a month, date serials subtracted instead of `DateDiff` (one `DateDiff("m")` outside loops), `\` only on non-negative operands and `Int(x / 12#)` where operands can be negative, `CLng` only on whole values, no `Format$` on dates, no `DatePart`. It also avoids the day-0 `DateSerial` on purpose: `DateSerial(9999, 13, 0)` raises error 5. |
+| 2026-11-29 | Chapter 3 patterns in the same K-PRICING clone | No `IsNumeric` and no `Val`; `CDbl` on text only after checking that the token is digits only (`AscW` 48-57), so the locale trap cannot occur. `Mid$` character loops run on short tokens. The three `PERF003` findings build the Ribbon menu XML over a few dozen items once: dismissed by triage. |
 
 ## Changes to the skill and the checker
 
 | Change | From | Where |
 | --- | --- | --- |
 | `PERF025`: `ByVal` Variant indexed as an array; HIGH when called in a loop and walked or indexed in 2-D, LOW otherwise | R1, field evidence | #11 |
-| Lower the severity of in-loop findings in small fixed loops, unless nested in a large loop | R7 | #11 |
+| Lower the severity of in-loop findings in small fixed loops, unless nested in a large loop | R12 | #11 |
+| `PERF003`: no finding for capacity growth such as `buf = buf & Space$(cap)` inside a doubling loop (runs about log2(n) times); hint to name `Join` and the `Mid$` buffer with the measured ratios | R2 | v1.1.0, no issue yet |
+| `PERF011` to MEDIUM when the object is `VBScript.RegExp` (3.6 us per creation) | R4 | v1.1.0, no issue yet |
+| `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | v1.1.0, no issue yet |
+| `PERF019` to HIGH: `col(i)` in a counted loop measured 520x `For Each` at 20,000 items | S2 | v1.1.0, no issue yet |
+| New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, no issue yet |
+| New rule: `Join(` inside a loop | traps, R2 | v1.1.0, no issue yet |
+| New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | v1.1.0, no issue yet |
+| `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | v1.1.0, no issue yet |
 | `Application.Run` target must be a `Public Sub` | | #13 |
-| `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention the `Timer` variant in the hint | R2 | v1.1.0, no issue yet |
-| `PERF007` to cover `WorksheetFunction.*` in a loop (MEDIUM) | R3 | v1.1.0, no issue yet |
-| `PERF018` to cover `Choose` and `Switch` | R6, traps | v1.1.0, no issue yet |
+| `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention a clock-based variant in the hint | R3 | v1.1.0, no issue yet |
+| `PERF007` to cover any `WorksheetFunction.*` in a loop (MEDIUM) | R5 | v1.1.0, no issue yet |
+| New LOW rule: `DateDiff`, `DatePart`, `Format$` inside a loop, with the direct forms as the hint | R8 | v1.1.0, no issue yet |
+| `PERF018` to cover `Choose` and `Switch` | R10, traps | v1.1.0, no issue yet |
 | New rule: `End` in a procedure that turns Excel state off | traps | v1.1.0, no issue yet |
 | New rule: module without `Option Explicit`; `PERF014` to cover untyped parameters and `Function` results, and to honour `DefXxx` | | v1.1.0, no issue yet |
-| `patterns.md` B6: the measured figures for R1, R4, R5, R8 | R1-R8 | #11 for R1; the rest in v1.1.0 |
+| `patterns.md` B6: the measured figures for R1, R6, R9, R13 | R1-R13 | #11 for R1; the rest in v1.1.0 |
+| `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | v1.1.0, no issue yet |
 | `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, no issue yet |
+| `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | v1.1.0, no issue yet |
+| `M_BookBench`: the clock-based `DoEvents` variant uses `Timer` without midnight handling; use `QueryPerformanceCounter` before recommending it | traps | next benchmark change |
 
 ## History
 
 - 2026-11-29: first version, from the review of chapter 1 of the VB6 tips
-  book, the 2026-11-29 run and the `ByVal` scan of 18 public repositories.
+  book, run A and the `ByVal` scan of 18 public repositories.
+- 2026-11-29: chapter 2 (numbers and dates), run B, the Performance Manager
+  cross-check (run C), and the chapter 2 review of K-PRICING date code.
+- 2026-11-29: chapter 3 (strings), run D, and the chapter 3 review of the
+  same K-PRICING code.
+- 2026-11-29: chapter 4 (arrays and collections), run E.
