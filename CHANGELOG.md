@@ -26,6 +26,11 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- Repository files for a public repository (#24): every action in `ci.yml`
+  is pinned to a full commit SHA, with `persist-credentials: false` on
+  checkout; `.github/dependabot.yml` proposes weekly updates of the pinned
+  actions into the active release branch; `SECURITY.md`,
+  `CODE_OF_CONDUCT.md` and `.editorconfig`. Plugin content unchanged.
 - Markdown files brought up to date: the README layout lists `.github/`,
   `docs/`, the governance files and `.editorconfig`, and a feature row
   points to `docs/RECOMMENDATIONS.md`; the recommendations table marks the
