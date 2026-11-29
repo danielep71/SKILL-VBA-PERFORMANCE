@@ -24,10 +24,11 @@ Excel instance, no runner job, CPU under 10%.
 | 2026-11-29 B | Chapter 2 (numbers and dates), plus behaviour facts | `M_BookBench2`: same method; groups whose variants legitimately differ print each checksum | [2026-11-29-ch2-results.txt](benchmarks/2026-11-29-ch2-results.txt) |
 | 2026-11-29 C | Cross-check of run A with VBA Performance Manager | `M_BookBench_PM`: four workloads of run A timed with `cPerformanceManager.MeasureProcedure` (10 runs, 2 warm-up), plus the Manager's timer diagnostics | [2026-11-29-pm-crosscheck.txt](benchmarks/2026-11-29-pm-crosscheck.txt) |
 | 2026-11-29 D | Chapter 3 (strings), plus behaviour facts | `M_BookBench3`: same method as run B; `RegExp` is late-bound `VBScript.RegExp` | [2026-11-29-ch3-results.txt](benchmarks/2026-11-29-ch3-results.txt) |
+| 2026-11-29 E | Chapter 4 (arrays and collections) | `M_BookBench4`: same method; `Scripting.Dictionary` late bound, `WorksheetFunction.Sort` late bound | [2026-11-29-ch4-results.txt](benchmarks/2026-11-29-ch4-results.txt) |
 
 To repeat a run: import the module from [`benchmarks/`](benchmarks/) into an
 empty macro-enabled workbook, close every other Excel window and run its entry
-point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`; for `BENCH_PM_CrossCheck`, import the
+point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`; for `BENCH_PM_CrossCheck`, import the
 Performance Manager first). Save the sheet it writes as a new results file;
 never edit an old one.
 
@@ -65,6 +66,38 @@ Ranked by cost over 100,000 calls or loop passes.
 | R12 | `For Each p In Array(...)` inside a large loop | 77 ns per element | 5x a typed array built once | about 0.08 s for 10 elements | A | Build a typed array once, loop with `For i` |
 | R13 | Value read through `Property Get`, or a `Sub` call per pass | 45 ns | 5x a local variable | about 0.005 s | A | Matters only past millions of passes: copy to a local before the loop |
 
+### Searching, sorting and collections (run E)
+
+These costs grow with the size of the data, so a per-call figure is not
+enough: the table gives the size measured and what it becomes at a larger
+size. Figures at the larger size are estimates from the growth rate.
+
+| # | Pattern | Measured | Ratio | At a larger size | Fix |
+| --- | --- | --- | --- | --- | --- |
+| S1 | Linear scan to find a value, once per item (`For j ... If a(j) = x`) | 650 us per search in 100,000 sorted values | 1,100x a binary search | 100,000 searches: about 65 s | Binary search on a sorted array (0.6 us), or a `Dictionary` built once |
+| S2 | `col(i)` inside `For i = 1 To col.Count` (`PERF019`) | 27 us per read at 20,000 items: 0.54 s for one pass | 520x `For Each` | 100,000 items: about 13 s per pass (estimate, quadratic) | `For Each`, or copy to an array once |
+| S3 | Nested loops comparing every pair (duplicates, matching two lists) | 0.12 s for 5,000 items | 19x a `Dictionary` pass | 50,000 items: about 12 s (estimate, quadratic) | One pass with a `Dictionary`; copying `a(i)` to a variable saves only 22% |
+| S4 | Emptying a `Collection` with `Remove` from the end | 18 us per `Remove` at 10,000 items | 7.7x `Remove 1`; `Set col = New Collection` costs nothing | | `Set col = New Collection` |
+| S5 | Sorting a `Variant` array | 2.6 us per element (50,000 values) | 4.4x QuickSort on `Double()`; ShellSort on `Double()` is 2.5x | | QuickSort on a typed array, or one `WorksheetFunction.Sort` call (1.14x QuickSort) |
+| S6 | Sorting dates (or any integer keys in a narrow range) with a comparison sort | 0.48 us per element | 7x CountSort | | CountSort: one counter per day |
+| S7 | Loops over `Variant` arrays, as `Range.Value` returns | 34 ns per element | 2x a `Double()`; 2.8x when a `Double()` is passed `As Variant` | 1,000,000 elements: 0.2 s extra per pass | Copy to a typed array when the data is read several times |
+| S8 | `Collection` plus `On Error Resume Next` to drop duplicates | 2.6 us per item | 2.2x `Dictionary.Exists` | | `Dictionary.Exists`; also stops the error trap hiding real errors |
+
+Lookups by key, 100,000 lookups among 100,000 string keys:
+
+| Method | Per lookup | Note |
+| --- | --- | --- |
+| Hash table written in VBA | 0.72 us | Fastest, but code to write and test |
+| Binary search on a sorted `String` array | 0.76 us | Simple; needs the keys sorted once |
+| `Collection` key plus `On Error` | 2.7 us | Raises an error on every miss |
+| `Scripting.Dictionary.Exists` (late bound) | 2.9 us | Each call crosses into a COM object, like a `WorksheetFunction` call (R5) |
+
+`Scripting.Dictionary` is the right replacement for an O(n) scan or a nested
+loop (S1, S3), but each call costs about 1-3 us. For many lookups in a fixed
+table, such as a holiday calendar or curve pillars, a sorted typed array with a
+binary search is about 4x faster per lookup. Early binding (a reference to
+Microsoft Scripting Runtime) has not been measured.
+
 Details of R8 (run B, 1,000,000 calls each):
 
 | Task | Slow form | Fast form | Ratio |
@@ -92,6 +125,9 @@ Not worth changing for speed:
 | `Left$`, `Trim$`, `UCase$` against `Left`, `Trim`, `UCase` | 1.16x, about 24 ns for three calls (already `PERF016`, LOW) | D |
 | Counting a substring with `Replace` and `Len` against an `InStr` loop | `InStr` is 2.3-2.5x faster; both under 20 us on 10 KB | D |
 | `UCase$(t) = LCase$(t)` against `Like "*[A-Za-z]*"` to detect letters | `Like` 1.9x faster, but only `UCase$`/`LCase$` sees accented letters | D |
+| Loop order over a 2-D `Variant` block (rows or columns outer), or one `For Each` | Within 12% of each other | E |
+| `RtlZeroMemory` against a `For` loop to clear part of a numeric array | 84x faster, but 1,000,000 `Double` cost 15 ms with the loop; not worth an API call that corrupts memory on a non-numeric array or a wrong byte count | E |
+| Assigning the result array as the last statement of a `Function` | No difference (1%) | E |
 | Fixed-length `String * 30` arrays against variable-length ones | 1.3-2.7x, but 100,000 strings cost 15 ms in all: allocation is no longer a bottleneck | D |
 
 The pattern behind the results: VBA time goes into copying large data, yielding
@@ -99,7 +135,10 @@ to Windows, calling into Excel (about 2 us a call), building strings by repeated
 concatenation, calling COM objects such as `RegExp` (about 1-4 us a call) and
 parsing strings (interval and format arguments, about 0.5 us; `Mid$` one
 character at a time, about 60 ns). Variants, `Static`, call overhead and
-`ParamArray` cost nanoseconds; they matter only in loops of millions.
+`ParamArray` cost nanoseconds; they matter only in loops of millions. Above
+all of these sit the algorithmic costs (S1-S3): a scan, an indexed
+`Collection` read or a nested loop that grows with the square of the data
+turns seconds into minutes as the data grows.
 
 ## Correctness traps when optimizing
 
@@ -124,11 +163,16 @@ character at a time, about 60 ns). Variants, `Static`, call overhead and
 | Switching `Left` to `Left$` (and the other `$` functions) on a `Variant` | `Left(Null, 1)` returns `Null`; `Left$(Null, 1)` raises error 94. Excel cells give `Empty`, not `Null`; database fields can give `Null` | Measured |
 | `Like` and letters | Under `Option Compare Binary` (the default) `Like` is case-sensitive, and `[A-Za-z]` does not match accented letters | Measured |
 | Building a `RegExp` pattern with `Join(words, "|")` | A `.`, `(`, `+`, `$` or `\` inside a word changes the pattern; escape each word first | Correctness |
+| `CopyMemory` / `RtlMoveMemory` code from 32-bit sources | Copies of 4 bytes or fixed offsets such as `VarPtr(arr) + 8` assume 4-byte pointers; on 64-bit Office they read or write the wrong memory and crash Excel. Applies to string swaps, array-dimension tricks and `HiWord`/`LoWord` | Correctness |
+| `RtlZeroMemory` on part of an array | Only on numeric element types (`Long`, `Double`, `Currency`); on `String`, `Object` or `Variant` elements it corrupts memory. Byte count = elements x `LenB` of one element | Correctness |
+| Membership through `InStr(Join(arr, vbNullChar), ...)` | A false match if an element contains `vbNullChar`; rebuilds the whole string on every check | Correctness |
+| Multi-key sort through `Format$(number, "0000000.00")` concatenated keys | Negative numbers sort wrongly as text; compare key by key instead | Correctness |
+| Hash code summed in a `Long`, slot table as `Integer` (book) | Overflows on long strings and beyond 32,767 slots | Correctness |
 
 ## Discarded advice
 
 From a review of VB6-era tips (Francesco Balena, *I trucchi di Visual Basic 6*,
-chapters 1 to 3). They are negligible in VBA, do not apply to VBA, are wrong,
+chapters 1 to 4). They are negligible in VBA, do not apply to VBA, are wrong,
 or carry a risk larger than the gain.
 
 | Advice | Reason |
@@ -154,6 +198,13 @@ or carry a risk larger than the gain.
 | Swapping strings by copying their descriptors with `CopyMemory` | Copies 4 bytes: on 64-bit Office a pointer is 8 bytes, so it corrupts memory. Swap indices instead (R11) |
 | Replacing the last occurrence through three `StrReverse` calls | `InStrRev` plus `Mid$` is clearer and copies less |
 | Counting with `Replace` "only slightly slower" than `InStr` | 2.3-2.5x slower (run D); still small |
+| Copying `a(i)` to a variable in a nested loop "up to 80% faster" | 22% (run E); the real fix is to remove the nested loop (S3) |
+| Assigning a function's result array last "10% faster" | No difference (run E) |
+| Membership "without a loop" through `Join` and `InStr` | 1.2x slower than the plain loop it replaces (run E); a `Dictionary` built once is 4x faster |
+| Loop order over 2-D arrays matters | Within 12% (run E) |
+| Hash table written by hand instead of a ready structure | Fastest per lookup (run E), but a sorted array with binary search is within 6% and far simpler |
+| `ObjPtr` as a `Collection` key; `PropertyBag` defaults | A `Dictionary` takes the object itself as a key; `PropertyBag` is VB6 only |
+| `ZeroMemory` to clear part of an array | 15 ms per million `Double` with a loop; the API risk is not worth it (see traps) |
 
 ## Field evidence
 
@@ -172,6 +223,11 @@ or carry a risk larger than the gain.
 | `PERF003`: no finding for capacity growth such as `buf = buf & Space$(cap)` inside a doubling loop (runs about log2(n) times); hint to name `Join` and the `Mid$` buffer with the measured ratios | R2 | v1.1.0, no issue yet |
 | `PERF011` to MEDIUM when the object is `VBScript.RegExp` (3.6 us per creation) | R4 | v1.1.0, no issue yet |
 | `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | v1.1.0, no issue yet |
+| `PERF019` to HIGH: `col(i)` in a counted loop measured 520x `For Each` at 20,000 items | S2 | v1.1.0, no issue yet |
+| New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, no issue yet |
+| New rule: `Join(` inside a loop | traps, R2 | v1.1.0, no issue yet |
+| New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | v1.1.0, no issue yet |
+| `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | v1.1.0, no issue yet |
 | `Application.Run` target must be a `Public Sub` | | #13 |
 | `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention a clock-based variant in the hint | R3 | v1.1.0, no issue yet |
 | `PERF007` to cover any `WorksheetFunction.*` in a loop (MEDIUM) | R5 | v1.1.0, no issue yet |
@@ -193,3 +249,4 @@ or carry a risk larger than the gain.
   cross-check (run C), and the chapter 2 review of K-PRICING date code.
 - 2026-11-29: chapter 3 (strings), run D, and the chapter 3 review of the
   same K-PRICING code.
+- 2026-11-29: chapter 4 (arrays and collections), run E.

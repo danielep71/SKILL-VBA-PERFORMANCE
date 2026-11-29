@@ -1,0 +1,85 @@
+M_BookBench4  2026-11-29 10:25:47
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 2%  max 8%
+
+FACTS
+  WorksheetFunction.Sort available: True
+  TypeName of a Double() held in a Variant: Double();  TypeName(Range.Value of 2 cells): Variant()
+  Pointer size: 8 bytes (64-bit). CopyMemory code that copies 4-byte pointers is unsafe here.
+
+G1  C4-1 find a duplicate in 5,000 Longs (nested loops)  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    nested, a(i) read in the inner loop             122,524          9,8      19,47         3  same
+    nested, a(i) copied to a variable                95,285          7,6      15,14         3  same
+    Scripting.Dictionary, one pass                    6,294          0,5       1,00        10  same
+
+G2  C4-3 sum 1,000,000 values, 10 passes  (n=10)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Double()                                        171,531         17,2       1,00         9  same
+    Variant() (as from Range.Value)                 335,872         33,6       1,96         4  same
+    Double() passed As Variant                      474,807         47,5       2,77         8  same
+
+G3  C4-4 build then empty a Collection of 10,000  (n=10.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    build only                                       23,126       2312,6       1,01         9  same
+    Remove from the end                             176,681      17668,1       7,73         2  same
+    Remove 1 repeatedly                              24,128       2412,8       1,06        18  same
+    Set col = New Collection                         22,859       2285,9       1,00        10  same
+
+G4  C4-4 read a Collection of 20,000  (n=20.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    For i: col(i)                                   543,379      27169,0     518,15         1  same
+    For Each                                          1,049         52,4       1,00        10  same
+
+G5  C4-5 is a value in 10,000 strings (200 checks)  (n=200)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    loop over the array                              23,821     119103,0       4,27         2  same
+    InStr in Join(arr) per check (book)              27,734     138667,5       4,97        17  same
+    Dictionary built once + Exists                    5,584      27920,0       1,00        15  same
+
+G6  C4-6 visit a 20,000 x 20 Variant block  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    For Each over the block                          18,648         46,6       1,00        17  same
+    rows outer, columns inner                        20,934         52,3       1,12        18  same
+    columns outer, rows inner                        20,645         51,6       1,11         7  same
+
+G7  C4-8 unique values among 100,000 (half duplicates)  (n=100.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Collection + On Error Resume Next (book)        255,443       2554,4       2,15         6  same
+    Dictionary.Exists                               118,779       1187,8       1,00         3  same
+
+G8  C4-9 function returning 100,000 Doubles (200 calls)  (n=200)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    array assigned before the last statement        588,408    2942037,5       1,00         6  same
+    array assigned as the last statement            593,256    2966280,5       1,01         5  same
+
+G9  C4-10 sort 50,000 random Doubles  (n=50.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    ShellSort on a Variant array (book)             127,720       2554,4       4,42         7  same
+    ShellSort on Double()                            72,630       1452,6       2,51         4  same
+    QuickSort on Double()                            28,905        578,1       1,00         5  same
+    WorksheetFunction.Sort                           32,962        659,2       1,14         7  same
+
+G10  C4-11 sort 100,000 dates over ten years  (n=100.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    QuickSort on Long()                              48,245        482,4       7,05         2  same
+    CountSort on Long()                               6,842         68,4       1,00         6  same
+
+G11  C4-13 500 searches in 100,000 sorted Longs  (n=500)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    linear scan                                     323,468     646936,2    1088,39        16  same
+    binary search                                     0,297        594,4       1,00        26  same
+
+G12  C4-14 100,000 lookups among 100,000 string keys  (n=100.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Scripting.Dictionary.Exists                     285,794       2857,9       3,98         3  same
+    Collection key + On Error                       267,456       2674,6       3,73         6  same
+    binary search on sorted keys                     76,391        763,9       1,06         7  same
+    hash table written in VBA                        71,767        717,7       1,00         6  same
+
+G13  C4-18 zero 1,000,000 of 2,000,000 Doubles  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    For loop                                         15,083         15,1      83,80         4  same
+    RtlZeroMemory                                     0,180          0,2       1,00        13  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
