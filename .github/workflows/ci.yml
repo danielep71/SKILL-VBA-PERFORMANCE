@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   workflow_dispatch:
 
@@ -48,6 +48,9 @@ jobs:
         run: |
           node .github/scripts/labels-sync.mjs --self-test
           node .github/scripts/labels-drift.mjs --self-test
+
+      - name: Changelog and version agree
+        run: python tools/check_release.py
 
       - name: Build the plugin ZIP
         run: python tools/build_plugin.py
