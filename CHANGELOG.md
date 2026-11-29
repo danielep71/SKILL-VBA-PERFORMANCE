@@ -26,6 +26,12 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- A4, A2, the PERF005 hint, `SKILL.md` and `README.md` no longer propose
+  `Union` first for scattered rows or cells: run I measured it slower than
+  the loop (delete 7.6 s vs 2.1 s; format 0.39 s vs 0.19 s). The array
+  rebuild is limited to isolated blocks of values, otherwise sort and
+  delete one block; run I figures quoted; `.Value` currency rounding trap
+  added to A2. Rule IDs, severities and detection are unchanged (#19).
 - `tools/build_plugin.py` builds a reproducible ZIP: entries stored
   uncompressed, sorted, with a fixed timestamp and fixed permissions, so a
   local build of a commit has the same SHA-256 as the CI artifact of that
