@@ -22,9 +22,10 @@ PR base. Nothing is committed directly to the release branch or to `main`, and
 nothing is integrated, versioned, tagged or released without the owner's
 explicit request. Never force-push or reset a shared branch.
 
-When a new release branch is created, update this section and
-[Current status](RELEASING.md#current-status) in `RELEASING.md`. CI already
-runs on every `release/*` branch.
+When a new release branch is created, update this section,
+[Current status](RELEASING.md#current-status) in `RELEASING.md` and
+`target-branch` in `.github/dependabot.yml`. CI already runs on every
+`release/*` branch.
 
 <a id="integrating-the-release-branch-into-main"></a>
 
