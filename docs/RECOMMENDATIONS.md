@@ -26,10 +26,11 @@ Excel instance, no runner job, CPU under 10%.
 | 2026-11-29 D | Chapter 3 (strings), plus behaviour facts | `M_BookBench3`: same method as run B; `RegExp` is late-bound `VBScript.RegExp` | [2026-11-29-ch3-results.txt](benchmarks/2026-11-29-ch3-results.txt) |
 | 2026-11-29 E | Chapter 4 (arrays and collections) | `M_BookBench4`: same method; `Scripting.Dictionary` late bound, `WorksheetFunction.Sort` late bound | [2026-11-29-ch4-results.txt](benchmarks/2026-11-29-ch4-results.txt) |
 | 2026-11-29 F | Chapters 9-11 (files, classes, binding), plus behaviour facts | `M_BookBench5` with the classes `cBench5Item` and `cBench5Node`; same method; one temporary 6 MB file in TEMP, deleted after the run. `M_BookBench5_Early` (needs a reference to Microsoft Scripting Runtime): `Dictionary` early against late bound, median of 5 | [2026-11-29-ch10-results.txt](benchmarks/2026-11-29-ch10-results.txt), [2026-11-29-ch11-early-results.txt](benchmarks/2026-11-29-ch11-early-results.txt) |
+| 2026-11-29 G | Chapter 15 (Windows API), rewritten for 64-bit Office (`PtrSafe`, `LongPtr`, `CloseHandle`) | `M_BookBench6`: same method; the last group starts `cmd /c exit 3` in a hidden window | [2026-11-29-ch15-results.txt](benchmarks/2026-11-29-ch15-results.txt) |
 
 To repeat a run: import the module from [`benchmarks/`](benchmarks/) into an
 empty macro-enabled workbook, close every other Excel window and run its entry
-point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`, `BENCH5_RunAll` after importing
+point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`, `BENCH6_RunAll`, `BENCH5_RunAll` after importing
 `cBench5Item.cls` and `cBench5Node.cls`; for `BENCH_PM_CrossCheck`, import the
 Performance Manager first). Save the sheet it writes as a new results file;
 never edit an old one.
@@ -67,6 +68,7 @@ not ranks: a row added later keeps its own ID in its ranked place.
 | R4 | `VBScript.RegExp` created per call; `RegExp` where `Like` or `InStr` would do | 3.6 us per creation; 0.8 us per `Test` | 61x `Like` when created per call, 13x when created once; 12 `InStr` loops beat one alternation `Execute` 24x | about 0.36 s per call site | D | `Like` for fixed shapes, `InStr` for literal words; `RegExp` only for patterns they cannot express, created once outside the loop |
 | R5 | Any `WorksheetFunction` call in a loop (`Min`, `Round`) | 2.2 us | 25-32x the VBA equivalent | about 0.2 s | A, B, C | Compute in VBA; for Excel-identical rounding see the traps below |
 | R14 | Method call or property read through a variable declared `As Object` (late binding) | 1.4 us per call, 1.6 us per property read | 19x the same call through a typed variable (`As cMyClass`, 70 ns); 110-140x code inline | about 0.15 s per call site | F | Declare the variable with its class, or with the library type after adding the reference (`Scripting.Dictionary`); keep `As Object` outside hot loops |
+| R15 | A Windows API call through `Declare` (any function, even a trivial one) | 1.7 us per call | 42x a VBA function call (41 ns) | about 0.17 s per call site | G | Keep API calls out of hot loops; call once and reuse the result. This is also why one `QueryPerformanceCounter` read costs about 1.7 us |
 | R6 | Long `String` (100,000 chars) passed `ByVal` | 4.9 us | 100x `ByRef` | about 0.5 s | A | Pass `ByRef` when the callee only reads it |
 | R7 | Scanning a string character by character with `Mid$` | 62 ns per character | 16x `InStr` to find a character; 5x a `Byte` array to process each one | about 0.06 s per million characters | D | `InStr` / `InStrRev` / `Like` to find; `b() = s` and step 2 through the bytes to process |
 | R8 | Functions taking an interval or format string: `DateDiff`, `DatePart`, `Format$` | 0.3-0.9 us | 3-14x the direct form | about 0.03-0.09 s | B | `d1 = d2`, `d2 - d1`, `Year`, `Month`, `Day`, `Weekday`; `CLng(d)` as a key |
@@ -112,6 +114,24 @@ Scripting Runtime) makes `Dictionary` calls about 1.5x faster, much less than
 the 19x measured on a VBA class (R14), because the dictionary itself does real
 work (hashing the key) on every call.
 
+### Memory API calls: when `CopyMemory` pays off (run G)
+
+`CopyMemory` (`RtlMoveMemory`) is one API call (about 1.7 us, R15) that moves
+any number of bytes at memory speed, while a VBA loop costs about 20 ns per
+`Double`. The break-even is about 100 elements per call.
+
+| Task | VBA | `CopyMemory` | Verdict |
+| --- | --- | --- | --- |
+| Copy a whole numeric array (1,000,000 `Double`) | `b = a`: 0.8 ms | 0.8 ms | Use `b = a`: as fast, no API |
+| Copy a slice (1,000,000 of 2,000,000) | `For` loop: 20 ms | 0.9 ms (24x) | Worth it only when repeated many times |
+| Insert 500 values into a sorted array of 100,000 (shift the tail) | `For` loop shift: 516 ms | 8.7 ms (59x) | The one clear case: large overlapping moves, repeated. Consider first whether collecting the values and sorting once avoids the inserts |
+| Swap two string pointers | index swap: 17 ns | 5.1 us (300x slower) | Never: three API calls cost more than any copy they save |
+
+Rules for safe use on 64-bit Office: declare with `PtrSafe` and a `LongPtr`
+length; keep addresses in `LongPtr` variables; pass array elements `ByRef`
+(`CopyMemory b(1), a(1), n * LenB(a(1))`) and addresses `ByVal`; numeric
+element types only. A zero length is harmless (run G), contrary to the book.
+
 Details of R8 (run B, 1,000,000 calls each):
 
 | Task | Slow form | Fast form | Ratio |
@@ -145,6 +165,7 @@ Not worth changing for speed:
 | `Friend` against `Public` class methods | 1.15x, about 10 ns | F |
 | `Dim x As New C` against `Set x = New C` | No measurable cost per call; the issue is correctness (see traps) | F |
 | Public field against `Property Get` (early bound) | 31 ns against 85 ns; a local copy is 11 ns | F |
+| Waiting for an external process | `WScript.Shell.Run` with wait 76 ms per `cmd /c` run; API `WaitForSingleObject` 1.33x; the book's `Sleep 100` polling 2x, as each poll can add up to 100 ms | G |
 | Reading a 6 MB text file into lines | `Get` in binary plus `Split` 78 ms; `Line Input` 1.4x; `Input$` 2.1x; `FileSystemObject.ReadAll` 3x: all under 0.25 s | F |
 | Fixed-length `String * 30` arrays against variable-length ones | 1.3-2.7x, but 100,000 strings cost 15 ms in all: allocation is no longer a bottleneck | D |
 
@@ -183,6 +204,10 @@ turns seconds into minutes as the data grows.
 | `Like` and letters | Under `Option Compare Binary` (the default) `Like` is case-sensitive, and `[A-Za-z]` does not match accented letters | Measured |
 | Building a `RegExp` pattern with `Join(words, "|")` | A `.`, `(`, `+`, `$` or `\` inside a word changes the pattern; escape each word first | Correctness |
 | `CopyMemory` / `RtlMoveMemory` code from 32-bit sources | Copies of 4 bytes or fixed offsets such as `VarPtr(arr) + 8` assume 4-byte pointers; on 64-bit Office they read or write the wrong memory and crash Excel. Applies to string swaps, array-dimension tricks and `HiWord`/`LoWord` | Correctness |
+| `Declare` statements from 32-bit sources | Need `PtrSafe`; every handle, pointer and address (`hProcess`, `hModule`, `VarPtr` results) must be `LongPtr`, not `Long`; plain counts and flags stay `Long` | Correctness |
+| Handles opened through the API | `OpenProcess`, `LoadLibrary` and similar must be closed (`CloseHandle`, `FreeLibrary`); the book's exit-code example leaks one handle per call | Correctness |
+| `GetLastError` from VBA | Unreliable, because VBA makes its own API calls; read `Err.LastDllError` right after the call (run G: 3 = path not found) | Measured |
+| Strings returned by the API | Use the length the function returns instead of searching for `vbNullChar`; the `W` functions with `StrPtr` keep Unicode paths intact | Measured |
 | `RtlZeroMemory` on part of an array | Only on numeric element types (`Long`, `Double`, `Currency`); on `String`, `Object` or `Variant` elements it corrupts memory. Byte count = elements x `LenB` of one element | Correctness |
 | Membership through `InStr(Join(arr, vbNullChar), ...)` | A false match if an element contains `vbNullChar`; rebuilds the whole string on every check | Correctness |
 | Multi-key sort through `Format$(number, "0000000.00")` concatenated keys | Negative numbers sort wrongly as text; compare key by key instead | Correctness |
@@ -197,7 +222,7 @@ turns seconds into minutes as the data grows.
 ## Discarded advice
 
 From a review of VB6-era tips (Francesco Balena, *I trucchi di Visual Basic 6*,
-chapters 1 to 4 and 9 to 11). They are negligible in VBA, do not apply to VBA, are wrong,
+chapters 1 to 4, 9 to 11 and 15). They are negligible in VBA, do not apply to VBA, are wrong,
 or carry a risk larger than the gain.
 
 | Advice | Reason |
@@ -229,7 +254,11 @@ or carry a risk larger than the gain.
 | Loop order over 2-D arrays matters | Within 12% (run E) |
 | Hash table written by hand instead of a ready structure | Fastest per lookup (run E), but a sorted array with binary search is within 6% and far simpler |
 | `ObjPtr` as a `Collection` key; `PropertyBag` defaults | A `Dictionary` takes the object itself as a key; `PropertyBag` is VB6 only |
-| `ZeroMemory` to clear part of an array | 15 ms per million `Double` with a loop; the API risk is not worth it (see traps) |
+| `ZeroMemory` to clear part of an array, once | 15 ms per million `Double` with a loop; worth an API call only when repeated (see the `CopyMemory` section) |
+| Swapping strings by exchanging their pointers with `CopyMemory` (even written 64-bit safe) | 300x slower than swapping two indices (run G) |
+| "Passing 0 as the length crashes `CopyMemory`" | It returns normally (run G) |
+| Polling a process with `Sleep 100` and `DoEvents` | 2x the wait of `WScript.Shell.Run` (run G) |
+| Subclassing with an external DLL, `SHShutDownDialog`, 16/32-bit executable checks, Windows 9x and boot-mode calls | Crash risk in Office or no use in Excel work |
 | `Friend` procedures "8-9x faster" than `Public` | 1.15x in VBA (run F); the gap came from cross-process COM in VB6 ActiveX components |
 | `Input$` as "the fastest way" to read a text file | 2.1x slower than `Get` in binary, and slower than `Line Input` (run F) |
 | `ObjPtr(a) = ObjPtr(b)` "40% faster" than `Is` | Nanoseconds, and wrong when the same object is seen through two interfaces |
@@ -253,6 +282,9 @@ or carry a risk larger than the gain.
 | `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | v1.1.0, no issue yet |
 | `PERF019` to HIGH: `col(i)` in a counted loop measured 520x `For Each` at 20,000 items | S2 | v1.1.0, no issue yet |
 | New rule: method or property access on a variable declared `As Object` inside a loop (MEDIUM), hint to declare the class or library type | R14 | v1.1.0, no issue yet |
+| New rule: a call to a `Declare`d function inside a loop (LOW; MEDIUM for `Sleep` or `DoEvents` polling), hint to call once outside the loop | R15 | v1.1.0, no issue yet |
+| New rule: `Declare` without `PtrSafe`, or a handle or pointer parameter typed `Long` under `#If VBA7` | traps | v1.1.0, no issue yet |
+| `patterns.md`: `CopyMemory` for large repeated block moves in numeric arrays, with the 64-bit rules and the 100-element break-even | `CopyMemory` section | v1.1.0, no issue yet |
 | `PERF017` hint: the cost of `As New` is correctness, not speed (no measurable cost per call) | traps | v1.1.0, no issue yet |
 | Known limit to document: `PERF002` flags `.Value` on a variable of a user class, since the checker cannot see types | run F module | v1.1.0, no issue yet |
 | `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `ADODB.Stream`; `Public` fields passed `ByRef` | traps | v1.1.0, no issue yet |
@@ -284,3 +316,4 @@ or carry a risk larger than the gain.
 - 2026-11-29: chapter 4 (arrays and collections), run E.
 - 2026-11-29: chapters 9-11 (files, classes, binding), run F, including the
   early-bound `Dictionary` measurement.
+- 2026-11-29: chapter 15 (Windows API) rewritten for 64-bit Office, run G.
