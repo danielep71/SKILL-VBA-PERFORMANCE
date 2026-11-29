@@ -1,0 +1,12 @@
+M_BookBench5_Early  2026-11-29 10:48:36
+Excel 16.0 build 20723
+C11 Scripting.Dictionary, 100,000 keys (build) and 100,000 Exists (lookups)
+    build: early bound (As Scripting.Dictionary)         89,447 ms     894,5 ns/op  checksum 100000
+    build: late bound (As Object)                       136,728 ms    1367,3 ns/op  checksum 100000
+    lookups: early bound                                244,381 ms    2443,8 ns/op  checksum 57143
+    lookups: late bound                                 359,716 ms    3597,2 ns/op  checksum 57143
+
+Note: each "lookups" variant builds the dictionary first and then runs the
+100,000 Exists calls, so the lookup cost alone is "lookups" minus "build":
+early bound about 155 ms (1.55 us per Exists), late bound about 223 ms
+(2.23 us per Exists).

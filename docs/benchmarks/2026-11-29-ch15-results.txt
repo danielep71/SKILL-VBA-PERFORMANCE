@@ -1,0 +1,48 @@
+M_BookBench6  2026-11-29 11:02:43
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 5%  max 16%
+
+FACTS
+  GetFileAttributesW on a missing file: result -1 (-1 = failure);  Err.LastDllError = 3  (2 = file not found, 3 = path not found)
+  GetSystemDirectoryW: returned length 19 = Len(result) 19;  same folder as Environ$("windir") & "\System32": True
+  IsProcedureAvailable("GetTickCount64", "kernel32"): True;  ("NoSuchFunction", "kernel32"): False
+  CopyMemory with Length = 0: returned normally, destination unchanged = True
+  CopyMemory of 3 Doubles (3 * LenB = 24 bytes): b = 1, 2, 3
+  Pointer size for string descriptors: 8 bytes
+
+G1  cost of one call: VBA function against API (Declare)  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    VBA Private Function                             40,634         40,6       1,00        12  same
+    API GetCurrentProcessId                        1702,591       1702,6      41,90         5  same
+    API QueryPerformanceCounter (Currency)         1698,768       1698,8      41,81         4  same
+    API QueryPerformanceCounter (LongLong)         1672,148       1672,1      41,15         5  same
+
+G2  copy a whole array of 1,000,000 Doubles  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    b = a (VBA array assignment)                      0,774          0,8       1,00        14  same
+    For loop                                         18,404         18,4      23,78         4  same
+    CopyMemory                                        0,839          0,8       1,08        31  same
+
+G3  copy 1,000,000 of 2,000,000 Doubles into another array  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    For loop                                         20,365         20,4      23,93         3  same
+    CopyMemory                                        0,851          0,9       1,00        40  same
+
+G4  insert 500 values into a sorted array of 100,000 (shift the tail)  (n=500)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    For loop shift                                  515,510    1031020,2      59,35         1  same
+    CopyMemory shift (overlapping)                    8,686      17371,4       1,00         7  same
+
+G5  swap two 1,500-char strings  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    tmp = s1: s1 = s2: s2 = tmp                     175,604        175,6      10,15        11  same
+    swap two Long indices                            17,295         17,3       1,00        12  same
+    CopyMemory pointer swap (64-bit safe)          5133,315       5133,3     296,81         3  same
+
+G6  start cmd /c exit 3 and wait for its exit code  (n=3)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    WScript.Shell.Run, wait = True                  227,432   75810700,0       1,00         4  same
+    API WaitForSingleObject + CloseHandle           301,935  100644933,3       1,33        37  same
+    book: Sleep 100 + DoEvents polling              447,033  149011033,3       1,97        22  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
