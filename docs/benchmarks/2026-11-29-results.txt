@@ -1,0 +1,55 @@
+M_BookBench  2026-11-29 08:58:59
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 2%  max 7%
+
+G1  T13 DoEvents in a loop  (n=20.000)
+    variant                                     median ms      ns/op  x fastest  spread %  result
+    no DoEvents                                     0,539       27,0       1,00        49  same
+    DoEvents every pass                           917,230    45861,5    1700,78        12  same
+    DoEvents if i Mod 1000 = 0                      1,389       69,4       2,58        85  same
+    DoEvents every 0.1 s (Timer)                    1,487       74,4       2,76         4  same
+
+G2  T8b minimum of three Doubles  (n=200.000)
+    variant                                     median ms      ns/op  x fastest  spread %  result
+    two If                                         13,708       68,5       1,00         4  same
+    Switch(...)                                    75,814      379,1       5,53         7  same
+    WorksheetFunction.Min                         436,035     2180,2      31,81         7  same
+
+G3  T6b pass a 100,000-char String  (n=10.000)
+    variant                                     median ms      ns/op  x fastest  spread %  result
+    ByRef s As String                               0,481       48,1       1,00        26  same
+    ByVal s As String                              48,934     4893,4     101,71         2  same
+
+G4  T6b pass a 10000x20 Variant array  (n=200)
+    variant                                     median ms      ns/op  x fastest  spread %  result
+    ByRef v As Variant                              0,026      131,0       1,00        40  same
+    ByVal v As Variant                            684,385  3421925,5   26121,57         2  same
+
+G5  T17 maximum of three Doubles  (n=300.000)
+    variant                                     median ms      ns/op  x fastest  spread %  result
+    inline If                                      20,773       69,2       1,00         6  same
+    typed Max2(Max2(a,b),c)                        45,442      151,5       2,19         5  same
+    ParamArray (book v1)                          124,359      414,5       5,99         7  same
+    ParamArray + IsMissing (book v2)              147,914      493,0       7,12         7  same
+
+G6  T9/12/18 read a value, call cost  (n=5.000.000)
+    variant                                     median ms      ns/op  x fastest  spread %  result
+    local variable                                 56,538       11,3       1,00        12  same
+    Static variable                                70,350       14,1       1,24         9  same
+    module variable                                65,768       13,2       1,16        10  same
+    Property Get in .bas                          290,336       58,1       5,14         5  same
+    Sub call per pass                             272,269       54,5       4,82        12  same
+    GoSub per pass                                 74,476       14,9       1,32        17  same
+
+G7  T15 For Each over Array() in a loop  (n=100.000)
+    variant                                     median ms      ns/op  x fastest  spread %  result
+    For Each p In Array(10 primes)                 96,303       96,3       5,03         3  same
+    For i over Long array (built once)             19,150       19,2       1,00         2  same
+
+G8  T2/2b counter and accumulator type  (n=200)
+    variant                                     median ms      ns/op  x fastest  spread %  result
+    Long counter, Double sum                       91,466       15,2       1,22         2  same
+    Integer counter, Double sum                    82,569       13,8       1,10         1  same
+    Variant counter, Variant sum                   75,204       12,5       1,00         7  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
