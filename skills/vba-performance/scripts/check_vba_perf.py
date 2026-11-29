@@ -51,9 +51,11 @@ RULES: dict[str, tuple[str, str]] = {
                 "bound known), or grow geometrically (double) and trim once "
                 "at the end."),
     "PERF005": ("Rows/cells deleted or inserted inside a loop",
-                "Each Delete/Insert shifts the sheet and recalculates. Build "
-                "one Union range (or filter/sort) and delete once, or rebuild "
-                "the block in an array and write it back."),
+                "Each Delete/Insert shifts the sheet and recalculates. For "
+                "an isolated block of values, rebuild the kept rows in an "
+                "array and write it back; otherwise sort so the rows form "
+                "one block and delete it once. A Union of many scattered "
+                "rows is slower than the loop."),
     "PERF006": ("Clipboard copy / paste",
                 "Copy/PasteSpecial go through the clipboard. For values use "
                 "Dest.Value2 = Src.Value2 (same size); for formats use "
