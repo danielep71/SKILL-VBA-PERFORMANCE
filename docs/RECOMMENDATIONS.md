@@ -34,10 +34,16 @@ never edit an old one.
 
 ### How far the numbers can be trusted
 
-- **Cross-check (run C):** the Performance Manager reproduces run A within
-  4-8% in absolute time and within 2% in ratio (`WorksheetFunction.Min`
-  against two `If`: 32.3x against 31.8x). Quote two significant figures and
-  rely on ratios more than on absolute times.
+- **Cross-check (run C):** for the three workloads that run 14-700 ms (two
+  `If`, `WorksheetFunction.Min`, `ByVal` array), the Performance Manager
+  reproduces run A within 4-8% in absolute time and within 2% in ratio
+  (`WorksheetFunction.Min` against two `If`: 32.3x against 31.8x). The fourth,
+  the `ByRef` array at 0.026 ms, is dominated by the `Application.Run`
+  dispatch in run C (0.058 ms), so its time and the `ByVal`/`ByRef` ratio
+  (26,000x in run A, about 12,000x in run C) are not comparable; the absolute
+  cost of the `ByVal` copy (3.4-3.5 ms per call) agrees. Quote two significant
+  figures and rely on ratios more than on absolute times, except for workloads
+  shorter than about 1 ms.
 - **`Application.Run` costs about 24 us per call** (run C baseline). A harness
   that dispatches through it, such as `M_PerfTimer`, must time blocks of at
   least about 10 ms, or subtract a baseline measured on an empty `Sub`.
@@ -58,7 +64,7 @@ Ranked by cost over 100,000 calls or loop passes.
 | R4 | `VBScript.RegExp` created per call; `RegExp` where `Like` or `InStr` would do | 3.6 us per creation; 0.8 us per `Test` | 61x `Like` when created per call, 13x when created once; 12 `InStr` loops beat one alternation `Execute` 24x | about 0.36 s per call site | D | `Like` for fixed shapes, `InStr` for literal words; `RegExp` only for patterns they cannot express, created once outside the loop |
 | R5 | Any `WorksheetFunction` call in a loop (`Min`, `Round`) | 2.2 us | 25-32x the VBA equivalent | about 0.2 s | A, B, C | Compute in VBA; for Excel-identical rounding see the traps below |
 | R6 | Long `String` (100,000 chars) passed `ByVal` | 4.9 us | 100x `ByRef` | about 0.5 s | A | Pass `ByRef` when the callee only reads it |
-| R7 | Scanning a string character by character with `Mid$` | 62 ns per character | 16x `InStr` to find a character; 5x a `Byte` array to process each one | about 0.3 s per million characters | D | `InStr` / `InStrRev` / `Like` to find; `b() = s` and step 2 through the bytes to process |
+| R7 | Scanning a string character by character with `Mid$` | 62 ns per character | 16x `InStr` to find a character; 5x a `Byte` array to process each one | about 0.06 s per million characters | D | `InStr` / `InStrRev` / `Like` to find; `b() = s` and step 2 through the bytes to process |
 | R8 | Functions taking an interval or format string: `DateDiff`, `DatePart`, `Format$` | 0.3-0.9 us | 3-14x the direct form | about 0.03-0.09 s | B | `d1 = d2`, `d2 - d1`, `Year`, `Month`, `Day`, `Weekday`; `CLng(d)` as a key |
 | R9 | `ParamArray` helper (max of three) | 415 ns | 6x inline `If`; a typed two-argument function is 2.2x | about 0.04 s | A | Inline `If`, or a typed function with a fixed argument list |
 | R10 | `Switch(...)` instead of `If`/`ElseIf` | 380 ns | 5.5x | about 0.04 s | A | `If`/`ElseIf` or `Select Case` |
@@ -77,10 +83,10 @@ size. Figures at the larger size are estimates from the growth rate.
 | S1 | Linear scan to find a value, once per item (`For j ... If a(j) = x`) | 650 us per search in 100,000 sorted values | 1,100x a binary search | 100,000 searches: about 65 s | Binary search on a sorted array (0.6 us), or a `Dictionary` built once |
 | S2 | `col(i)` inside `For i = 1 To col.Count` (`PERF019`) | 27 us per read at 20,000 items: 0.54 s for one pass | 520x `For Each` | 100,000 items: about 13 s per pass (estimate, quadratic) | `For Each`, or copy to an array once |
 | S3 | Nested loops comparing every pair (duplicates, matching two lists) | 0.12 s for 5,000 items | 19x a `Dictionary` pass | 50,000 items: about 12 s (estimate, quadratic) | One pass with a `Dictionary`; copying `a(i)` to a variable saves only 22% |
-| S4 | Emptying a `Collection` with `Remove` from the end | 18 us per `Remove` at 10,000 items | 7.7x `Remove 1`; `Set col = New Collection` costs nothing | | `Set col = New Collection` |
+| S4 | Emptying a `Collection` with `Remove` from the end | about 15 us per `Remove` at 10,000 items (17.7 us with the build) | 7.7x `Remove 1`; `Set col = New Collection` costs nothing | | `Set col = New Collection` |
 | S5 | Sorting a `Variant` array | 2.6 us per element (50,000 values) | 4.4x QuickSort on `Double()`; ShellSort on `Double()` is 2.5x | | QuickSort on a typed array, or one `WorksheetFunction.Sort` call (1.14x QuickSort) |
 | S6 | Sorting dates (or any integer keys in a narrow range) with a comparison sort | 0.48 us per element | 7x CountSort | | CountSort: one counter per day |
-| S7 | Loops over `Variant` arrays, as `Range.Value` returns | 34 ns per element | 2x a `Double()`; 2.8x when a `Double()` is passed `As Variant` | 1,000,000 elements: 0.2 s extra per pass | Copy to a typed array when the data is read several times |
+| S7 | Loops over `Variant` arrays, as `Range.Value` returns | 34 ns per element | 2x a `Double()`; 2.8x when a `Double()` is passed `As Variant` | 1,000,000 elements: about 16 ms extra per pass | Copy to a typed array when the data is read several times |
 | S8 | `Collection` plus `On Error Resume Next` to drop duplicates | 2.6 us per item | 2.2x `Dictionary.Exists` | | `Dictionary.Exists`; also stops the error trap hiding real errors |
 
 Lookups by key, 100,000 lookups among 100,000 string keys:
