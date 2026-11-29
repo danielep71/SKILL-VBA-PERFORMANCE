@@ -1,0 +1,78 @@
+M_BookBench3  2026-11-29 10:05:56
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Locale: decimal ',', thousands '.'
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 1%  max 4%
+
+FACTS
+  CDbl("1.5") = 15;  CDbl("1,5") = 1,5;  CDbl("1.000,5") = 1000,5;  Val("1,5") = 1;  Val("1.5") = 1,5
+  IsNumeric: "1e5" True;  "1.000,5" True;  " 42 " True;  "&H10" True;  "(5)" True;  "5-" True;  ChrW(8364) & "5" True
+  Left(Null, 1) = Null;  Left$(Null, 1) -> error 94
+  "a123" Like "[A-Z]###" = False  (Option Compare Binary: Like is case-sensitive)
+  Accented letter à: UCase$ = LCase$ is False;  Like "*[A-Za-z]*" is False
+  VBScript.RegExp available: True
+
+G1  C3-1 Variant string functions against $ versions  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Len(Trim(UCase(Left(s, 9))))                    177,216        177,2       1,16         6  same
+    Len(Trim$(UCase$(Left$(s, 9))))                 152,973        153,0       1,00         7  same
+
+G2  C3-5 count "beta" in a 10 KB text  (n=1.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    InStr loop                                        7,881       7880,8       1,00        11  same
+    (Len - Len(Replace(s, x, ""))) \ Len(x)          18,376      18375,9       2,33         5  same
+    Len(Replace(s, x, x & "*")) - Len  (book)        19,619      19618,8       2,49        10  same
+
+G3  C3-8 string has no letter A-Z, a-z  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    UCase$(t) = LCase$(t)  (book)                   169,816        169,8       1,87         3  same
+    Not t Like "*[A-Za-z]*"                          90,837         90,8       1,00        11  same
+    AscW loop                                       351,898        351,9       3,87         7  same
+
+G4  C3-9 build a string of 10,000 numbers  (n=10.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    s = s & CStr(i)                                   8,182        818,2      11,47        11  same
+    Mid$ into a doubling buffer                       0,714         71,4       1,00        19  same
+    Join of a String array                            1,312        131,2       1,84        56  same
+
+G5  C3-9 build a string of 30,000 numbers  (n=30.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    s = s & CStr(i)                                  77,603       2586,8      34,91         2  same
+    Mid$ into a doubling buffer                       2,223         74,1       1,00        14  same
+    Join of a String array                            3,962        132,1       1,78        16  same
+
+G6  C3-10 validate digits-only text  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Len > 0 And Not t Like "*[!0-9]*"                81,465         81,5       1,00        11  checksum 285000
+    AscW loop                                       282,937        282,9       3,47         6  checksum 285000
+    IsNumeric(t)  (other meaning)                   101,615        101,6       1,25         6  checksum 857000
+
+G7  C3-14 array of 100,000 strings of 30 chars  (n=100.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    String: ReDim, fill, read, Erase                 14,661        146,6       2,74        19  same
+    String * 30: ReDim, read, Erase                   5,357         53,6       1,00        19  same
+    String * 30: ReDim, fill, read, Erase            10,894        108,9       2,03        18  same
+
+G8  C3-15 ID is one letter and three digits  (n=100.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    t Like "[A-Z]###"                                 5,954         59,5       1,00        19  same
+    RegExp.Test, created once                        79,792        797,9      13,40         6  same
+    RegExp created per call                         364,723       3647,2      61,26         6  same
+
+G9  C3-18 count 12 month names in 100 KB  (n=20)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    12 InStr loops                                   10,915     545740,0       1,00        10  same
+    one RegExp.Execute                              258,444   12922215,0      23,68         2  same
+
+G10  C3-17 count spaces in a 1,000,000-char text  (n=5)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Mid$ loop                                       311,741         62,3      15,78        11  same
+    Byte array, step 2                               60,398         12,1       3,06        17  same
+    InStr loop                                       19,755          4,0       1,00         5  same
+    Len - Len(Replace(s, " ", ""))                  133,108         26,6       6,74        13  same
+
+G11  C3-19 swap two 1,500-char strings  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    tmp = s1: s1 = s2: s2 = tmp                     193,437        193,4      12,37         1  same
+    swap two Long indices                            15,642         15,6       1,00         8  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
