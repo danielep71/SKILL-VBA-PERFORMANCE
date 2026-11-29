@@ -27,10 +27,11 @@ Excel instance, no runner job, CPU under 10%.
 | 2026-11-29 E | Chapter 4 (arrays and collections) | `M_BookBench4`: same method; `Scripting.Dictionary` late bound, `WorksheetFunction.Sort` late bound | [2026-11-29-ch4-results.txt](benchmarks/2026-11-29-ch4-results.txt) |
 | 2026-11-29 F | Chapters 9-11 (files, classes, binding), plus behaviour facts | `M_BookBench5` with the classes `cBench5Item` and `cBench5Node`; same method; one temporary 6 MB file in TEMP, deleted after the run. `M_BookBench5_Early` (needs a reference to Microsoft Scripting Runtime): `Dictionary` early against late bound, median of 5 | [2026-11-29-ch10-results.txt](benchmarks/2026-11-29-ch10-results.txt), [2026-11-29-ch11-early-results.txt](benchmarks/2026-11-29-ch11-early-results.txt) |
 | 2026-11-29 G | Chapter 15 (Windows API), rewritten for 64-bit Office (`PtrSafe`, `LongPtr`, `CloseHandle`) | `M_BookBench6`: same method; the last group starts `cmd /c exit 3` in a hidden window | [2026-11-29-ch15-results.txt](benchmarks/2026-11-29-ch15-results.txt) |
+| 2026-11-29 H | CSV import and export, from a review of three VBA CSV libraries | `M_BookBench7`: same method; one temporary UTF-8 CSV of 10 MB (150,001 lines x 8 fields, accented names, `€`, quoted fields with commas and doubled quotes) in TEMP and a scratch sheet, both deleted after the run | [2026-11-29-csv-results.txt](benchmarks/2026-11-29-csv-results.txt) |
 
 To repeat a run: import the module from [`benchmarks/`](benchmarks/) into an
 empty macro-enabled workbook, close every other Excel window and run its entry
-point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`, `BENCH6_RunAll`, `BENCH5_RunAll` after importing
+point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`, `BENCH6_RunAll`, `BENCH7_RunAll`, `BENCH5_RunAll` after importing
 `cBench5Item.cls` and `cBench5Node.cls`; for `BENCH_PM_CrossCheck`, import the
 Performance Manager first). Save the sheet it writes as a new results file;
 never edit an old one.
@@ -132,6 +133,30 @@ length; keep addresses in `LongPtr` variables; pass array elements `ByRef`
 (`CopyMemory b(1), a(1), n * LenB(a(1))`) and addresses `ByVal`; numeric
 element types only. A zero length is harmless (run G), contrary to the book.
 
+### CSV import and export (run H)
+
+One UTF-8 file of 10 MB, 150,001 lines of 8 fields.
+
+| Step | Slow form | Fast form | Ratio | Fast form time |
+| --- | --- | --- | --- | --- |
+| Read and decode UTF-8 | `ADODB.Stream` `LoadFromFile` + `ReadText`: 11.3 s | `Get` of the bytes + `MultiByteToWideChar` (`CP_UTF8`, `MB_ERR_INVALID_CHARS`) | **700x** | 16 ms |
+| Same, without the API | VBA byte loop that decodes and validates: 1.1 s | the API call above | 70x | 16 ms |
+| Parse into a 2-D array | `Mid$` one character at a time: 2.5 s | `InStr` jumps to the next comma, quote or line break (RFC 4180 quotes) | 5.2x | 0.52 s |
+| Parse without quote support | `Split` of lines, then of fields: 0.49 s, **wrong result** on quoted fields with commas | `InStr` jumps | 1.08x in favour of `Split` | 0.52 s |
+| Write 5,000 x 8 values | `Cells(r, c).Value` per cell: 1.1 s | one `Range.Value` = 2-D array | 22x | 51 ms |
+| Same, one row at a time | `Range.Value` per row: 0.23 s | one `Range.Value` | 4.4x | 51 ms |
+| One bulk write with `ScreenUpdating` on | 76 ms | `ScreenUpdating` off | 1.5x | 51 ms |
+| Export 10,000 lines | `S = S & line`: 0.50 s | `Join` of a `String` array, then encode and `Put` | 5.3x | 93 ms |
+| Encode the export | VBA loop: 122 ms | `WideCharToMultiByte` | 1.3x | 93 ms |
+| Encode the export through ADODB | `ADODB.Stream` `WriteText` + `SaveToFile`: 94 ms | `WideCharToMultiByte` + `Put` | 1.0x | 93 ms |
+
+What this means for an import: the whole 10 MB file goes from disk to a 2-D
+array in about 0.55 s (`Get`, `MultiByteToWideChar`, `InStr` parser), against
+about 14 s with `ADODB.Stream` and a `Mid$` parser. `ADODB.Stream` is fine for
+writing, but not for reading a large file in one `ReadText`; chunked reads were
+not tested. `Split` saves 7% and breaks quoted fields: not worth it. For an
+export, `Join` matters more than the encoder.
+
 Details of R8 (run B, 1,000,000 calls each):
 
 | Task | Slow form | Fast form | Ratio |
@@ -217,7 +242,9 @@ turns seconds into minutes as the data grows.
 | `Dim x As New C` | `Set x = Nothing` followed by `x Is Nothing` returns `False`: every reference recreates the object | Measured |
 | Circular references (parent and child, or an object holding a UserForm control) | Neither object is released: `Class_Terminate` ran 0 of 2 times; memory grows with every run. Break the link (`Set a.Other = Nothing`) before releasing | Measured |
 | A missing `Set` on an object with a default member | `v = Range("A1")` silently copies the value (here `Empty`) instead of raising an error | Measured |
-| Reading a UTF-8 file with `Get`, `Input$` or `Line Input` | Bytes are read as ANSI: one accented letter became two characters. Use `ADODB.Stream` with `Charset = "utf-8"` | Measured |
+| Reading a UTF-8 file with `Get`, `Input$` or `Line Input` | Bytes are read as ANSI: one accented letter became two characters. Decode the bytes with `MultiByteToWideChar` (`CP_UTF8`); `ADODB.Stream` with `Charset = "utf-8"` is correct for valid files but 700x slower on 10 MB (run H) | Measured |
+| Invalid UTF-8 through `ADODB.Stream` | No error, and the text is cut: the bytes `41 C3 28 42` (`A`, a broken sequence, `(B`) came back as `A` alone; the rest of the file is lost silently. `MultiByteToWideChar` with `MB_ERR_INVALID_CHARS` returns 0 and `Err.LastDllError = 1113`; check it and report the file as invalid (run H) | Measured |
+| Text written to cells through `Range.Value` | Excel converts it with US rules whatever the system locale: under an Italian locale `"1234.56"` became the number 1234.56 and `"1,5"` stayed text; `"007"` became 7 (leading zeros lost); `"2026-11-29"` became a date. The cell also kept the date format of the first value, so the next numbers read back as dates (1234.56 as 18/05/1903 13:26:24). Convert fields to their type in VBA before writing, set `NumberFormat = "@"` on text columns (codes, IDs) first, and set the number format of each column explicitly (run H) | Measured |
 | `Input$(LOF(f), f)` in `Input` mode | Stops at a Ctrl-Z character; open the file `For Binary` and use `Get` | Correctness |
 
 ## Discarded advice
@@ -288,7 +315,9 @@ or carry a risk larger than the gain.
 | `patterns.md`: `CopyMemory` for large repeated block moves in numeric arrays, with the 64-bit rules and the 100-element break-even | `CopyMemory` section | v1.1.0, no issue yet |
 | `PERF017` hint: the cost of `As New` is correctness, not speed (no measurable cost per call) | traps | v1.1.0, no issue yet |
 | Known limit to document: `PERF002` flags `.Value` on a variable of a user class, since the checker cannot see types | run F module | v1.1.0, no issue yet |
-| `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `ADODB.Stream`; `Public` fields passed `ByRef` | traps | v1.1.0, no issue yet |
+| `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `MultiByteToWideChar` (not `ADODB.Stream` for large reads); `Public` fields passed `ByRef` | traps, run H | v1.1.0, no issue yet |
+| `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, no issue yet |
+| New LOW rule: `ReadText` of an `ADODB.Stream` opened with a UTF-8 charset, hint to read the bytes and call `MultiByteToWideChar` for files above a few MB | run H | v1.1.0, no issue yet |
 | New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, no issue yet |
 | New rule: `Join(` inside a loop | traps, R2 | v1.1.0, no issue yet |
 | New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | v1.1.0, no issue yet |
@@ -318,3 +347,5 @@ or carry a risk larger than the gain.
 - 2026-11-29: chapters 9-11 (files, classes, binding), run F, including the
   early-bound `Dictionary` measurement.
 - 2026-11-29: chapter 15 (Windows API) rewritten for 64-bit Office, run G.
+- 2026-11-29: CSV import and export, from a review of three VBA CSV
+  libraries, run H.
