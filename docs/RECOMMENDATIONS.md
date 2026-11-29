@@ -183,7 +183,7 @@ export, `Join` matters more than the encoder.
 | `PERF001` | Write 2,000 cells | `.Select` + `ActiveCell`: 0.15 s; with `ScreenUpdating` on: 3.2 s | `Cells(r, c).Value2`: 58 ms | 2.5x; 55x |
 | `PERF006` | Copy 10,000 x 5 values | `dst.Value2 = src.Value2`: 35 ms (spread 25%); recorder `Select` + `Paste`: 32 ms; `PasteSpecial xlPasteValues`: 26 ms | `src.Copy Destination:=dst`: 23 ms | **the clipboard is not slower**: 1.0-1.55x either way |
 | `PERF005` | Delete 2,500 scattered rows of 5,000 | `Rows(r).Delete` in a loop: 2.1 s; `AutoFilter` + delete visible: 2.2 s; **one `Union` + one `Delete`: 7.6 s** | array: keep rows, clear, one write: 14 ms (an isolated block of values) | 152x; 157x; 538x |
-| `PERF012` | Read and sum 10,000 values | `Range("A:A").Value2` (1,048,576 rows): 63 ms | used block through `End(xlUp)`: 1.5 ms | 43x, about 60 ms per read |
+| `PERF012` | Read 10,000 values and sum them in a loop to `UBound` | `Range("A:A").Value2` (1,048,576 rows), then the loop over every row: 63 ms | used block through `End(xlUp)`: 1.5 ms | 43x for the read and the scan together; run I did not time the read alone |
 | `PERF012` | 200 `Match` / `CountIf` in 10,000 keys, half missing | `Range("A:A")` | used block | **no difference** (1.0x): Excel stops at the used range |
 
 What this changes:
@@ -208,8 +208,10 @@ What this changes:
   clipboard, and leaves Excel in copy mode until `CutCopyMode = False`.
 - **`Select` is expensive only with `ScreenUpdating` on** (1.6 ms per call,
   as the window scrolls and repaints); with it off, 44 us.
-- **A whole column costs time only when read into VBA.** Worksheet functions
-  over `A:A` cost the same as over the used block.
+- **A whole column costs time only when read into VBA.** Reading `A:A` and
+  looping to `UBound`, as such code does, cost 43x the used block; the read
+  and the scan were timed together. Worksheet functions over `A:A` cost the
+  same as over the used block.
 
 Details of R8 (run B, 1,000,000 calls each):
 
@@ -383,7 +385,7 @@ or carry a risk larger than the gain.
 | `patterns.md` A4 and the `PERF005` hint: the array rebuild first for an isolated block of values, sort and delete one block otherwise; `Union` or `AutoFilter` only when the rows form a few blocks; state the measured 3.5x against the loop for 2,500 scattered rows | run I | #19 |
 | `patterns.md` A2: format the whole block or whole columns in one call; drop `Union` of many cells, measured 2.1x slower than per row at 1,000 areas | run I | #19 |
 | `PERF006` to LOW outside loops; hint: no speed cost measured, avoid the clipboard for its side effects (user's clipboard, `CutCopyMode`, failures when another program holds it); `Copy Destination:=` is fine | run I | v1.1.0, no issue yet |
-| `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x) | run I | v1.1.0, no issue yet |
+| `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x, read and scan together) | run I | v1.1.0, no issue yet |
 | `PERF002` hint: the measured cost, about 30 us per row read and written (27 us per write), ratio 42-46x at any size | R19 | v1.1.0, no issue yet |
 | `patterns.md` A2: `.Value` rounds currency cells to 4 decimals; `.Value2` is exact | traps | #19 |
 | `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, no issue yet |
@@ -403,6 +405,7 @@ or carry a risk larger than the gain.
 | `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | v1.1.0, no issue yet |
 | `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, no issue yet |
 | `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | v1.1.0, no issue yet |
+| `M_BookBench8` G10: time the `Range("A:A").Value2` read apart from the scan, so the whole-column cost of the read alone is known | run I review | next benchmark change |
 | `M_BookBench` to `M_BookBench7` and `M_BookBench5_Early`: compare every run with the first variant and keep the first difference, as `M_BookBench8` does | result checks | next benchmark change |
 | `M_BookBench`: the clock-based `DoEvents` variant uses `Timer` without midnight handling; use `QueryPerformanceCounter` before recommending it | traps | next benchmark change |
 
