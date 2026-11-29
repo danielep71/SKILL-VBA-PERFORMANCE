@@ -49,6 +49,14 @@ never edit an old one.
   cost of the `ByVal` copy (3.4-3.5 ms per call) agrees. Quote two significant
   figures and rely on ratios more than on absolute times, except for workloads
   shorter than about 1 ms.
+- **Result checks:** in runs A-I each module compared only the last of the
+  six runs of a variant (the warm-up and five timed runs) with the first
+  variant; a difference in an earlier run would not have been reported.
+  Every variant starts from the same data and none depends on time or
+  randomness, so the recorded results stand, but the check was weaker than
+  its "same" suggests. `M_BookBench8` now compares every run, warm-up
+  included, and keeps the first difference; the other modules get the same
+  change the next time they run.
 - **`Application.Run` costs about 24 us per call** (run C baseline). A harness
   that dispatches through it, such as `M_PerfTimer`, must time blocks of at
   least about 10 ms, or subtract a baseline measured on an empty `Sub`.
@@ -66,7 +74,7 @@ not ranks: a row added later keeps its own ID in its ranked place.
 | --- | --- | --- | --- | --- | --- | --- |
 | R1 | Large array passed `ByVal ... As Variant` (10,000 x 20) | 3.4 ms | 26,000x `ByRef` | **about 340 s** | A, C | Pass `ByRef` when the callee only reads it |
 | R17 | `.Select` then `ActiveCell` per cell, with `ScreenUpdating` on (`PERF001`) | 1.6 ms | 55x a direct write; 2.5x with `ScreenUpdating` off (44 us per `Select`) | **about 160 s** | I | Write through the range: `ws.Cells(r, c).Value2 = x`; turn `ScreenUpdating` off |
-| R16 | A row deleted inside a loop (`PERF005`), 2,500 scattered rows of 5,000 | 0.86 ms per delete | 152x rebuilding the block in an array | **about 86 s** | I | Rebuild the kept rows in an array, clear the block, write once; `Union` and `AutoFilter` are no better when the rows are scattered (see run I) |
+| R16 | A row deleted inside a loop (`PERF005`), 2,500 scattered rows of 5,000 | 0.86 ms per delete | 152x rebuilding the block in an array | **about 86 s** | I | For an isolated block of values (no formulas, no row formatting, no other columns on the same rows): rebuild the kept rows in an array, clear the block, write once. Otherwise sort so the doomed rows form one block and delete it once. `Union` and `AutoFilter` are no better when the rows are scattered (see run I) |
 | R18 | Formatting one cell at a time (fill, bold, number format) | 184 us per cell | 595x one call on the block; one row at a time 117x | **about 18 s** | I | Format the whole block, or whole columns of it, in one call; conditional formatting or a style for data-dependent formats |
 | R2 | `S = S & X` in a loop (`PERF003`) | grows with the length built: 0.8 us per append at 10,000 numbers, 2.6 us at 30,000 | 11x a buffer at 10,000, 35x at 30,000 | about 0.9 s for 100,000 short pieces (estimate, quadratic); minutes for 100,000 CSV lines (estimate) | D | `Join` of a `String` array (simplest, 1.8x the buffer), or `Mid$` into a buffer that doubles |
 | R3 | `DoEvents` on every loop pass | 46 us | 1,700x no `DoEvents` | **about 4.6 s** | A | `If i Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock: cost close to zero |
@@ -174,7 +182,7 @@ export, `Join` matters more than the encoder.
 | `PERF021` | Same, per row, `ScreenUpdating` on | 0.33 s | off: 0.19 s | 1.8x |
 | `PERF001` | Write 2,000 cells | `.Select` + `ActiveCell`: 0.15 s; with `ScreenUpdating` on: 3.2 s | `Cells(r, c).Value2`: 58 ms | 2.5x; 55x |
 | `PERF006` | Copy 10,000 x 5 values | `dst.Value2 = src.Value2`: 35 ms (spread 25%); recorder `Select` + `Paste`: 32 ms; `PasteSpecial xlPasteValues`: 26 ms | `src.Copy Destination:=dst`: 23 ms | **the clipboard is not slower**: 1.0-1.55x either way |
-| `PERF005` | Delete 2,500 scattered rows of 5,000 | `Rows(r).Delete` in a loop: 2.1 s; `AutoFilter` + delete visible: 2.2 s; **one `Union` + one `Delete`: 7.6 s** | array: keep rows, clear, one write: 14 ms | 152x; 157x; 538x |
+| `PERF005` | Delete 2,500 scattered rows of 5,000 | `Rows(r).Delete` in a loop: 2.1 s; `AutoFilter` + delete visible: 2.2 s; **one `Union` + one `Delete`: 7.6 s** | array: keep rows, clear, one write: 14 ms (an isolated block of values) | 152x; 157x; 538x |
 | `PERF012` | Read and sum 10,000 values | `Range("A:A").Value2` (1,048,576 rows): 63 ms | used block through `End(xlUp)`: 1.5 ms | 43x, about 60 ms per read |
 | `PERF012` | 200 `Match` / `CountIf` in 10,000 keys, half missing | `Range("A:A")` | used block | **no difference** (1.0x): Excel stops at the used range |
 
@@ -186,9 +194,14 @@ What this changes:
 - **`Union` is not a fix for scattered rows or cells.** Building a `Union` of
   1,000-2,500 separate areas cost more than the per-row loop it replaced, for
   formatting (2.1x) and for deleting (3.5x). `AutoFilter` deletes no faster
-  than the loop when the visible rows are scattered. Rebuild the block in an
-  array, or sort first so the rows form one block. Not tested: rows already in
-  a few blocks, where `Union` and `AutoFilter` should be fast.
+  than the loop when the visible rows are scattered. Not tested: rows already
+  in a few blocks, where `Union` and `AutoFilter` should be fast.
+- **The array rebuild replaces a row delete only for an isolated block of
+  values.** It rewrites values in place: formulas become constants, row
+  formatting stays where it was, and columns outside the block keep their
+  rows. In run I the block was values only, with nothing beside it. Otherwise
+  sort so the rows to delete form one block and delete it in one call, or
+  rebuild every used column and reapply formats.
 - **The clipboard costs no time** for a copy of values: `Copy Destination:=`
   was the fastest form, `PasteSpecial` 1.15x. Its costs are side effects: it
   replaces what the user copied, can fail when another program holds the
@@ -367,12 +380,12 @@ or carry a risk larger than the gain.
 | `PERF017` hint: the cost of `As New` is correctness, not speed (no measurable cost per call) | traps | v1.1.0, no issue yet |
 | Known limit to document: `PERF002` flags `.Value` on a variable of a user class, since the checker cannot see types | run F module | v1.1.0, no issue yet |
 | `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `MultiByteToWideChar` (not `ADODB.Stream` for large reads); `Public` fields passed `ByRef` | traps, run H | v1.1.0, no issue yet |
-| `patterns.md` A4 and the `PERF005` hint: put the array rebuild first; `Union` or `AutoFilter` only when the rows form a few blocks (sort first); state the measured 3.5x against the loop for 2,500 scattered rows | run I | v1.1.0, no issue yet |
-| `patterns.md` A2: format the whole block or whole columns in one call; drop `Union` of many cells, measured 2.1x slower than per row at 1,000 areas | run I | v1.1.0, no issue yet |
+| `patterns.md` A4 and the `PERF005` hint: the array rebuild first for an isolated block of values, sort and delete one block otherwise; `Union` or `AutoFilter` only when the rows form a few blocks; state the measured 3.5x against the loop for 2,500 scattered rows | run I | #19 |
+| `patterns.md` A2: format the whole block or whole columns in one call; drop `Union` of many cells, measured 2.1x slower than per row at 1,000 areas | run I | #19 |
 | `PERF006` to LOW outside loops; hint: no speed cost measured, avoid the clipboard for its side effects (user's clipboard, `CutCopyMode`, failures when another program holds it); `Copy Destination:=` is fine | run I | v1.1.0, no issue yet |
 | `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x) | run I | v1.1.0, no issue yet |
 | `PERF002` hint: the measured cost, about 30 us per row read and written (27 us per write), ratio 42-46x at any size | R19 | v1.1.0, no issue yet |
-| `patterns.md` A2: `.Value` rounds currency cells to 4 decimals; `.Value2` is exact | traps | v1.1.0, no issue yet |
+| `patterns.md` A2: `.Value` rounds currency cells to 4 decimals; `.Value2` is exact | traps | #19 |
 | `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, no issue yet |
 | New LOW rule: `ReadText` of an `ADODB.Stream` opened with a UTF-8 charset, hint to read the bytes and call `MultiByteToWideChar` for files above a few MB | run H | v1.1.0, no issue yet |
 | New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, no issue yet |
@@ -390,6 +403,7 @@ or carry a risk larger than the gain.
 | `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | v1.1.0, no issue yet |
 | `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, no issue yet |
 | `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | v1.1.0, no issue yet |
+| `M_BookBench` to `M_BookBench7` and `M_BookBench5_Early`: compare every run with the first variant and keep the first difference, as `M_BookBench8` does | result checks | next benchmark change |
 | `M_BookBench`: the clock-based `DoEvents` variant uses `Timer` without midnight handling; use `QueryPerformanceCounter` before recommending it | traps | next benchmark change |
 
 ## History

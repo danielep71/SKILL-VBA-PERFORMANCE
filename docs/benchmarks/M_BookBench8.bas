@@ -23,8 +23,11 @@ Option Explicit
 ' rows in a loop against Union, AutoFilter and an array rebuild; (10-11)
 ' whole-column references against the used block.
 ' Before every timed run an untimed step resets the data; after it, an
-' untimed step checks the result. A variant whose result differs from the
-' first one is reported as DIFFERENT.
+' untimed step checks the result. Every run, warm-up included, is compared
+' with the warm-up result of the first variant: a variant that differs in
+' any run is reported as DIFFERENT, with the first differing value. In a
+' group whose variants legitimately differ, a variant whose result changes
+' between its own runs is reported as UNSTABLE.
 '
 
 #If VBA7 Then
@@ -85,6 +88,7 @@ Private Sub BENCH8_Run(ByVal Force As Boolean)
     Dim g As Long, v As Long, r As Long, k As Long
     Dim freq As Currency, t0 As Currency, t1 As Currency
     Dim secs() As Double, chk() As Double, med() As Double, outcome As Double
+    Dim bad() As Boolean, badVal() As Double, x As Double, ref As Double
     Dim fastest As Double, spread As Double, txt As String, res As String
 
     su = Application.ScreenUpdating
@@ -110,10 +114,21 @@ Private Sub BENCH8_Run(ByVal Force As Boolean)
         ReDim secs(1 To m_Count(g), 1 To RUNS)
         ReDim chk(1 To m_Count(g))
         ReDim med(1 To m_Count(g))
+        ReDim bad(1 To m_Count(g))
+        ReDim badVal(1 To m_Count(g))
+        ' warm-up: its results are the reference for every later run
         For v = 1 To m_Count(g)
             Prepare g
             chk(v) = Verify(g, RunCase(g, v))
         Next v
+        If m_Compare(g) Then
+            For v = 2 To m_Count(g)
+                If chk(v) <> chk(1) Then
+                    bad(v) = True
+                    badVal(v) = chk(v)
+                End If
+            Next v
+        End If
         For r = 1 To RUNS
             For k = 1 To m_Count(g)
                 If r Mod 2 = 1 Then v = k Else v = m_Count(g) + 1 - k
@@ -122,7 +137,13 @@ Private Sub BENCH8_Run(ByVal Force As Boolean)
                 outcome = RunCase(g, v)
                 QueryPerformanceCounter t1
                 secs(v, r) = (t1 - t0) / freq
-                chk(v) = Verify(g, outcome)
+                ' every timed run is checked; the first difference is kept
+                x = Verify(g, outcome)
+                If m_Compare(g) Then ref = chk(1) Else ref = chk(v)
+                If x <> ref And Not bad(v) Then
+                    bad(v) = True
+                    badVal(v) = x
+                End If
             Next k
         Next r
 
@@ -139,7 +160,9 @@ Private Sub BENCH8_Run(ByVal Force As Boolean)
         For v = 1 To m_Count(g)
             spread = (MaxOf(secs, v) - MinOf(secs, v)) / med(v) * 100
             If m_Compare(g) Then
-                If chk(v) = chk(1) Then res = "same" Else res = "DIFFERENT " & chk(v) & " vs " & chk(1)
+                If bad(v) Then res = "DIFFERENT " & badVal(v) & " vs " & chk(1) Else res = "same"
+            ElseIf bad(v) Then
+                res = "UNSTABLE " & badVal(v) & " vs " & chk(v)
             Else
                 res = "checksum " & chk(v)
             End If
