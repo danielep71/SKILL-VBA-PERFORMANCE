@@ -165,7 +165,7 @@ Not worth changing for speed:
 | `Friend` against `Public` class methods | 1.15x, about 10 ns | F |
 | `Dim x As New C` against `Set x = New C` | No measurable cost per call; the issue is correctness (see traps) | F |
 | Public field against `Property Get` (early bound) | 31 ns against 85 ns; a local copy is 11 ns | F |
-| Waiting for an external process | `WScript.Shell.Run` with wait 76 ms per `cmd /c` run; API `WaitForSingleObject` 1.33x; the book's `Sleep 100` polling 2x, as each poll can add up to 100 ms | G |
+| Waiting for an external process | `WScript.Shell.Run` with wait 76 ms per `cmd /c` run; API `WaitForSingleObject` 1.33x; the book's `Sleep 100` polling 2x, as each poll can add up to 100 ms. Run G launched the API variants with `Shell` and `OpenProcess`, which can miss a process that exits first (all 54 launches returned the expected exit code, so the run is valid); the module now uses `CreateProcessW`, which returns the handle directly, and that is the form to copy | G |
 | Reading a 6 MB text file into lines | `Get` in binary plus `Split` 78 ms; `Line Input` 1.4x; `Input$` 2.1x; `FileSystemObject.ReadAll` 3x: all under 0.25 s | F |
 | Fixed-length `String * 30` arrays against variable-length ones | 1.3-2.7x, but 100,000 strings cost 15 ms in all: allocation is no longer a bottleneck | D |
 
@@ -205,7 +205,8 @@ turns seconds into minutes as the data grows.
 | Building a `RegExp` pattern with `Join(words, "|")` | A `.`, `(`, `+`, `$` or `\` inside a word changes the pattern; escape each word first | Correctness |
 | `CopyMemory` / `RtlMoveMemory` code from 32-bit sources | Copies of 4 bytes or fixed offsets such as `VarPtr(arr) + 8` assume 4-byte pointers; on 64-bit Office they read or write the wrong memory and crash Excel. Applies to string swaps, array-dimension tricks and `HiWord`/`LoWord` | Correctness |
 | `Declare` statements from 32-bit sources | Need `PtrSafe`; every handle, pointer and address (`hProcess`, `hModule`, `VarPtr` results) must be `LongPtr`, not `Long`; plain counts and flags stay `Long` | Correctness |
-| Handles opened through the API | `OpenProcess`, `LoadLibrary` and similar must be closed (`CloseHandle`, `FreeLibrary`); the book's exit-code example leaks one handle per call | Correctness |
+| Handles opened through the API | `OpenProcess`, `CreateProcessW` (process and thread handles), `LoadLibrary` and similar must be closed (`CloseHandle`, `FreeLibrary`); the book's exit-code example leaks one handle per call | Correctness |
+| Waiting on a process started with `Shell` | `Shell` returns a PID only; a short process can end before `OpenProcess`, which then fails. Start it with `CreateProcessW` and wait on the handle it returns, or use `WScript.Shell.Run` with wait | Correctness |
 | `GetLastError` from VBA | Unreliable, because VBA makes its own API calls; read `Err.LastDllError` right after the call (run G: 3 = path not found) | Measured |
 | Strings returned by the API | Use the length the function returns instead of searching for `vbNullChar`; the `W` functions with `StrPtr` keep Unicode paths intact | Measured |
 | `RtlZeroMemory` on part of an array | Only on numeric element types (`Long`, `Double`, `Currency`); on `String`, `Object` or `Variant` elements it corrupts memory. Byte count = elements x `LenB` of one element | Correctness |

@@ -14,6 +14,37 @@ Option Explicit
 '
 
 #If VBA7 Then
+    Private Type STARTUPINFOW
+        cb As Long
+        lpReserved As LongPtr
+        lpDesktop As LongPtr
+        lpTitle As LongPtr
+        dwX As Long
+        dwY As Long
+        dwXSize As Long
+        dwYSize As Long
+        dwXCountChars As Long
+        dwYCountChars As Long
+        dwFillAttribute As Long
+        dwFlags As Long
+        wShowWindow As Integer
+        cbReserved2 As Integer
+        lpReserved2 As LongPtr
+        hStdInput As LongPtr
+        hStdOutput As LongPtr
+        hStdError As LongPtr
+    End Type
+    Private Type PROCESS_INFORMATION
+        hProcess As LongPtr
+        hThread As LongPtr
+        dwProcessId As Long
+        dwThreadId As Long
+    End Type
+    Private Declare PtrSafe Function CreateProcessW Lib "kernel32" (ByVal lpApplicationName As LongPtr, _
+        ByVal lpCommandLine As LongPtr, ByVal lpProcessAttributes As LongPtr, ByVal lpThreadAttributes As LongPtr, _
+        ByVal bInheritHandles As Long, ByVal dwCreationFlags As Long, ByVal lpEnvironment As LongPtr, _
+        ByVal lpCurrentDirectory As LongPtr, ByRef lpStartupInfo As STARTUPINFOW, _
+        ByRef lpProcessInformation As PROCESS_INFORMATION) As Long
     Private Declare PtrSafe Function QueryPerformanceCounter Lib "kernel32" (ByRef lpCount As Currency) As Long
     Private Declare PtrSafe Function QueryPerformanceFrequency Lib "kernel32" (ByRef lpFrequency As Currency) As Long
     #If Win64 Then
@@ -22,8 +53,6 @@ Option Explicit
     Private Declare PtrSafe Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" _
         (ByRef Destination As Any, ByRef Source As Any, ByVal Length As LongPtr)
     Private Declare PtrSafe Function GetCurrentProcessId Lib "kernel32" () As Long
-    Private Declare PtrSafe Function OpenProcess Lib "kernel32" (ByVal dwAccess As Long, _
-        ByVal bInherit As Long, ByVal dwProcessId As Long) As LongPtr
     Private Declare PtrSafe Function WaitForSingleObject Lib "kernel32" (ByVal hHandle As LongPtr, _
         ByVal dwMilliseconds As Long) As Long
     Private Declare PtrSafe Function GetExitCodeProcess Lib "kernel32" (ByVal hProcess As LongPtr, _
@@ -38,13 +67,42 @@ Option Explicit
         ByVal lpProcName As String) As LongPtr
     Private Declare PtrSafe Function FreeLibrary Lib "kernel32" (ByVal hLibModule As LongPtr) As Long
 #Else
+    Private Type STARTUPINFOW
+        cb As Long
+        lpReserved As Long
+        lpDesktop As Long
+        lpTitle As Long
+        dwX As Long
+        dwY As Long
+        dwXSize As Long
+        dwYSize As Long
+        dwXCountChars As Long
+        dwYCountChars As Long
+        dwFillAttribute As Long
+        dwFlags As Long
+        wShowWindow As Integer
+        cbReserved2 As Integer
+        lpReserved2 As Long
+        hStdInput As Long
+        hStdOutput As Long
+        hStdError As Long
+    End Type
+    Private Type PROCESS_INFORMATION
+        hProcess As Long
+        hThread As Long
+        dwProcessId As Long
+        dwThreadId As Long
+    End Type
+    Private Declare Function CreateProcessW Lib "kernel32" (ByVal lpApplicationName As Long, _
+        ByVal lpCommandLine As Long, ByVal lpProcessAttributes As Long, ByVal lpThreadAttributes As Long, _
+        ByVal bInheritHandles As Long, ByVal dwCreationFlags As Long, ByVal lpEnvironment As Long, _
+        ByVal lpCurrentDirectory As Long, ByRef lpStartupInfo As STARTUPINFOW, _
+        ByRef lpProcessInformation As PROCESS_INFORMATION) As Long
     Private Declare Function QueryPerformanceCounter Lib "kernel32" (ByRef lpCount As Currency) As Long
     Private Declare Function QueryPerformanceFrequency Lib "kernel32" (ByRef lpFrequency As Currency) As Long
     Private Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" _
         (ByRef Destination As Any, ByRef Source As Any, ByVal Length As Long)
     Private Declare Function GetCurrentProcessId Lib "kernel32" () As Long
-    Private Declare Function OpenProcess Lib "kernel32" (ByVal dwAccess As Long, _
-        ByVal bInherit As Long, ByVal dwProcessId As Long) As Long
     Private Declare Function WaitForSingleObject Lib "kernel32" (ByVal hHandle As Long, _
         ByVal dwMilliseconds As Long) As Long
     Private Declare Function GetExitCodeProcess Lib "kernel32" (ByVal hProcess As Long, _
@@ -66,11 +124,9 @@ Option Explicit
     Private Const PTR_SIZE As Long = 4
 #End If
 
-Private Const SYNCHRONIZE As Long = &H100000
-Private Const PROCESS_QUERY_INFORMATION As Long = &H400
-Private Const PROCESS_QUERY_LIMITED_INFORMATION As Long = &H1000
 Private Const WAIT_TIMEOUT As Long = 258
 Private Const STILL_ACTIVE As Long = &H103
+Private Const CREATE_NO_WINDOW As Long = &H8000000
 
 Private Const RUNS As Long = 5
 Private Const GROUPS As Long = 6
@@ -326,8 +382,8 @@ Private Sub Setup()
     DefineGroup 5, "swap two 1,500-char strings", 1000000, 1000000, True, _
         Array("tmp = s1: s1 = s2: s2 = tmp", "swap two Long indices", "CopyMemory pointer swap (64-bit safe)")
     DefineGroup 6, "start cmd /c exit 3 and wait for its exit code", 3, 3, True, _
-        Array("WScript.Shell.Run, wait = True", "API WaitForSingleObject + CloseHandle", _
-              "book: Sleep 100 + DoEvents polling")
+        Array("WScript.Shell.Run, wait = True", "CreateProcessW + WaitForSingleObject", _
+              "CreateProcessW + book's Sleep 100 polling")
 End Sub
 
 Private Sub DefineGroup(ByVal g As Long, ByVal GroupName As String, ByVal n As Long, _
@@ -500,13 +556,18 @@ End Function
 ' ---------------------------------------------------------------------------
 ' G6 waiting for an external process
 ' ---------------------------------------------------------------------------
+' Starts a command and returns its process and thread handles at once, so
+' a process that ends immediately can still be waited on (Shell returns a
+' PID only, and OpenProcess fails once that process has gone).
+Private Function StartProcess(ByVal CommandLine As String, ByRef pi As PROCESS_INFORMATION) As Boolean
+    Dim si As STARTUPINFOW, buf As String
+    si.cb = LenB(si)
+    buf = CommandLine & vbNullChar                 ' writable copy, as the API requires
+    StartProcess = (CreateProcessW(0, StrPtr(buf), 0, 0, 0, CREATE_NO_WINDOW, 0, 0, si, pi) <> 0)
+End Function
+
 Private Function G6_Wait(ByVal n As Long, ByVal Mode As Long) As Double
-    Dim k As Long, acc As Double, sh As Object, pid As Long, code As Long
-    #If VBA7 Then
-        Dim hProc As LongPtr
-    #Else
-        Dim hProc As Long
-    #End If
+    Dim k As Long, acc As Double, sh As Object, code As Long, pi As PROCESS_INFORMATION
     For k = 1 To n
         code = -1
         Select Case Mode
@@ -514,25 +575,23 @@ Private Function G6_Wait(ByVal n As Long, ByVal Mode As Long) As Double
                 If sh Is Nothing Then Set sh = CreateObject("WScript.Shell")
                 code = sh.Run(m_Cmd, 0, True)
             Case 2
-                pid = CLng(Shell(m_Cmd, vbHide))
-                hProc = OpenProcess(SYNCHRONIZE Or PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
-                If hProc <> 0 Then
-                    Do While WaitForSingleObject(hProc, 50) = WAIT_TIMEOUT
+                If StartProcess(m_Cmd, pi) Then
+                    Do While WaitForSingleObject(pi.hProcess, 50) = WAIT_TIMEOUT
                         DoEvents
                     Loop
-                    GetExitCodeProcess hProc, code
-                    CloseHandle hProc
+                    GetExitCodeProcess pi.hProcess, code
+                    CloseHandle pi.hThread
+                    CloseHandle pi.hProcess
                 End If
             Case 3
-                pid = CLng(Shell(m_Cmd, vbHide))
-                hProc = OpenProcess(PROCESS_QUERY_INFORMATION, 0, pid)
-                If hProc <> 0 Then
+                If StartProcess(m_Cmd, pi) Then
                     Do
                         Sleep 100
                         DoEvents
-                        GetExitCodeProcess hProc, code
+                        GetExitCodeProcess pi.hProcess, code
                     Loop While code = STILL_ACTIVE
-                    CloseHandle hProc                 ' the book omits this and leaks a handle
+                    CloseHandle pi.hThread
+                    CloseHandle pi.hProcess           ' the book omits closing its handle
                 End If
         End Select
         acc = acc + code
