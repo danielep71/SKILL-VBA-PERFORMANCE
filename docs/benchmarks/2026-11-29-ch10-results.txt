@@ -1,0 +1,39 @@
+M_BookBench5  2026-11-29 10:47:29
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 3%  max 17%
+
+FACTS
+  IncrementL obj.Number (Public field, ByRef): Number = 0  (0 means the callee changed a copy)
+  Dim x As New C: Set x = Nothing: x Is Nothing = False
+  Circular pair set to Nothing: Class_Terminate ran 0 times (of 2)
+  Same pair, link broken first: Class_Terminate ran 2 times (of 2)
+  v = Range("A1") without Set: TypeName(v) = Empty;  with Set: Range
+  UTF-8 bytes of one accented letter read with Get: Len = 2 (1 expected); use ADODB.Stream with Charset utf-8 for UTF-8 files
+
+G1  C10-1 method call on As New against Set New  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Dim o As C: Set o = New C                        75,586         75,6       1,03         2  same
+    Dim o As New C                                   73,447         73,4       1,00         5  same
+
+G2  C10-3 / C11 call a class method  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Public Sub, early bound (As C)                   70,019         70,0       5,75         3  same
+    Friend Sub, early bound                          60,645         60,6       4,98         3  same
+    Public Sub, late bound (As Object)             1359,808       1359,8     111,73        15  same
+    code inline (no call)                            12,170         12,2       1,00        13  same
+
+G3  C10 read a class value in a loop  (n=1.000.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Public field                                     30,766         30,8       2,78         6  same
+    Property Get, early bound                        85,127         85,1       7,68         5  same
+    Property Get, late bound                       1590,226       1590,2     143,44        12  same
+    copied to a local before the loop                11,086         11,1       1,00         7  same
+
+G4  C9 read a 200,000-line text file into lines  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Line Input loop                                 110,391        552,0       1,42        13  same
+    Input$(LOF) + Split (book)                      165,916        829,6       2,13         4  same
+    Binary Get + Split (book)                        77,954        389,8       1,00        24  same
+    FileSystemObject.ReadAll + Split                231,494       1157,5       2,97        17  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
