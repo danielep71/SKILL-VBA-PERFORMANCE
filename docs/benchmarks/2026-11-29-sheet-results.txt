@@ -1,0 +1,81 @@
+M_BookBench8  2026-11-29 11:56:36
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 4%  max 17%
+
+FACTS
+  Cell 1.23456 with a currency format: .Value -> Currency 1,2346; .Value2 -> Double 1,23456
+  Date cell: .Value -> Date; .Value2 -> Double 46355
+  One-cell range: .Value2 -> Double, IsArray = False
+  Block with a formula read and written back with .Value: formula kept = False
+  Range("A:A").Value2 -> 1.048.576 rows, data in 10.000
+  Rows N N Y N N Y, Rows(r).Delete top-down where N -> left NYNY (correct: YY)
+  SpecialCells(xlCellTypeVisible) with no visible row -> Err.Number = 1004 (1004 = no cells were found)
+
+G1  read and write 1,000 cells  (n=1.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    one .Value2 read, array loop, one write           0,748        747,7       1,00         8  same
+    Cells read and Cells write per row               31,268      31268,3      41,82        23  same
+    Cells read per row, one write                     4,560       4559,8       6,10        16  same
+
+G2  read and write 10,000 cells  (n=10.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    one .Value2 read, array loop, one write           6,881        688,1       1,00         4  same
+    Cells read and Cells write per row              313,352      31335,2      45,54         2  same
+    Cells read per row, one write                    42,451       4245,1       6,17        10  same
+
+G3  read and write 100,000 cells  (n=100.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    one .Value2 read, array loop, one write          71,907        719,1       1,00        30  same
+    Cells read and Cells write per row             3133,751      31337,5      43,58         2  same
+    Cells read per row, one write                   427,679       4276,8       5,95         5  same
+
+G4  read 50,000 x 4 cells (date, currency, number, text)  (n=50.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    one .Value2 read                                  6,939         34,7       1,00        22  same
+    one .Value read                                  35,614        178,1       5,13         5  same
+
+G5  format 2,000 x 6 cells (fill, bold, number format)  (n=2.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    one block                                         3,713        309,4       1,00        22  same
+    one row at a time                               434,319      36193,2     116,97         3  same
+    one cell at a time                             2210,218     184184,9     595,26         7  same
+
+G6  format every other row of 2,000 (1,000 rows)  (n=1.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    one row at a time                               185,506     185505,6       1,00        11  same
+    one Union, formatted once                       385,769     385769,4       2,08         5  same
+    one row at a time, ScreenUpdating on            327,741     327740,7       1,77         5  same
+
+G7  write 2,000 cells  (n=2.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Cells(r, c).Value2 = r                           57,612      28806,2       1,00        19  same
+    Cells(r, c).Select, ActiveCell.Value2 = r       145,917      72958,6       2,53         3  same
+    Select + ActiveCell, ScreenUpdating on         3185,962    1592980,9      55,30         6  same
+
+G8  copy 10,000 x 5 values to another range  (n=10.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    dst.Value2 = src.Value2                          35,276        705,5       1,55        25  same
+    src.Copy Destination:=dst                        22,717        454,3       1,00         9  same
+    src.Copy, dst.PasteSpecial xlPasteValues         26,101        522,0       1,15         4  same
+    Select, Selection.Copy, Select, Paste            31,758        635,2       1,40         8  same
+
+G9  delete 2,500 of 5,000 rows  (n=2.500)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Rows(r).Delete in a loop, bottom up            2145,541     858216,3     152,42         2  same
+    one Union of the rows, one Delete              7577,062    3030824,7     538,27         3  same
+    AutoFilter, delete the visible rows            2204,071     881628,3     156,58         5  same
+    array: keep rows, clear, one write               14,077       5630,7       1,00        14  same
+
+G10  read and sum 10,000 values in column A  (n=10.000)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    used block A1:A10000 (End(xlUp))                  1,475        147,5       1,00        32  same
+    whole column Range("A:A")                        63,154       6315,4      42,83        15  same
+
+G11  200 lookups in 10,000 keys, half of them missing  (n=200)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Application.Match, used block                    13,470      67351,0       1,02        11  checksum 906000
+    Application.Match, Range("A:A")                  13,185      65926,0       1,00        11  checksum 906000
+    Application.CountIf, used block                  55,945     279725,0       4,24        12  checksum 100
+    Application.CountIf, Range("A:A")                56,692     283457,5       4,30         4  checksum 100
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.

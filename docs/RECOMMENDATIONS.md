@@ -28,10 +28,11 @@ Excel instance, no runner job, CPU under 10%.
 | 2026-11-29 F | Chapters 9-11 (files, classes, binding), plus behaviour facts | `M_BookBench5` with the classes `cBench5Item` and `cBench5Node`; same method; one temporary 6 MB file in TEMP, deleted after the run. `M_BookBench5_Early` (needs a reference to Microsoft Scripting Runtime): `Dictionary` early against late bound, median of 5 | [2026-11-29-ch10-results.txt](benchmarks/2026-11-29-ch10-results.txt), [2026-11-29-ch11-early-results.txt](benchmarks/2026-11-29-ch11-early-results.txt) |
 | 2026-11-29 G | Chapter 15 (Windows API), rewritten for 64-bit Office (`PtrSafe`, `LongPtr`, `CloseHandle`) | `M_BookBench6`: same method; the last group starts `cmd /c exit 3` in a hidden window | [2026-11-29-ch15-results.txt](benchmarks/2026-11-29-ch15-results.txt) |
 | 2026-11-29 H | CSV import and export, from a review of three VBA CSV libraries | `M_BookBench7`: same method; one temporary UTF-8 CSV of 10 MB (150,001 lines x 8 fields, accented names, `€`, quoted fields with commas and doubled quotes) in TEMP and a scratch sheet, both deleted after the run | [2026-11-29-csv-results.txt](benchmarks/2026-11-29-csv-results.txt) |
+| 2026-11-29 I | Working with the sheet: the checker rules `PERF001`, `PERF002`, `PERF005`, `PERF006`, `PERF012` | `M_BookBench8`: same method, plus an untimed reset before and an untimed check after every timed run; four scratch sheets, deleted after the run; calculation manual, events off, `ScreenUpdating` off unless a variant turns it on | [2026-11-29-sheet-results.txt](benchmarks/2026-11-29-sheet-results.txt) |
 
 To repeat a run: import the module from [`benchmarks/`](benchmarks/) into an
 empty macro-enabled workbook, close every other Excel window and run its entry
-point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`, `BENCH6_RunAll`, `BENCH7_RunAll`, `BENCH5_RunAll` after importing
+point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`, `BENCH6_RunAll`, `BENCH7_RunAll`, `BENCH8_RunAll`, `BENCH5_RunAll` after importing
 `cBench5Item.cls` and `cBench5Node.cls`; for `BENCH_PM_CrossCheck`, import the
 Performance Manager first). Save the sheet it writes as a new results file;
 never edit an old one.
@@ -64,8 +65,12 @@ not ranks: a row added later keeps its own ID in its ranked place.
 | # | Pattern | Cost per call or pass | Ratio | Over 100,000 | Run | Fix |
 | --- | --- | --- | --- | --- | --- | --- |
 | R1 | Large array passed `ByVal ... As Variant` (10,000 x 20) | 3.4 ms | 26,000x `ByRef` | **about 340 s** | A, C | Pass `ByRef` when the callee only reads it |
+| R17 | `.Select` then `ActiveCell` per cell, with `ScreenUpdating` on (`PERF001`) | 1.6 ms | 55x a direct write; 2.5x with `ScreenUpdating` off (44 us per `Select`) | **about 160 s** | I | Write through the range: `ws.Cells(r, c).Value2 = x`; turn `ScreenUpdating` off |
+| R16 | A row deleted inside a loop (`PERF005`), 2,500 scattered rows of 5,000 | 0.86 ms per delete | 152x rebuilding the block in an array | **about 86 s** | I | Rebuild the kept rows in an array, clear the block, write once; `Union` and `AutoFilter` are no better when the rows are scattered (see run I) |
+| R18 | Formatting one cell at a time (fill, bold, number format) | 184 us per cell | 595x one call on the block; one row at a time 117x | **about 18 s** | I | Format the whole block, or whole columns of it, in one call; conditional formatting or a style for data-dependent formats |
 | R2 | `S = S & X` in a loop (`PERF003`) | grows with the length built: 0.8 us per append at 10,000 numbers, 2.6 us at 30,000 | 11x a buffer at 10,000, 35x at 30,000 | about 0.9 s for 100,000 short pieces (estimate, quadratic); minutes for 100,000 CSV lines (estimate) | D | `Join` of a `String` array (simplest, 1.8x the buffer), or `Mid$` into a buffer that doubles |
 | R3 | `DoEvents` on every loop pass | 46 us | 1,700x no `DoEvents` | **about 4.6 s** | A | `If i Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock: cost close to zero |
+| R19 | `Cells(r, c).Value` read and write per row (`PERF002`) | 31 us per row: about 27 us per write, 3.6 us per read | 42-46x one `.Value2` read and one write, the same at 1,000, 10,000 and 100,000 rows | **about 3.1 s** | H, I | One `.Value2` read into an array, work in the array, one write |
 | R4 | `VBScript.RegExp` created per call; `RegExp` where `Like` or `InStr` would do | 3.6 us per creation; 0.8 us per `Test` | 61x `Like` when created per call, 13x when created once; 12 `InStr` loops beat one alternation `Execute` 24x | about 0.36 s per call site | D | `Like` for fixed shapes, `InStr` for literal words; `RegExp` only for patterns they cannot express, created once outside the loop |
 | R5 | Any `WorksheetFunction` call in a loop (`Min`, `Round`) | 2.2 us | 25-32x the VBA equivalent | about 0.2 s | A, B, C | Compute in VBA; for Excel-identical rounding see the traps below |
 | R14 | Method call or property read through a variable declared `As Object` (late binding) | 1.4 us per call, 1.6 us per property read | 19x the same call through a typed variable (`As cMyClass`, 70 ns); 110-140x code inline | about 0.15 s per call site | F | Declare the variable with its class, or with the library type after adding the reference (`Scripting.Dictionary`); keep `As Object` outside hot loops |
@@ -157,6 +162,42 @@ writing, but not for reading a large file in one `ReadText`; chunked reads were
 not tested. `Split` saves 7% and breaks quoted fields: not worth it. For an
 export, `Join` matters more than the encoder.
 
+### Working with the sheet (run I)
+
+| Rule | Task | Slow form | Fast form | Ratio |
+| --- | --- | --- | --- | --- |
+| `PERF002` | Read and write 1,000 / 10,000 / 100,000 cells | per row: 31 ms / 0.31 s / 3.1 s | one `.Value2` read, array loop, one write: 0.75 / 6.9 / 72 ms | 42x / 46x / 44x: the ratio does not grow with size, the cost is linear |
+| `PERF002` | Same, reads only per cell | `Cells` read per row, one write: 4.6 ms / 42 ms / 0.43 s | one read | 6x |
+| — | Read 50,000 x 4 cells (date, currency, number, text) | `.Value`: 36 ms | `.Value2`: 6.9 ms | 5.1x, 0.14 us per cell |
+| `PERF002` | Format 2,000 x 6 cells (fill, bold, number format) | per cell: 2.2 s; per row: 0.43 s | one call on the block: 3.7 ms | 595x; 117x |
+| `PERF002` | Format every other row (1,000 rows) | one `Union` of the rows, formatted once: 0.39 s | per row: 0.19 s | **`Union` 2.1x slower** |
+| `PERF021` | Same, per row, `ScreenUpdating` on | 0.33 s | off: 0.19 s | 1.8x |
+| `PERF001` | Write 2,000 cells | `.Select` + `ActiveCell`: 0.15 s; with `ScreenUpdating` on: 3.2 s | `Cells(r, c).Value2`: 58 ms | 2.5x; 55x |
+| `PERF006` | Copy 10,000 x 5 values | `dst.Value2 = src.Value2`: 35 ms (spread 25%); recorder `Select` + `Paste`: 32 ms; `PasteSpecial xlPasteValues`: 26 ms | `src.Copy Destination:=dst`: 23 ms | **the clipboard is not slower**: 1.0-1.55x either way |
+| `PERF005` | Delete 2,500 scattered rows of 5,000 | `Rows(r).Delete` in a loop: 2.1 s; `AutoFilter` + delete visible: 2.2 s; **one `Union` + one `Delete`: 7.6 s** | array: keep rows, clear, one write: 14 ms | 152x; 157x; 538x |
+| `PERF012` | Read and sum 10,000 values | `Range("A:A").Value2` (1,048,576 rows): 63 ms | used block through `End(xlUp)`: 1.5 ms | 43x, about 60 ms per read |
+| `PERF012` | 200 `Match` / `CountIf` in 10,000 keys, half missing | `Range("A:A")` | used block | **no difference** (1.0x): Excel stops at the used range |
+
+What this changes:
+
+- **Cells one at a time cost about 30 us per row**, whatever the size; the
+  write is the expensive half. One block read and write is the fix the skill
+  already proposes; run I confirms it at three sizes.
+- **`Union` is not a fix for scattered rows or cells.** Building a `Union` of
+  1,000-2,500 separate areas cost more than the per-row loop it replaced, for
+  formatting (2.1x) and for deleting (3.5x). `AutoFilter` deletes no faster
+  than the loop when the visible rows are scattered. Rebuild the block in an
+  array, or sort first so the rows form one block. Not tested: rows already in
+  a few blocks, where `Union` and `AutoFilter` should be fast.
+- **The clipboard costs no time** for a copy of values: `Copy Destination:=`
+  was the fastest form, `PasteSpecial` 1.15x. Its costs are side effects: it
+  replaces what the user copied, can fail when another program holds the
+  clipboard, and leaves Excel in copy mode until `CutCopyMode = False`.
+- **`Select` is expensive only with `ScreenUpdating` on** (1.6 ms per call,
+  as the window scrolls and repaints); with it off, 44 us.
+- **A whole column costs time only when read into VBA.** Worksheet functions
+  over `A:A` cost the same as over the used block.
+
 Details of R8 (run B, 1,000,000 calls each):
 
 | Task | Slow form | Fast form | Ratio |
@@ -192,10 +233,15 @@ Not worth changing for speed:
 | Public field against `Property Get` (early bound) | 31 ns against 85 ns; a local copy is 11 ns | F |
 | Waiting for an external process | `WScript.Shell.Run` with wait 76 ms per `cmd /c` run; API `WaitForSingleObject` 1.33x; the book's `Sleep 100` polling 2x, as each poll can add up to 100 ms. Run G launched the API variants with `Shell` and `OpenProcess`, which can miss a process that exits first (all 54 launches returned the expected exit code, so the run is valid); the module now uses `CreateProcessW`, which returns the handle directly, and that is the form to copy | G |
 | Reading a 6 MB text file into lines | `Get` in binary plus `Split` 78 ms; `Line Input` 1.4x; `Input$` 2.1x; `FileSystemObject.ReadAll` 3x: all under 0.25 s | F |
+| `.Value` against `.Value2` for reading a block | `.Value` 5.1x, but 0.14 us per cell (36 ms for 200,000 cells); choose by meaning: `.Value` rounds currency cells (see traps) | I |
+| The clipboard against direct assignment for a copy of values | Within 1.0-1.55x either way; `Copy Destination:=` was the fastest. Avoid the clipboard for its side effects, not for speed | I |
+| Whole-column references inside worksheet functions (`Match`, `CountIf`) | Same time as the used block | I |
 | Fixed-length `String * 30` arrays against variable-length ones | 1.3-2.7x, but 100,000 strings cost 15 ms in all: allocation is no longer a bottleneck | D |
 
 The pattern behind the results: VBA time goes into copying large data, yielding
-to Windows, calling into Excel (about 2 us a call), building strings by repeated
+to Windows, calling into Excel (about 2 us for a worksheet function, 4 us to
+read a cell, about 30 us to write or format one, about 1 ms to delete a row),
+building strings by repeated
 concatenation, calling COM objects such as `RegExp`, or any object through `As Object`
 (about 1-4 us a call), and
 parsing strings (interval and format arguments, about 0.5 us; `Mid$` one
@@ -244,6 +290,11 @@ turns seconds into minutes as the data grows.
 | A missing `Set` on an object with a default member | `v = Range("A1")` silently copies the value (here `Empty`) instead of raising an error | Measured |
 | Reading a UTF-8 file with `Get`, `Input$` or `Line Input` | Bytes are read as ANSI: one accented letter became two characters. Decode the bytes with `MultiByteToWideChar` (`CP_UTF8`); `ADODB.Stream` with `Charset = "utf-8"` is correct for valid files but 700x slower on 10 MB (run H) | Measured |
 | Invalid UTF-8 through `ADODB.Stream` | No error, and the text is cut: the bytes `41 C3 28 42` (`A`, a broken sequence, `(B`) came back as `A` alone; the rest of the file is lost silently. `MultiByteToWideChar` with `MB_ERR_INVALID_CHARS` returns 0 and `Err.LastDllError = 1113`; check it and report the file as invalid (run H) | Measured |
+| `.Value` on a cell with a currency format | Returns `Currency`, rounded to 4 decimals: 1.23456 came back as 1.2346; `.Value2` returns the `Double` 1.23456 (run I) | Measured |
+| Writing a block back with `.Value` | Formulas in the block become values: a cell with `=1+1` lost its formula (run I). Write back only the columns that changed | Measured |
+| Deleting rows top-down in a `For` loop | Skips the row after each delete: rows N N Y N N Y left N Y N Y instead of Y Y (run I). Loop from the bottom, or rebuild in an array | Measured |
+| `SpecialCells` with nothing to return | Raises error 1004 ("No cells were found"), for example after a filter that hides every row (run I). Trap the error around the call | Measured |
+| A one-cell range | `.Value2` returns a scalar, not an array (run I): code that indexes `Data(1, 1)` fails on one-row data. Check `CountLarge = 1` | Measured |
 | Text written to cells through `Range.Value` | Excel converts it with US rules whatever the system locale: under an Italian locale `"1234.56"` became the number 1234.56 and `"1,5"` stayed text; `"007"` became 7 (leading zeros lost); `"2026-11-29"` became a date. The cell also kept the date format of the first value, so the next numbers read back as dates (1234.56 as 18/05/1903 13:26:24). Convert fields to their type in VBA before writing, set `NumberFormat = "@"` on text columns (codes, IDs) first, and set the number format of each column explicitly (run H) | Measured |
 | `Input$(LOF(f), f)` in `Input` mode | Stops at a Ctrl-Z character; open the file `For Binary` and use `Get` | Correctness |
 
@@ -316,6 +367,12 @@ or carry a risk larger than the gain.
 | `PERF017` hint: the cost of `As New` is correctness, not speed (no measurable cost per call) | traps | v1.1.0, no issue yet |
 | Known limit to document: `PERF002` flags `.Value` on a variable of a user class, since the checker cannot see types | run F module | v1.1.0, no issue yet |
 | `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `MultiByteToWideChar` (not `ADODB.Stream` for large reads); `Public` fields passed `ByRef` | traps, run H | v1.1.0, no issue yet |
+| `patterns.md` A4 and the `PERF005` hint: put the array rebuild first; `Union` or `AutoFilter` only when the rows form a few blocks (sort first); state the measured 3.5x against the loop for 2,500 scattered rows | run I | v1.1.0, no issue yet |
+| `patterns.md` A2: format the whole block or whole columns in one call; drop `Union` of many cells, measured 2.1x slower than per row at 1,000 areas | run I | v1.1.0, no issue yet |
+| `PERF006` to LOW outside loops; hint: no speed cost measured, avoid the clipboard for its side effects (user's clipboard, `CutCopyMode`, failures when another program holds it); `Copy Destination:=` is fine | run I | v1.1.0, no issue yet |
+| `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x) | run I | v1.1.0, no issue yet |
+| `PERF002` hint: the measured cost, about 30 us per row read and written (27 us per write), ratio 42-46x at any size | R19 | v1.1.0, no issue yet |
+| `patterns.md` A2: `.Value` rounds currency cells to 4 decimals; `.Value2` is exact | traps | v1.1.0, no issue yet |
 | `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, no issue yet |
 | New LOW rule: `ReadText` of an `ADODB.Stream` opened with a UTF-8 charset, hint to read the bytes and call `MultiByteToWideChar` for files above a few MB | run H | v1.1.0, no issue yet |
 | New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, no issue yet |
@@ -349,3 +406,5 @@ or carry a risk larger than the gain.
 - 2026-11-29: chapter 15 (Windows API) rewritten for 64-bit Office, run G.
 - 2026-11-29: CSV import and export, from a review of three VBA CSV
   libraries, run H.
+- 2026-11-29: working with the sheet (`PERF001`, `PERF002`, `PERF005`,
+  `PERF006`, `PERF012`), run I.
