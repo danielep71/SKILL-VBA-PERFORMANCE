@@ -1,0 +1,42 @@
+M_BookBench7  2026-11-29 11:24:26
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 0%  max 0%
+
+FACTS
+  Data file: 10.109.757 bytes, 9.978.507 characters, 150.001 lines of 8 fields
+  Invalid UTF-8 (41 C3 28 42): MultiByteToWideChar with MB_ERR_INVALID_CHARS -> ok = False, Err.LastDllError = 1113 (1113 = no Unicode translation)
+  Same bytes, VBA decoder -> ok = False
+  Same bytes, ADODB.Stream -> no error, 1 characters, codes: 65  (65533 = replacement character)
+  Range.Value = "2026-11-29" -> Date 29/11/2026
+  Range.Value = "1234.56" -> Date 18/05/1903 13:26:24
+  Range.Value = "1,5" -> String 1,5
+  Range.Value = "007" -> Date 06/01/1900
+  Range.Value = "1e3" -> Double 1000
+
+G1  read the 10 MB file and decode UTF-8  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    Get + VBA byte-loop decoder (validating)       1130,717        111,8      69,51        14  same
+    Get + MultiByteToWideChar (validating)           16,266          1,6       1,00         7  same
+    ADODB.Stream LoadFromFile + ReadText (no val  11328,944       1120,6     696,47         3  same
+
+G2  parse the CSV text into a 2-D array (150,001 x 8)  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    InStr jumps (RFC 4180 quotes)                   522,286        435,2       1,08        13  same
+    Mid$ character loop (RFC 4180 quotes)          2546,557       2122,1       5,24         5  same
+    Split lines + Split fields (no quote support    485,810        404,8       1,00        17  DIFFERENT 150018693117 vs 150018238255
+
+G3  write 5,000 x 8 values to the sheet  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    one Range.Value, ScreenUpdating off              51,109       1277,7       1,00        14  same
+    one Range.Value, ScreenUpdating on               75,566       1889,1       1,48        12  same
+    one Range.Value per row                         225,664       5641,6       4,42        16  same
+    one Cells(r, c).Value per cell                 1130,800      28270,0      22,13         7  same
+
+G4  export 10,000 rows to a UTF-8 CSV file  (n=1)
+    variant                                       median ms        ns/op  x fastest  spread %  result
+    S = S & line, encode by API, Put                497,310      49731,0       5,34         2  same
+    Join lines, encode by API, Put                   93,072       9307,2       1,00         9  same
+    Join lines, encode by VBA loop, Put             121,945      12194,5       1,31         4  same
+    Join lines, ADODB.Stream SaveToFile (BOM rem     93,747       9374,7       1,01         3  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
