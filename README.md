@@ -51,9 +51,13 @@ vba-performance/
 │   ├── modules/
 │   │   ├── M_PerfTimer.bas         ⏱️ copy of the skill's timer (a test keeps it identical)
 │   │   └── M_PerfTimer_Test.bas    🧪 Excel benchmark: per-cell vs array write
-│   └── test_check_vba_perf.py      🧪 checker tests
-└── tools/
-    └── build_plugin.py             🛠️ builds the uploadable ZIP
+│   ├── test_check_vba_perf.py      🧪 checker tests
+│   └── test_release_tools.py       🧪 release check and reproducible build tests
+├── tools/
+│   ├── build_plugin.py             🛠️ builds the uploadable ZIP, reproducibly
+│   └── check_release.py            🏷️ changelog and version agree
+├── CONTRIBUTING.md                 🤝 branch model and how a change lands
+└── RELEASING.md                    🚀 how a version is released
 ```
 
 ## 🔍 The checker
@@ -115,15 +119,17 @@ it to `tests\modules\`: a unit test fails while the two differ.
 
 ## 🚀 Release a new version
 
-1. ✏️ Change the skill under `skills/vba-performance/`.
-2. 🔢 Raise `version` in `.claude-plugin/plugin.json` (for example 1.0.0 to
-   1.0.1) and the **plugin** badge at the top of this file. The build stops
-   if the two differ.
-3. 🔀 Merge into `main`.
-4. 🔄 On claude.ai, **Manage marketplaces > Check for updates** to pull the
-   new version now; only a raised version reaches users.
-5. 🆕 Open a new session: a running session keeps the version it started
-   with.
+Releases are made only on request and follow [`RELEASING.md`](RELEASING.md).
+In short: work collects on the active `release/X.Y.Z` branch
+([`CONTRIBUTING.md`](CONTRIBUTING.md)); the changelog, `plugin.json` and the
+**plugin** badge name the version; the release branch is merged into `main`;
+that merge commit is checked in CI and in Excel, tagged `vX.Y.Z` and
+published with the plugin ZIP, `SHA256SUMS.txt` and a Sigstore signature for
+each.
+
+Only a raised version reaches claude.ai: after a release, **Manage
+marketplaces > Check for updates**, then open a new session (a running
+session keeps the version it started with).
 
 ### ☁️ One-time setup on claude.ai
 
@@ -139,9 +145,10 @@ updates** pulls the new version.
 python tools\build_plugin.py
 ```
 
-It writes `dist\vba-performance-plugin-<version>.zip`; the latest **CI** run
-on `main` has the same ZIP as the artifact `vba-performance-plugin`. Upload it
-under **Plugins > Add > Upload plugin**.
+It writes `dist\vba-performance-plugin-<version>.zip`; the **CI** run of the
+same commit has the same ZIP, byte for byte, as the artifact
+`vba-performance-plugin`, and each release carries it as an asset with its
+checksum and signature. Upload it under **Plugins > Add > Upload plugin**.
 
 ## 💻 Local-only install
 
