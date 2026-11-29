@@ -361,7 +361,7 @@ or carry a risk larger than the gain.
 
 | Date | Scope | Result |
 | --- | --- | --- |
-| 2026-11-29 | R1 in 18 public VBA repositories, text scan | 148 `ByVal` Variant parameters indexed as arrays; one real cost: K-CVA `CORE_BACVA.FindID` receives a whole table `ByVal` and is called inside loops. Most hits are 2-3 element tuples or rows read once. A lookup helper of the same kind in K-SACCR (`CheckEconomicTrades`) is already `ByRef`. |
+| 2026-11-29 | R1 in 18 public VBA repositories, text scan | 148 `ByVal` Variant parameters indexed as arrays; one real cost: K-CVA `CORE_BACVA.FindID` receives a whole table `ByVal` and is called inside loops. Most hits are 2-3 element tuples or rows read once. A lookup helper of the same kind in another add-in is already `ByRef`. |
 | 2026-11-29 | Chapter 2 patterns in K-PRICING date code (clone of 2026-11-18, about 14,000 lines) | Already uses the fastest correct form everywhere it was checked: `Select Case` plus the `Mod` leap rule for days in a month, date serials subtracted instead of `DateDiff` (one `DateDiff("m")` outside loops), `\` only on non-negative operands and `Int(x / 12#)` where operands can be negative, `CLng` only on whole values, no `Format$` on dates, no `DatePart`. It also avoids the day-0 `DateSerial` on purpose: `DateSerial(9999, 13, 0)` raises error 5. |
 | 2026-11-29 | Chapter 3 patterns in the same K-PRICING clone | No `IsNumeric` and no `Val`; `CDbl` on text only after checking that the token is digits only (`AscW` 48-57), so the locale trap cannot occur. `Mid$` character loops run on short tokens. The three `PERF003` findings build the Ribbon menu XML over a few dozen items once: dismissed by triage. |
 
