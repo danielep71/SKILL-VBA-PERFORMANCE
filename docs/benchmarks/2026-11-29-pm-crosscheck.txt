@@ -1,0 +1,110 @@
+M_BookBench_PM  2026-11-29 09:47:48
+Excel 16.0 build 20723
+QPC frequency: QPC Tick frequency is: 10000000 ticks/second
+System tick interval: Tick Interval = 15,625 milliseconds
+TIMING STATISTICS | read cost of backend 1 Timer
+Samples           : 1000
+Median            : 0,000000000 s
+Min               : 0,000000000 s
+P95               : 0,000000000 s
+Max               : 0,000000000 s
+Mean              : 0,000000000 s
+StdDev            : 0,000000000 s
+CoeffOfVariation  : undefined (mean is not positive)
+WARNING           : sample validity cannot be established; inspect the observations.
+TIMING STATISTICS | read cost of backend 2 GetTickCount / GetTickCount64
+Samples           : 1000
+Median            : 0,000000000 s
+Min               : 0,000000000 s
+P95               : 0,000000000 s
+Max               : 0,000000000 s
+Mean              : 0,000000000 s
+StdDev            : 0,000000000 s
+CoeffOfVariation  : undefined (mean is not positive)
+WARNING           : sample validity cannot be established; inspect the observations.
+TIMING STATISTICS | read cost of backend 3 timeGetTime
+Samples           : 1000
+Median            : 0,000000000 s
+Min               : 0,000000000 s
+P95               : 0,000000000 s
+Max               : 0,001000000 s
+Mean              : 0,000005000 s
+StdDev            : 0,000070569 s
+CoeffOfVariation  : 14,1138
+WARNING           : high variance; re-run on a quieter machine.
+TIMING STATISTICS | read cost of backend 4 timeGetSystemTime
+Samples           : 1000
+Median            : 0,000000000 s
+Min               : 0,000000000 s
+P95               : 0,000000000 s
+Max               : 0,001000000 s
+Mean              : 0,000003000 s
+StdDev            : 0,000054717 s
+CoeffOfVariation  : 18,2391
+WARNING           : high variance; re-run on a quieter machine.
+TIMING STATISTICS | read cost of backend 5 QPC
+Samples           : 1000
+Median            : 0,000003100 s
+Min               : 0,000002700 s
+P95               : 0,000003700 s
+Max               : 0,000018000 s
+Mean              : 0,000003180 s
+StdDev            : 0,000000738 s
+CoeffOfVariation  : 0,2321
+TIMING STATISTICS | read cost of backend 6 Now()
+Samples           : 1000
+Median            : 0,000000000 s
+Min               : 0,000000000 s
+P95               : 0,000000000 s
+Max               : 0,000000000 s
+Mean              : 0,000000000 s
+StdDev            : 0,000000000 s
+CoeffOfVariation  : undefined (mean is not positive)
+WARNING           : sample validity cannot be established; inspect the observations.
+
+TIMING STATISTICS | baseline: empty Sub through Application.Run
+Samples           : 30
+Median            : 0,000024000 s
+Min               : 0,000022800 s
+P95               : 0,000057800 s
+Max               : 0,000069100 s
+Mean              : 0,000028123 s
+StdDev            : 0,000010739 s
+CoeffOfVariation  : 0,3819
+WARNING           : high variance; re-run on a quieter machine.
+TIMING STATISTICS | G2 two If (M_BookBench 13.708 ms)
+Samples           : 10
+Median            : 0,014577900 s
+Min               : 0,013827300 s
+P95               : 0,017014700 s
+Max               : 0,017014700 s
+Mean              : 0,014733140 s
+StdDev            : 0,000856183 s
+CoeffOfVariation  : 0,0581
+TIMING STATISTICS | G2 WorksheetFunction.Min (M_BookBench 436.035 ms)
+Samples           : 10
+Median            : 0,471518600 s
+Min               : 0,466555600 s
+P95               : 0,478131900 s
+Max               : 0,478131900 s
+Mean              : 0,471437860 s
+StdDev            : 0,003556208 s
+CoeffOfVariation  : 0,0075
+TIMING STATISTICS | G4 ByRef array (M_BookBench 0.026 ms)
+Samples           : 10
+Median            : 0,000058250 s
+Min               : 0,000051600 s
+P95               : 0,000078800 s
+Max               : 0,000078800 s
+Mean              : 0,000059610 s
+StdDev            : 0,000007870 s
+CoeffOfVariation  : 0,1320
+TIMING STATISTICS | G4 ByVal array (M_BookBench 684.385 ms)
+Samples           : 10
+Median            : 0,709673400 s
+Min               : 0,679686100 s
+P95               : 0,723430000 s
+Max               : 0,723430000 s
+Mean              : 0,704737290 s
+StdDev            : 0,016311673 s
+CoeffOfVariation  : 0,0231
