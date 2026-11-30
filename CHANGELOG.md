@@ -31,6 +31,10 @@ entry moves out of `[Unreleased]`.
   checkout; `.github/dependabot.yml` proposes weekly updates of the pinned
   actions into the active release branch; `SECURITY.md`,
   `CODE_OF_CONDUCT.md` and `.editorconfig`. Plugin content unchanged.
+- Markdown files brought up to date: the README layout lists `.github/`,
+  `docs/`, the governance files and `.editorconfig`, and a feature row
+  points to `docs/RECOMMENDATIONS.md`; the recommendations table marks the
+  #19 changes as done. Plugin content unchanged.
 - A4, A2, the PERF005 hint, `SKILL.md` and `README.md` no longer propose
   `Union` first for scattered rows or cells: run I measured it slower than
   the loop (delete 7.6 s vs 2.1 s; format 0.39 s vs 0.19 s). The array
