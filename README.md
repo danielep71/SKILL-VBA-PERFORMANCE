@@ -27,7 +27,8 @@
 |---|---|---|
 | 🔍 | **Static scan** | 24 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
 | 🎯 | **Hot-path triage** | Findings ranked by how often the code runs; a slow line that runs five times is dismissed, with the reason |
-| 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one `Union` delete, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
+| 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one-block deletes, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
+| 📊 | **Measured rules** | Each rule's cost was timed in Excel (median of five runs): [`docs/RECOMMENDATIONS.md`](docs/RECOMMENDATIONS.md) lists the figures, the benchmark modules in `docs/benchmarks/` reproduce them |
 | ⏱️ | **Measured gain** | `M_PerfTimer.bas`: section timers and an old-versus-new benchmark (median of several runs) in the Immediate window |
 | 🛡️ | **Behavior preserving** | Same results, same errors, same sheet state on exit; a fix that changes behavior is proposed, not applied |
 
@@ -38,6 +39,12 @@ vba-performance/
 ├── .claude-plugin/
 │   ├── marketplace.json            🛒 lets claude.ai sync the plugin from this repo
 │   └── plugin.json                 📦 name, version, description
+├── .github/
+│   ├── workflows/                  ⚙️ CI, label sync and drift, release signing
+│   ├── scripts/                    🏷️ label sync and drift scripts
+│   ├── dependabot.yml              🔄 weekly updates of the pinned actions
+│   ├── labels.json                 🏷️ the issue-label catalogue
+│   └── PULL_REQUEST_TEMPLATE.md    📝 includes the final-head record
 ├── skills/
 │   └── vba-performance/
 │       ├── SKILL.md                📘 the workflow and the report format
@@ -46,14 +53,27 @@ vba-performance/
 │       │   └── M_PerfTimer.bas     ⏱️ timing module to import into Excel
 │       └── scripts/
 │           └── check_vba_perf.py   🔍 static checker
+├── docs/
+│   ├── RECOMMENDATIONS.md          📊 what was measured in Excel (runs A-I) and what it changes
+│   ├── benchmarks/                 🏁 the M_BookBench modules and their result files
+│   ├── release-audits/             🔎 one report per release
+│   └── ISSUE_LABELS.md             🏷️ issue rules and labels
 ├── tests/
 │   ├── fixtures/M_Slow.bas         🐢 a deliberately slow module
 │   ├── modules/
 │   │   ├── M_PerfTimer.bas         ⏱️ copy of the skill's timer (a test keeps it identical)
 │   │   └── M_PerfTimer_Test.bas    🧪 Excel benchmark: per-cell vs array write
-│   └── test_check_vba_perf.py      🧪 checker tests
-└── tools/
-    └── build_plugin.py             🛠️ builds the uploadable ZIP
+│   ├── test_check_vba_perf.py      🧪 checker tests
+│   └── test_release_tools.py       🧪 release check and reproducible build tests
+├── tools/
+│   ├── build_plugin.py             🛠️ builds the uploadable ZIP, reproducibly
+│   └── check_release.py            🏷️ changelog and version agree
+├── CHANGELOG.md                    📜 what changed in each version
+├── CONTRIBUTING.md                 🤝 branch model and how a change lands
+├── RELEASING.md                    🚀 how a version is released
+├── SECURITY.md                     🔒 how to report a vulnerability
+├── CODE_OF_CONDUCT.md              🤝 conduct and how to report it
+└── .editorconfig                   ✏️ editing baseline (.gitattributes fixes line endings)
 ```
 
 ## 🔍 The checker
@@ -115,15 +135,17 @@ it to `tests\modules\`: a unit test fails while the two differ.
 
 ## 🚀 Release a new version
 
-1. ✏️ Change the skill under `skills/vba-performance/`.
-2. 🔢 Raise `version` in `.claude-plugin/plugin.json` (for example 1.0.0 to
-   1.0.1) and the **plugin** badge at the top of this file. The build stops
-   if the two differ.
-3. 🔀 Merge into `main`.
-4. 🔄 On claude.ai, **Manage marketplaces > Check for updates** to pull the
-   new version now; only a raised version reaches users.
-5. 🆕 Open a new session: a running session keeps the version it started
-   with.
+Releases are made only on request and follow [`RELEASING.md`](RELEASING.md).
+In short: work collects on the active `release/X.Y.Z` branch
+([`CONTRIBUTING.md`](CONTRIBUTING.md)); the changelog, `plugin.json` and the
+**plugin** badge name the version; the release branch is merged into `main`;
+that merge commit is checked in CI and in Excel, tagged `vX.Y.Z` and
+published with the plugin ZIP, `SHA256SUMS.txt` and a Sigstore signature for
+each.
+
+Only a raised version reaches claude.ai: after a release, **Manage
+marketplaces > Check for updates**, then open a new session (a running
+session keeps the version it started with).
 
 ### ☁️ One-time setup on claude.ai
 
@@ -139,9 +161,10 @@ updates** pulls the new version.
 python tools\build_plugin.py
 ```
 
-It writes `dist\vba-performance-plugin-<version>.zip`; the latest **CI** run
-on `main` has the same ZIP as the artifact `vba-performance-plugin`. Upload it
-under **Plugins > Add > Upload plugin**.
+It writes `dist\vba-performance-plugin-<version>.zip`; the **CI** run of the
+same commit has the same ZIP, byte for byte, as the artifact
+`vba-performance-plugin`, and each release carries it as an asset with its
+checksum and signature. Upload it under **Plugins > Add > Upload plugin**.
 
 ## 💻 Local-only install
 

@@ -1,7 +1,10 @@
 # Changelog
 
 All notable changes to the `vba-performance` plugin. Dates are in
-Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
+Europe/Rome time. Versions follow `.claude-plugin/plugin.json`. Headings,
+dates, order, link references and the plugin version are checked by
+`tools/check_release.py`; [RELEASING.md](RELEASING.md) describes when an
+entry moves out of `[Unreleased]`.
 
 ## [Unreleased]
 
@@ -11,9 +14,37 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
   differs from the skill copy) and `M_PerfTimer_Test.bas`, the Excel
   benchmark that compares a per-cell write with an array write on its own
   `PerfTest` sheet (#1). Plugin content unchanged.
+- Release process (#18): `RELEASING.md` (versioning, release invariants,
+  maintenance audit, candidate, CI and Excel checks, reproducible plugin ZIP
+  with `SHA256SUMS.txt`, annotated tag, GitHub release with Sigstore
+  signatures, post-publication checks, recovery, checklist);
+  `CONTRIBUTING.md` (branch model: task branches squash-merge into the
+  active `release/X.Y.Z` branch, which reaches `main` only through an
+  integration with a merge commit); `tools/check_release.py`, run in CI;
+  the `Sign release assets` workflow; a pull request template with the
+  final-head record; `docs/release-audits/`. Plugin content unchanged.
 
 ### Changed
 
+- Repository files for a public repository (#24): every action in `ci.yml`
+  is pinned to a full commit SHA, with `persist-credentials: false` on
+  checkout; `.github/dependabot.yml` proposes weekly updates of the pinned
+  actions into the active release branch; `SECURITY.md`,
+  `CODE_OF_CONDUCT.md` and `.editorconfig`. Plugin content unchanged.
+- Markdown files brought up to date: the README layout lists `.github/`,
+  `docs/`, the governance files and `.editorconfig`, and a feature row
+  points to `docs/RECOMMENDATIONS.md`; the recommendations table marks the
+  #19 changes as done. Plugin content unchanged.
+- A4, A2, the PERF005 hint, `SKILL.md` and `README.md` no longer propose
+  `Union` first for scattered rows or cells: run I measured it slower than
+  the loop (delete 7.6 s vs 2.1 s; format 0.39 s vs 0.19 s). The array
+  rebuild is limited to isolated blocks of values, otherwise sort and
+  delete one block; run I figures quoted; `.Value` currency rounding trap
+  added to A2. Rule IDs, severities and detection are unchanged (#19).
+- `tools/build_plugin.py` builds a reproducible ZIP: entries stored
+  uncompressed, sorted, with a fixed timestamp and fixed permissions, so a
+  local build of a commit has the same SHA-256 as the CI artifact of that
+  commit; new `--out-dir` option (#18). Same files as before.
 - Checker: every rule has a category, `workbook` (calls into the Excel
   object model: PERF001, 002, 005, 006, 007, 008, 010, 012, 013, 021, 022)
   or `vba` (costs inside VBA itself, any host: the other 13). Findings
@@ -73,3 +104,6 @@ Europe/Rome time. Versions follow `.claude-plugin/plugin.json`.
 - Tests with a deliberately slow fixture module; CI runs them, the label
   self-tests and the plugin build.
 - Issue-label catalogue, sync and drift workflows.
+
+[Unreleased]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/releases/tag/v1.0.0

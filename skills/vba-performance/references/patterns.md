@@ -103,6 +103,10 @@ Traps
   returns `Date` / `Currency`. Use the one the original code observed, or
   convert explicitly. Writing a Double back to a date-formatted cell keeps
   the format, so writing is usually safe either way.
+- `.Value` returns a currency-formatted cell as `Currency`, rounded to 4
+  decimals (1.23456 came back as 1.2346); `.Value2` is exact. Do not swap
+  `.Value` for `.Value2` (or back) on such cells without checking that the
+  rounding is acceptable.
 - Writing the array back writes **every** cell of the block: formulas in it
   become values. Write back only the columns you changed, or read
   `.Formula` for columns that hold formulas.
@@ -114,10 +118,12 @@ Traps
   same outcome.
 - Multi-area ranges (`Union`) return only the first area.
 - Formatting (`.Font`, `.Interior`, `.NumberFormat`) has no array form:
-  apply it to the whole block at once, or to a `Union` of the cells, or use
-  conditional formatting / a style. The checker still flags the rewritten
-  line as PERF002 when a call stays inside a loop over runs of cells (one
-  call per run instead of one per row): report it as reduced, not removed.
+  format the whole block or whole columns in one call, or use conditional
+  formatting / a style for data-dependent formats. Measured on 2,000 rows
+  (run I): per row 0.19 s; one `Union` of every other row 0.39 s (2.1x
+  slower than per row); one call on the whole block 3.7 ms. The checker
+  still flags the rewritten line as PERF002 when a call stays inside a loop
+  over runs of cells: report it as reduced, not removed.
 
 ## A3. Lookups through a Dictionary
 
@@ -160,16 +166,23 @@ Traps
 
 ## A4. Deleting rows
 
-Deleting inside a loop shifts the sheet each time (and forces a backwards
-loop to stay correct). Instead:
+Deleting inside a loop shifts the sheet each time (and the loop must run
+bottom-up to stay correct). Measured on 2,500 scattered rows of 5,000
+(run I): `Rows(r).Delete` in a loop 2.1 s; one `Union` and one `Delete`
+7.6 s (3.5x slower than the loop); `AutoFilter` and delete the visible rows
+2.2 s (about equal); rebuilding the kept rows in an array 14 ms (152x
+faster). Choose in this order:
 
-- collect the rows with `Union` and delete once:
-  `If Doomed Is Nothing Then Set Doomed = Cell Else Set Doomed = Union(Doomed, Cell)`,
-  then `Doomed.EntireRow.Delete` (Union gets slow beyond a few thousand
-  areas: sort first so the rows are contiguous, or use the next option);
-- or rebuild the kept rows in an array, clear the block and write the array
-  back (loses formulas and formats in the block - say so);
-- or `AutoFilter` on the criterion and delete the visible rows.
+- for an isolated block of values (no formulas, no row formatting to keep
+  with the data, no other columns on the same rows): rebuild the kept rows
+  in an array, clear the block and write it back. The rebuild rewrites
+  values in place: formulas become constants, row formatting stays where it
+  was, columns outside the block keep their rows. Say so in the report;
+- otherwise sort so the rows to delete form one contiguous block and
+  delete it in one call. Sorting changes the order of the kept rows: add an
+  index column first and sort back on it when the order matters;
+- `Union` or `AutoFilter` only when the rows already form a few blocks. A
+  `Union` of thousands of scattered rows measured slower than the loop.
 
 ## A5. Select / Activate / clipboard
 

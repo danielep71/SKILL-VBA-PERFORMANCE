@@ -101,11 +101,11 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    procedure, add a public wrapper `Sub`.
 7. **Re-run the checker** on the changed files: the fixed findings should
    be gone and no new HIGH ones added. One expected exception: the
-   formatting fixes in `patterns.md` A2 (one call per run of cells, a
-   `Union`) still keep a `Range` call inside a loop and stay flagged as
-   `PERF002`; say so in the report instead of suppressing them. Then run the
-   repository's own tests or static checks on the changed files, when it
-   has any, and report the result.
+   formatting fixes in `patterns.md` A2 (one call per run of cells) still
+   keep a `Range` call inside a loop and stay flagged as `PERF002`; say so
+   in the report instead of suppressing them. Then run the repository's
+   own tests or static checks on the changed files, when it has any, and
+   report the result.
 
 ## Report format
 
