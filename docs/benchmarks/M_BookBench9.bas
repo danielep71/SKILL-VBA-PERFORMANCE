@@ -26,6 +26,10 @@ Option Explicit
 ' once at the end; (6) 100 writes to unrelated cells on a sheet with 500
 ' user-defined functions, volatile or not; (7) 1,000 writes to cells that
 ' formulas depend on, with a change handler listening, under each guard.
+' The volatile UDF cells exist only in group 6 and in the variants of groups
+' 5 and 7 that name them: Application.Calculate and automatic mode also
+' recalculate volatile cells on other sheets, which would hide the cost
+' measured in groups 5 and 7.
 ' Before every timed run an untimed step resets the data; after it, an
 ' untimed step checks the result. Every run, warm-up included, is compared
 ' with the warm-up result of the first variant: a variant that differs in
@@ -55,7 +59,7 @@ Private Const GUARD_ROWS As Long = 1000
 
 Private Const RUNS As Long = 5
 Private Const GROUPS As Long = 7
-Private Const MAX_VARIANTS As Long = 6
+Private Const MAX_VARIANTS As Long = 7
 
 Private m_Name(1 To GROUPS) As String
 Private m_N(1 To GROUPS) As Long
@@ -172,7 +176,7 @@ Private Sub BENCH9_Run(ByVal Force As Boolean)
 
         Say ""
         Say "G" & g & "  " & m_Name(g) & "  (n=" & Format$(m_N(g), "#,##0") & ")"
-        Say "    " & Pad("variant", 50) & PadL("median ms", 11) & PadL("ns/op", 13) & _
+        Say "    " & Pad("variant", 58) & PadL("median ms", 11) & PadL("ns/op", 13) & _
             PadL("x fastest", 11) & PadL("spread %", 10) & "  result"
         For v = 1 To m_Count(g)
             spread = (MaxOf(secs, v) - MinOf(secs, v)) / med(v) * 100
@@ -183,7 +187,7 @@ Private Sub BENCH9_Run(ByVal Force As Boolean)
             Else
                 res = "checksum " & chk(v)
             End If
-            txt = "    " & Pad(m_Label(g, v), 50) & _
+            txt = "    " & Pad(m_Label(g, v), 58) & _
                 PadL(Format$(med(v) * 1000, "0.000"), 11) & _
                 PadL(Format$(med(v) / m_Ops(g) * 1000000000#, "0.0"), 13) & _
                 PadL(Format$(med(v) / fastest, "0.00"), 11) & _
@@ -219,7 +223,8 @@ End Sub
 ' FACTS: behaviour, not timing
 ' ---------------------------------------------------------------------------
 Private Sub Facts()
-    Dim x As Variant, t(1 To 4, 1 To 2) As Variant, e As Long, r As Long
+    Dim x As Variant, t(1 To 4, 1 To 2) As Variant, u(1 To 10, 1 To 2) As Variant
+    Dim e As Long, r As Long
     Dim calls As Double
 
     Say ""
@@ -239,6 +244,13 @@ Private Sub Facts()
     Say "  Keys 9, 1, 5, 3 (unsorted), VLookup(5, ..., True) -> " & _
         ShowVal(Application.VLookup(5, t, 2, True)) & _
         "; with False -> " & ShowVal(Application.VLookup(5, t, 2, False))
+    For r = 1 To 10
+        u(r, 1) = 11 - r
+        u(r, 2) = "v" & (11 - r)
+    Next r
+    Say "  Keys 10 down to 1 (descending), VLookup(3, ..., True) -> " & _
+        ShowVal(Application.VLookup(3, u, 2, True)) & _
+        "; with False -> " & ShowVal(Application.VLookup(3, u, 2, False)) & " (correct: v3)"
 
     ' missing key: Application.* returns an error value, WorksheetFunction.* raises
     On Error Resume Next
@@ -255,6 +267,15 @@ Private Sub Facts()
     calls = UdfCallsAfterOneWrite("=BENCH9_UdfV(RC1)")
     Say "  " & UDF_CELLS & " cells =BENCH9_UdfV(A) (Volatile), one write elsewhere, automatic: " & _
         calls & " UDF calls"
+    SetUdfCells "=BENCH9_UdfV(RC1)"
+    m_UdfCalls = 0
+    m_WsCalc.Calculate
+    Say "  Same volatile UDF cells, Worksheet.Calculate of ANOTHER sheet: " & m_UdfCalls & _
+        " UDF calls"
+    m_UdfCalls = 0
+    Application.Calculate
+    Say "  Same volatile UDF cells, Application.Calculate: " & m_UdfCalls & " UDF calls"
+    SetUdfCells vbNullString
 
     ' change events: one per write, one per block
     Application.EnableEvents = True
@@ -276,6 +297,18 @@ Private Sub Facts()
     Say "  10 single-cell writes, EnableEvents off: " & m_Events.Events & " SheetChange events"
     m_WsGuard.Range("F1:F10").ClearContents
     m_Events.Events = 0: m_Events.CellsChanged = 0
+End Sub
+
+' Fills the UDF cells of BENCH9_UDF with a formula, or empties them, then
+' calculates; the cells are left empty outside group 6 and the variants
+' that ask for them, so that no volatile cell elsewhere slows a group down
+Private Sub SetUdfCells(ByVal FormulaR1C1 As String)
+    If Len(FormulaR1C1) = 0 Then
+        m_WsUdf.Range("B1").Resize(UDF_CELLS, 1).ClearContents
+    Else
+        m_WsUdf.Range("B1").Resize(UDF_CELLS, 1).FormulaR1C1 = FormulaR1C1
+    End If
+    Application.Calculate
 End Sub
 
 ' An error value as its name, anything else as text
@@ -453,7 +486,8 @@ Private Sub Setup()
               "Cells(r, 2).Calculate after each write", _
               "one Application.Calculate after the loop", _
               "automatic calculation during the writes", _
-              "one block write, one Application.Calculate")
+              "one block write, one Application.Calculate", _
+              "Application.Calculate per write, +500 volatile UDFs elsewhere")
     DefineGroup 6, "100 writes to unrelated cells, 500 UDF cells", UDF_CELLS, UDF_WRITES, True, _
         Array("UDF not volatile, automatic", _
               "UDF Application.Volatile, automatic", _
@@ -466,7 +500,8 @@ Private Sub Setup()
               "Calculation manual only, Calculate at the end", _
               "EnableEvents off only", _
               "all three off, Calculate at the end", _
-              "all three off, one block write")
+              "all three off, one block write", _
+              "no guard, +500 volatile UDFs on another sheet")
 End Sub
 
 Private Function LookLabels() As Variant
@@ -539,18 +574,19 @@ Private Sub Prepare(ByVal g As Long, ByVal v As Long)
         Case 4
             m_WsEval.Activate               ' [B1] reads the active sheet
         Case 5
+            If v = 7 Then SetUdfCells "=BENCH9_UdfV(RC1)" Else SetUdfCells vbNullString
             m_WsCalc.Range("A1").Resize(CALC_ROWS, 1).Value2 = m_Init
             Application.Calculate
         Case 6
             m_WsUdf.Range("E1").Resize(UDF_WRITES, 1).ClearContents
             Select Case v
-                Case 1: m_WsUdf.Range("B1").Resize(UDF_CELLS, 1).FormulaR1C1 = "=BENCH9_Udf(RC1)"
-                Case 3: m_WsUdf.Range("B1").Resize(UDF_CELLS, 1).FormulaR1C1 = "=RC1*2+RAND()*0"
-                Case Else: m_WsUdf.Range("B1").Resize(UDF_CELLS, 1).FormulaR1C1 = "=BENCH9_UdfV(RC1)"
+                Case 1: SetUdfCells "=BENCH9_Udf(RC1)"
+                Case 3: SetUdfCells "=RC1*2+RAND()*0"
+                Case Else: SetUdfCells "=BENCH9_UdfV(RC1)"
             End Select
-            Application.Calculate
             If v <= 3 Then Application.Calculation = xlCalculationAutomatic
         Case 7
+            If v = 7 Then SetUdfCells "=BENCH9_UdfV(RC1)" Else SetUdfCells vbNullString
             m_WsGuard.Activate
             Application.Goto m_WsGuard.Range("A1"), True
             m_WsGuard.Range("A1").Resize(GUARD_ROWS, 1).Value2 = _
@@ -729,6 +765,11 @@ Private Function G5_Calculate(ByVal v As Long) As Double
                 ws.Cells(r, 1).Value2 = r + 0.5
             Next r
             Application.Calculation = xlCalculationManual
+        Case 7
+            For r = 1 To CALC_WRITES
+                ws.Cells(r, 1).Value2 = r + 0.5
+                Application.Calculate
+            Next r
         Case 6
             ReDim b(1 To CALC_WRITES, 1 To 1)
             For r = 1 To CALC_WRITES
@@ -758,7 +799,7 @@ Private Function G7_Guard(ByVal v As Long) As Double
     Dim ws As Worksheet, r As Long, b() As Variant
     Set ws = m_WsGuard
     Select Case v
-        Case 1
+        Case 1, 7
             Application.ScreenUpdating = True
             Application.EnableEvents = True
             Application.Calculation = xlCalculationAutomatic
@@ -783,7 +824,7 @@ Private Function G7_Guard(ByVal v As Long) As Double
             ws.Cells(r, 1).Value2 = r + 0.5
         Next r
     End If
-    If v = 3 Or v >= 5 Then Application.Calculate
+    If v = 3 Or v = 5 Or v = 6 Then Application.Calculate
     RestoreHarness
 End Function
 
