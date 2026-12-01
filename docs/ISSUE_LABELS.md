@@ -2,7 +2,7 @@
 
 This repository defines 20 issue labels, each with a name, a description and a
 colour. `.github/labels.json` is the source of truth: change a label through a
-pull request, never in the GitHub UI. The catalogue is identical to K-TEMPLATE's: change it there first.
+pull request, never in the GitHub UI. The same catalogue is used in the owner's other repositories: keep them identical.
 
 ## Automation
 
