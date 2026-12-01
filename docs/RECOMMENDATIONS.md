@@ -29,11 +29,13 @@ Excel instance, no runner job, CPU under 10%.
 | 2026-11-29 G | Chapter 15 (Windows API), rewritten for 64-bit Office (`PtrSafe`, `LongPtr`, `CloseHandle`) | `M_BookBench6`: same method; the last group starts `cmd /c exit 3` in a hidden window | [2026-11-29-ch15-results.txt](benchmarks/2026-11-29-ch15-results.txt) |
 | 2026-11-29 H | CSV import and export, from a review of three VBA CSV libraries | `M_BookBench7`: same method; one temporary UTF-8 CSV of 10 MB (150,001 lines x 8 fields, accented names, `€`, quoted fields with commas and doubled quotes) in TEMP and a scratch sheet, both deleted after the run | [2026-11-29-csv-results.txt](benchmarks/2026-11-29-csv-results.txt) |
 | 2026-11-29 I | Working with the sheet: the checker rules `PERF001`, `PERF002`, `PERF005`, `PERF006`, `PERF012` | `M_BookBench8`: same method, plus an untimed reset before and an untimed check after every timed run; four scratch sheets, deleted after the run; calculation manual, events off, `ScreenUpdating` off unless a variant turns it on | [2026-11-29-sheet-results.txt](benchmarks/2026-11-29-sheet-results.txt) |
+| 2026-12-01 J | Formulas, lookups and recalculation: the checker rules `PERF007`, `PERF008`, `PERF010`, `PERF013`, `PERF021` | `M_BookBench9` with the class `cBench9Events` (a change handler that only counts): same method as run I; the reset before each run knows which variant follows; five scratch sheets, deleted after the run. The first run of the day left 500 volatile UDF cells on a scratch sheet during groups 5 and 7, which hid what those groups measure; the module was corrected and the run repeated. Groups 1-4 and 6 agree between the two runs within their spread | [2026-12-01-formulas-results.txt](benchmarks/2026-12-01-formulas-results.txt); first run, groups 5 and 7 not valid: [2026-12-01-formulas-first-run.txt](benchmarks/2026-12-01-formulas-first-run.txt) |
 
 To repeat a run: import the module from [`benchmarks/`](benchmarks/) into an
 empty macro-enabled workbook, close every other Excel window and run its entry
 point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`, `BENCH6_RunAll`, `BENCH7_RunAll`, `BENCH8_RunAll`, `BENCH5_RunAll` after importing
-`cBench5Item.cls` and `cBench5Node.cls`; for `BENCH_PM_CrossCheck`, import the
+`cBench5Item.cls` and `cBench5Node.cls`, `BENCH9_RunAll` after importing
+`cBench9Events.cls`; for `BENCH_PM_CrossCheck`, import the
 Performance Manager first). Save the sheet it writes as a new results file;
 never edit an old one.
 
@@ -54,9 +56,9 @@ never edit an old one.
   variant; a difference in an earlier run would not have been reported.
   Every variant starts from the same data and none depends on time or
   randomness, so the recorded results stand, but the check was weaker than
-  its "same" suggests. `M_BookBench8` now compares every run, warm-up
-  included, and keeps the first difference; the other modules get the same
-  change the next time they run.
+  its "same" suggests. `M_BookBench8` and `M_BookBench9` (run J) compare
+  every run, warm-up included, and keep the first difference; the other
+  modules get the same change the next time they run.
 - **`Application.Run` costs about 24 us per call** (run C baseline). A harness
   that dispatches through it, such as `M_PerfTimer`, must time blocks of at
   least about 10 ms, or subtract a baseline measured on an empty `Sub`.
@@ -72,12 +74,17 @@ not ranks: a row added later keeps its own ID in its ranked place.
 
 | # | Pattern | Cost per call or pass | Ratio | Over 100,000 | Run | Fix |
 | --- | --- | --- | --- | --- | --- | --- |
+| R21 | A cell written while the workbook holds volatile cells and calculates on each write (automatic mode, or `Calculate` per write): 500 cells of a volatile UDF (`PERF013`, `PERF010`, `PERF021`) | 5.1-5.6 ms per write, about 10 us per volatile UDF cell | 103x the same write beside a non-volatile UDF; 9x a write with no volatile cells; 3,200x all guards off and one block write | **about 540 s** | J | Drop `Application.Volatile` (pass every input as an argument); calculation manual for the loop and one `Calculate` after it |
 | R1 | Large array passed `ByVal ... As Variant` (10,000 x 20) | 3.4 ms | 26,000x `ByRef` | **about 340 s** | A, C | Pass `ByRef` when the callee only reads it |
 | R17 | `.Select` then `ActiveCell` per cell, with `ScreenUpdating` on (`PERF001`) | 1.6 ms | 55x a direct write; 2.5x with `ScreenUpdating` off (44 us per `Select`) | **about 160 s** | I | Write through the range: `ws.Cells(r, c).Value2 = x`; turn `ScreenUpdating` off |
 | R16 | A row deleted inside a loop (`PERF005`), 2,500 scattered rows of 5,000 | 0.86 ms per delete | 152x rebuilding the block in an array | **about 86 s** | I | For an isolated block of values (no formulas, no row formatting, no other columns on the same rows): rebuild the kept rows in an array, clear the block, write once. Otherwise sort so the doomed rows form one block and delete it once. `Union` and `AutoFilter` are no better when the rows are scattered (see run I) |
+| R24 | A cell written per pass with formulas that depend on it, no guard (`PERF021`, `PERF010`): 2,000 simple formulas, automatic calculation, `ScreenUpdating` on, a change handler | 0.62 ms per write; 0.39-0.44 ms with calculation automatic or `Calculate` per write alone | 17.5x the same loop with all three guards off and one `Calculate` after it; 350x one block write | **about 62 s** | J | `Calculation = xlCalculationManual` first (3.9x alone), then `ScreenUpdating` and `EnableEvents` off (1.2x each); one `Calculate` after the loop; best, one block write |
+| R20 | `Range.Find` per lookup in a loop (`PERF007`), half the keys missing | 0.57 ms per call at 1,000 rows, 5.3 ms at 10,000, 58 ms at 100,000 (about 0.58 us per row of the table) | 46-106x `VLookup` on the same table | **about 57 s at 1,000 rows** | J | Never in a loop: index the keys once (Dictionary), or `Match(k, keys, 1)` on sorted keys; keep `Find` for a single search |
 | R18 | Formatting one cell at a time (fill, bold, number format) | 184 us per cell | 595x one call on the block; one row at a time 117x | **about 18 s** | I | Format the whole block, or whole columns of it, in one call; conditional formatting or a style for data-dependent formats |
+| R22 | Exact `VLookup` or `Match` per lookup in a loop (`PERF007`), half the keys missing | 12 us at 1,000 rows, 53 us at 10,000, 0.55 ms at 100,000 (about 5.5 ns per row of the table) | 13x / 18x / 36x the fastest form at each size | about 5.3 s at 10,000 rows | J | Above about 250 lookups: one read and a Dictionary (building it costs about 1.4 us per row), or a binary search when the keys are sorted. Sorted keys: `Match(k, keys, 1)` and check the key found (15 us whatever the size) |
 | R2 | `S = S & X` in a loop (`PERF003`) | grows with the length built: 0.8 us per append at 10,000 numbers, 2.6 us at 30,000 | 11x a buffer at 10,000, 35x at 30,000 | about 0.9 s for 100,000 short pieces (estimate, quadratic); minutes for 100,000 CSV lines (estimate) | D | `Join` of a `String` array (simplest, 1.8x the buffer), or `Mid$` into a buffer that doubles |
 | R3 | `DoEvents` on every loop pass | 46 us | 1,700x no `DoEvents` | **about 4.6 s** | A | `If i Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock: cost close to zero |
+| R23 | `Evaluate` or the `[B1]` shorthand per row (`PERF008`) | 30-33 us | 260-290x the same calculation in VBA; 5.4x reading the cell with `Range("B1").Value2` | **about 3.2 s** | J | Read inputs once into variables or an array; when a formula is needed, one `Evaluate` over the block (0.16 us per row) |
 | R19 | `Cells(r, c).Value` read and write per row (`PERF002`) | 31 us per row: about 27 us per write, 3.6 us per read | 42-46x one `.Value2` read and one write, the same at 1,000, 10,000 and 100,000 rows | **about 3.1 s** | H, I | One `.Value2` read into an array, work in the array, one write |
 | R4 | `VBScript.RegExp` created per call; `RegExp` where `Like` or `InStr` would do | 3.6 us per creation; 0.8 us per `Test` | 61x `Like` when created per call, 13x when created once; 12 `InStr` loops beat one alternation `Execute` 24x | about 0.36 s per call site | D | `Like` for fixed shapes, `InStr` for literal words; `RegExp` only for patterns they cannot express, created once outside the loop |
 | R5 | Any `WorksheetFunction` call in a loop (`Min`, `Round`) | 2.2 us | 25-32x the VBA equivalent | about 0.2 s | A, B, C | Compute in VBA; for Excel-identical rounding see the traps below |
@@ -213,6 +220,51 @@ What this changes:
   and the scan were timed together. Worksheet functions over `A:A` cost the
   same as over the used block.
 
+### Formulas, lookups and recalculation (run J)
+
+| Rule | Task | Slow form | Fast form | Ratio |
+| --- | --- | --- | --- | --- |
+| `PERF007` | 1,000 lookups in 1,000 sorted rows, half missing | `Find`: 0.57 s; `VLookup` exact: 12 ms; `Match` exact + `Cells`: 15 ms; `Match(..., 1)`: 14 ms | one read, binary search: 0.95 ms; one read, Dictionary (build included): 3.2 ms | `Find` 595x; `VLookup` 13x; Dictionary 3.3x |
+| `PERF007` | 500 lookups in 10,000 sorted rows | `Find`: 2.7 s; `VLookup`: 26 ms | binary search: 1.4 ms; `Match(..., 1)`: 7.1 ms; Dictionary: 9.9 ms | `Find` 1,850x; `VLookup` 18x |
+| `PERF007` | 100 lookups in 100,000 sorted rows | `Find`: 5.8 s; Dictionary: 136 ms (the build); `VLookup`: 55 ms | `Match(..., 1)` on sorted keys: 1.6 ms; binary search: 6.9 ms (the read of 200,000 cells) | `Find` 3,760x; Dictionary 88x; `VLookup` 36x |
+| `PERF008` | value x rate for 2,000 rows | `ws.Evaluate("A" & r & "*$B$1")` per row: 66 ms; `[B1]` per row: 60 ms; `Range("B1").Value2` per row: 11 ms | rate read once: 0.23 ms; one `Evaluate` over the block: 0.33 ms | 287x; 259x; 48x |
+| `PERF010` | 300 writes feeding 2,000 formulas, manual mode | `Application.Calculate` per write: 0.12 s; `Worksheet.Calculate` per write: 0.13 s (both spread over 90%); automatic mode: 0.12 s | one `Application.Calculate` after the loop: 11 ms; one block write and one `Calculate`: 0.88 ms | 11x; 137x |
+| `PERF010` | Same, with 500 volatile UDF cells on another sheet | `Application.Calculate` per write: 1.6 s | | 13.5x the same loop without them |
+| `PERF013` | 100 writes to cells nothing depends on, beside 500 UDF cells | UDF with `Application.Volatile`: 0.51 s; native volatile formula (`RAND()`): 41 ms | UDF not volatile: 5.0 ms; volatile but manual mode, one `Calculate`: 8.4 ms | 103x; 8x |
+| `PERF021` | 1,000 writes feeding formulas, a change handler that only counts | no guard: 0.62 s; `ScreenUpdating` off only: 0.52 s; `EnableEvents` off only: 0.50 s; calculation manual only: 0.16 s | all three off, one `Calculate`: 35 ms; one block write: 1.8 ms | 17.5x; 350x; each guard alone 1.2x / 1.2x / 3.9x |
+| `PERF021` | Same, no guard, 500 volatile UDF cells on another sheet | 5.6 s | | 9x without them |
+
+What this changes:
+
+- **`Find` is the slowest lookup by far**: 50-100x an exact `VLookup` on the
+  same table, about 0.58 us per row of the table per lookup. It belongs
+  outside loops.
+- **Exact `VLookup` and `Match` cost grows with the table**, about 5.5 ns per
+  row of the table per lookup, with half the keys missing: 12 us per lookup at 1,000 rows, 0.55 ms at 100,000. The
+  Dictionary is not always the answer: building it from the table costs about
+  1.4 us per row, so it pays off above about 250 lookups (3.3x faster at
+  1,000 lookups in 1,000 rows, 2.7x at 500 in 10,000, 2.5x slower at 100 in
+  100,000). On sorted keys, `Match(k, keys, 1)` followed by a check of the
+  key found costs 15 us at any size: it was the fastest form for few lookups
+  in a large table. One read and a binary search in VBA was the fastest
+  everywhere else.
+- **`Evaluate` and `[A1]` cost about 30 us per call**, as much as writing a
+  cell, and `[A1]` is an `Evaluate` of the active sheet. `PERF008` deserves
+  the same severity as `PERF002`.
+- **Calculation is the guard that matters.** With formulas depending on the
+  written cells, manual calculation alone made the loop 3.9x faster;
+  `ScreenUpdating` or `EnableEvents` off alone, 1.2x each (with a handler
+  that only counts; a real handler costs more). All three gave 17.5x, and one
+  block write 350x.
+- **One volatile cell type anywhere sets the price of every write.** 500
+  cells of a volatile UDF cost 5 ms per write, 10 us per cell, in automatic
+  mode or with `Application.Calculate` per write, whatever sheet they are on.
+  `Worksheet.Calculate` does not recalculate volatile cells on other sheets
+  (0 UDF calls against 500): faster, but those cells stay stale.
+- **`Range.Calculate` on the cells just written** is 4x faster than
+  `Application.Calculate`, and wrong: the `SUM` over the column was not
+  recalculated (run J, group 5: DIFFERENT).
+
 Details of R8 (run B, 1,000,000 calls each):
 
 | Task | Slow form | Fast form | Ratio |
@@ -251,11 +303,15 @@ Not worth changing for speed:
 | `.Value` against `.Value2` for reading a block | `.Value` 5.1x, but 0.14 us per cell (36 ms for 200,000 cells); choose by meaning: `.Value` rounds currency cells (see traps) | I |
 | The clipboard against direct assignment for a copy of values | Within 1.0-1.55x either way; `Copy Destination:=` was the fastest. Avoid the clipboard for its side effects, not for speed | I |
 | Whole-column references inside worksheet functions (`Match`, `CountIf`) | Same time as the used block | I |
+| `Worksheet.Calculate` against `Application.Calculate` on a workbook with no volatile cells | Same time (0.44 against 0.40 ms per call, both noisy); `Worksheet.Calculate` only helps when other sheets hold volatile cells, and leaves them stale | J |
+| `ScreenUpdating` or `EnableEvents` off alone, with formulas recalculating | 1.2x each; turn calculation to manual first (3.9x), then the other two | J |
 | Fixed-length `String * 30` arrays against variable-length ones | 1.3-2.7x, but 100,000 strings cost 15 ms in all: allocation is no longer a bottleneck | D |
 
 The pattern behind the results: VBA time goes into copying large data, yielding
 to Windows, calling into Excel (about 2 us for a worksheet function, 4 us to
-read a cell, about 30 us to write or format one, about 1 ms to delete a row),
+read a cell, about 30 us to write or format one or to `Evaluate` a formula,
+about 1 ms to delete a row; every write also recalculates each volatile cell,
+about 10 us per volatile UDF cell),
 building strings by repeated
 concatenation, calling COM objects such as `RegExp`, or any object through `As Object`
 (about 1-4 us a call), and
@@ -311,6 +367,11 @@ turns seconds into minutes as the data grows.
 | `SpecialCells` with nothing to return | Raises error 1004 ("No cells were found"), for example after a filter that hides every row (run I). Trap the error around the call | Measured |
 | A one-cell range | `.Value2` returns a scalar, not an array (run I): code that indexes `Data(1, 1)` fails on one-row data. Check `CountLarge = 1` | Measured |
 | Text written to cells through `Range.Value` | Excel converts it with US rules whatever the system locale: under an Italian locale `"1234.56"` became the number 1234.56 and `"1,5"` stayed text; `"007"` became 7 (leading zeros lost); `"2026-11-29"` became a date. The cell also kept the date format of the first value, so the next numbers read back as dates (1234.56 as 18/05/1903 13:26:24). Convert fields to their type in VBA before writing, set `NumberFormat = "@"` on text columns (codes, IDs) first, and set the number format of each column explicitly (run H) | Measured |
+| `Application.Evaluate` and the `[A1]` shorthand | Read the **active** sheet: with another sheet active, `[A1]` returned 3 where `ws.Evaluate("A1")` returned 1 (run J). Use `ws.Evaluate` or a `Range`; code that relied on the active sheet changes result when it stops activating | Measured |
+| Approximate lookups (`VLookup(..., True)`, `Match(..., 1)`) | Assume keys sorted ascending: on keys 10 down to 1, `VLookup(3, ..., True)` returned `#N/A` while the exact form returned the right row (run J). Use them only on ascending keys, and check that the key found equals the one sought | Measured |
+| `Range.Calculate` instead of `Application.Calculate` | Recalculates only that range: a `SUM` that depended on it kept its old value (run J). Use it only when nothing outside the range depends on the change | Measured |
+| `Worksheet.Calculate` instead of `Application.Calculate` | Does not recalculate volatile cells or dependants on other sheets (run J: 0 of 500 volatile UDF cells) | Measured |
+| A change handler after a switch to block writes | One block write fires one `Change` event whose `Target` holds every cell (run J: 1 event, 10 cells, against 10 events for 10 single writes). A handler that reads `Target.Value` as one value breaks: loop over `Target.Cells` | Measured |
 | `Input$(LOF(f), f)` in `Input` mode | Stops at a Ctrl-Z character; open the file `For Binary` and use `Get` | Correctness |
 
 ## Discarded advice
@@ -405,6 +466,13 @@ or carry a risk larger than the gain.
 | `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | v1.1.0, no issue yet |
 | `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, no issue yet |
 | `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | v1.1.0, no issue yet |
+| `PERF007` hint: `Find` 50-100x `VLookup` and never in a loop; Dictionary only above about 250 lookups (build 1.4 us per row); on sorted keys `Match(k, keys, 1)` with a check of the key found, or a binary search | run J | v1.1.0, no issue yet |
+| `PERF008` to HIGH: 30 us per call, as much as a cell write; hint: `[A1]` evaluates on the active sheet | run J | v1.1.0, no issue yet |
+| `PERF010` hint: 11x per write against once on 2,000 formulas, 13.5x more with volatile cells; `Range.Calculate` leaves dependants stale, `Worksheet.Calculate` leaves other sheets stale | run J | v1.1.0, no issue yet |
+| `PERF013` to HIGH: every change anywhere recalculates every cell of a volatile UDF, about 10 us each (5 ms per write for 500 cells) | run J | v1.1.0, no issue yet |
+| `PERF021` hint: calculation manual first (3.9x alone), then `ScreenUpdating` and `EnableEvents` (1.2x each); all three 17.5x; one block write 350x | run J | v1.1.0, no issue yet |
+| Known limit to document: `PERF021` flags a loop whose guards are set by the calling procedure (run J module, groups 5-7), since the checker reads one procedure at a time | run J module | v1.1.0, no issue yet |
+| `patterns.md` A3 and A6: the run J figures for lookups, `Evaluate`, `Calculate` and volatile functions; the traps above | run J, traps | v1.1.0, no issue yet |
 | `M_BookBench8` G10: time the `Range("A:A").Value2` read apart from the scan, so the whole-column cost of the read alone is known | run I review | next benchmark change |
 | `M_BookBench` to `M_BookBench7` and `M_BookBench5_Early`: compare every run with the first variant and keep the first difference, as `M_BookBench8` does | result checks | next benchmark change |
 | `M_BookBench`: the clock-based `DoEvents` variant uses `Timer` without midnight handling; use `QueryPerformanceCounter` before recommending it | traps | next benchmark change |
@@ -428,3 +496,5 @@ or carry a risk larger than the gain.
 - 2026-11-29: run I applied to `patterns.md` A4 and A2, the `PERF005` hint
   and the currency trap (#19); a private add-in's name removed from the
   field evidence.
+- 2026-12-01: formulas, lookups and recalculation (`PERF007`, `PERF008`,
+  `PERF010`, `PERF013`, `PERF021`), run J.

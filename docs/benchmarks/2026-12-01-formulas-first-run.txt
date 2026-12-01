@@ -1,0 +1,75 @@
+M_BookBench9  2026-12-01 08:35:11
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 2%  max 5%
+
+FACTS
+  A1 is 3 on the active sheet, 1 on BENCH9_EVAL: Application.Evaluate("A1") -> 3; [A1] -> 3; m_WsEval.Evaluate("A1") -> 1
+  Keys 9, 1, 5, 3 (unsorted), VLookup(5, ..., True) -> five; with False -> five
+  Missing key: Application.VLookup -> #N/A (error value); WorksheetFunction.VLookup -> Err.Number 1004
+  500 cells =BENCH9_Udf(A), one write elsewhere, automatic: 0 UDF calls
+  500 cells =BENCH9_UdfV(A) (Volatile), one write elsewhere, automatic: 500 UDF calls
+  10 single-cell writes, EnableEvents on: 10 SheetChange events, 10 cells
+  one 10-cell block write, EnableEvents on: 1 SheetChange events, 10 cells
+  10 single-cell writes, EnableEvents off: 0 SheetChange events
+
+G1  1.000 lookups in a sorted table of 1.000 rows, half missing  (n=1.000)
+    variant                                             median ms        ns/op  x fastest  spread %  result
+    Application.VLookup(k, table, 2, False)                11,733      11732,5      13,13        26  same
+    Application.Match(k, keys, 0), Cells(pos, 2)           14,895      14895,3      16,66        14  same
+    keys.Find(k, LookAt:=xlWhole), Offset(0, 1)           619,098     619098,2     692,58        16  same
+    Application.Match(k, keys, 1) on sorted keys           14,759      14759,4      16,51         4  same
+    one read, Dictionary built, lookups in memory           3,395       3394,9       3,80        64  same
+    one read, binary search in the array                    0,894        893,9       1,00         4  same
+
+G2  500 lookups in a sorted table of 10.000 rows, half missing  (n=10.000)
+    variant                                             median ms        ns/op  x fastest  spread %  result
+    Application.VLookup(k, table, 2, False)                28,703      57406,8      21,36        38  same
+    Application.Match(k, keys, 0), Cells(pos, 2)           30,129      60257,2      22,42        26  same
+    keys.Find(k, LookAt:=xlWhole), Offset(0, 1)          2792,633    5585266,2    2078,47        17  same
+    Application.Match(k, keys, 1) on sorted keys            7,172      14343,6       5,34        16  same
+    one read, Dictionary built, lookups in memory          10,594      21188,6       7,89        20  same
+    one read, binary search in the array                    1,344       2687,2       1,00        71  same
+
+G3  100 lookups in a sorted table of 100.000 rows, half missing  (n=100.000)
+    variant                                             median ms        ns/op  x fastest  spread %  result
+    Application.VLookup(k, table, 2, False)                53,655     536550,0      32,47        10  same
+    Application.Match(k, keys, 0), Cells(pos, 2)           55,667     556667,0      33,68        14  same
+    keys.Find(k, LookAt:=xlWhole), Offset(0, 1)          5686,933   56869328,0    3441,00         5  same
+    Application.Match(k, keys, 1) on sorted keys            1,653      16527,0       1,00        33  same
+    one read, Dictionary built, lookups in memory         138,135    1381347,0      83,58        10  same
+    one read, binary search in the array                    6,850      68495,0       4,14        45  same
+
+G4  value * rate for 2,000 rows, rate in B1  (n=2.000)
+    variant                                             median ms        ns/op  x fastest  spread %  result
+    ws.Evaluate("A" & r & "*$B$1") per row                 62,990      31495,0     245,38         5  same
+    array, rate = [B1] per row                             61,319      30659,6     238,87         4  same
+    array, rate = ws.Range("B1").Value2 per row            11,093       5546,4      43,21        17  same
+    array, rate read once                                   0,257        128,4       1,00        13  same
+    one ws.Evaluate("A1:A2000*$B$1")                        0,359        179,6       1,40        74  same
+
+G5  300 writes, 2,000 formulas depend on them, manual mode  (n=2.000)
+    variant                                             median ms        ns/op  x fastest  spread %  result
+    Application.Calculate after each write               1490,751    4969169,0     237,20        11  same
+    Worksheet.Calculate after each write                  144,362     481205,3      22,97        25  same
+    Cells(r, 2).Calculate after each write                 29,132      97105,0       4,64        16  DIFFERENT 4004600 vs 4004300
+    one Application.Calculate after the loop               13,268      44227,3       2,11        17  same
+    automatic calculation during the writes              1477,600    4925332,3     235,11         4  same
+    one block write, one Application.Calculate              6,285      20949,0       1,00        31  same
+
+G6  100 writes to unrelated cells, 500 UDF cells  (n=500)
+    variant                                             median ms        ns/op  x fastest  spread %  result
+    UDF not volatile, automatic                             4,445      44446,0       1,00        29  same
+    UDF Application.Volatile, automatic                   481,353    4813531,0     108,30         4  same
+    native volatile formula (+RAND()*0), automatic         36,280     362801,0       8,16         6  same
+    UDF Volatile, manual, one Calculate at the end          7,458      74576,0       1,68        27  same
+
+G7  1,000 writes, formulas depend on them, change handler on  (n=1.000)
+    variant                                             median ms        ns/op  x fastest  spread %  result
+    no guard (screen, automatic, events)                 5122,748    5122748,4     571,05         4  same
+    ScreenUpdating off only                              5000,397    5000396,9     557,41         5  same
+    Calculation manual only, Calculate at the end         154,040     154040,4      17,17         5  same
+    EnableEvents off only                                5167,821    5167820,6     576,08        14  same
+    all three off, Calculate at the end                    38,314      38314,3       4,27        32  same
+    all three off, one block write                          8,971       8970,7       1,00        72  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.

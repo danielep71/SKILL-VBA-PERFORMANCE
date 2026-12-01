@@ -1,0 +1,80 @@
+M_BookBench9  2026-12-01 08:53:29
+Excel 16.0 build 20723  64-bit  Windows (64-bit) NT 10.00
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 0%  max 1%
+
+FACTS
+  A1 is 3 on the active sheet, 1 on BENCH9_EVAL: Application.Evaluate("A1") -> 3; [A1] -> 3; m_WsEval.Evaluate("A1") -> 1
+  Keys 9, 1, 5, 3 (unsorted), VLookup(5, ..., True) -> five; with False -> five
+  Keys 10 down to 1 (descending), VLookup(3, ..., True) -> #N/A (error value); with False -> v3 (correct: v3)
+  Missing key: Application.VLookup -> #N/A (error value); WorksheetFunction.VLookup -> Err.Number 1004
+  500 cells =BENCH9_Udf(A), one write elsewhere, automatic: 0 UDF calls
+  500 cells =BENCH9_UdfV(A) (Volatile), one write elsewhere, automatic: 500 UDF calls
+  Same volatile UDF cells, Worksheet.Calculate of ANOTHER sheet: 0 UDF calls
+  Same volatile UDF cells, Application.Calculate: 500 UDF calls
+  10 single-cell writes, EnableEvents on: 10 SheetChange events, 10 cells
+  one 10-cell block write, EnableEvents on: 1 SheetChange events, 10 cells
+  10 single-cell writes, EnableEvents off: 0 SheetChange events
+
+G1  1.000 lookups in a sorted table of 1.000 rows, half missing  (n=1.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Application.VLookup(k, table, 2, False)                        12,238      12237,5      12,86        13  same
+    Application.Match(k, keys, 0), Cells(pos, 2)                   15,015      15015,0      15,78        13  same
+    keys.Find(k, LookAt:=xlWhole), Offset(0, 1)                   566,368     566368,1     595,11         4  same
+    Application.Match(k, keys, 1) on sorted keys                   14,152      14152,4      14,87        12  same
+    one read, Dictionary built, lookups in memory                   3,157       3157,3       3,32        22  same
+    one read, binary search in the array                            0,952        951,7       1,00        28  same
+
+G2  500 lookups in a sorted table of 10.000 rows, half missing  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Application.VLookup(k, table, 2, False)                        26,437      52873,0      18,35         7  same
+    Application.Match(k, keys, 0), Cells(pos, 2)                   28,819      57637,8      20,00        11  same
+    keys.Find(k, LookAt:=xlWhole), Offset(0, 1)                  2671,261    5342521,6    1853,75         3  same
+    Application.Match(k, keys, 1) on sorted keys                    7,097      14193,6       4,92         7  same
+    one read, Dictionary built, lookups in memory                   9,911      19822,2       6,88        24  same
+    one read, binary search in the array                            1,441       2882,0       1,00        40  same
+
+G3  100 lookups in a sorted table of 100.000 rows, half missing  (n=100.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Application.VLookup(k, table, 2, False)                        55,088     550881,0      35,51        14  same
+    Application.Match(k, keys, 0), Cells(pos, 2)                   53,631     536310,0      34,57        12  same
+    keys.Find(k, LookAt:=xlWhole), Offset(0, 1)                  5835,842   58358421,0    3761,90         6  same
+    Application.Match(k, keys, 1) on sorted keys                    1,551      15513,0       1,00        19  same
+    one read, Dictionary built, lookups in memory                 136,480    1364803,0      87,98        12  same
+    one read, binary search in the array                            6,868      68675,0       4,43        17  same
+
+G4  value * rate for 2,000 rows, rate in B1  (n=2.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    ws.Evaluate("A" & r & "*$B$1") per row                         66,454      33226,9     287,06        15  same
+    array, rate = [B1] per row                                     59,885      29942,5     258,68        25  same
+    array, rate = ws.Range("B1").Value2 per row                    11,190       5595,0      48,34        13  same
+    array, rate read once                                           0,232        115,8       1,00        82  same
+    one ws.Evaluate("A1:A2000*$B$1")                                0,327        163,4       1,41        32  same
+
+G5  300 writes, 2,000 formulas depend on them, manual mode  (n=2.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Application.Calculate after each write                        120,769     402564,3     136,69       128  same
+    Worksheet.Calculate after each write                          130,596     435319,7     147,82        99  same
+    Cells(r, 2).Calculate after each write                         31,054     103514,0      35,15        61  DIFFERENT 4004600 vs 4004300
+    one Application.Calculate after the loop                       10,691      35637,0      12,10        82  same
+    automatic calculation during the writes                       116,459     388195,7     131,82        23  same
+    one block write, one Application.Calculate                      0,884       2945,0       1,00        28  same
+    Application.Calculate per write, +500 volatile UDFs elsewh   1631,497    5438322,0    1846,63        18  same
+
+G6  100 writes to unrelated cells, 500 UDF cells  (n=500)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    UDF not volatile, automatic                                     4,979      49786,0       1,00        60  same
+    UDF Application.Volatile, automatic                           511,853    5118525,0     102,81        17  same
+    native volatile formula (+RAND()*0), automatic                 40,634     406341,0       8,16        13  same
+    UDF Volatile, manual, one Calculate at the end                  8,378      83784,0       1,68        38  same
+
+G7  1,000 writes, formulas depend on them, change handler on  (n=1.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    no guard (screen, automatic, events)                          616,609     616609,0     349,99        16  same
+    ScreenUpdating off only                                       520,840     520839,5     295,63        19  same
+    Calculation manual only, Calculate at the end                 156,846     156846,2      89,03        18  same
+    EnableEvents off only                                         496,232     496232,3     281,66        20  same
+    all three off, Calculate at the end                            35,146      35146,4      19,95        19  same
+    all three off, one block write                                  1,762       1761,8       1,00        34  same
+    no guard, +500 volatile UDFs on another sheet                5630,669    5630668,6    3195,97         9  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
