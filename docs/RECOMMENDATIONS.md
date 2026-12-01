@@ -422,9 +422,9 @@ or carry a risk larger than the gain.
 
 | Date | Scope | Result |
 | --- | --- | --- |
-| 2026-11-29 | R1 in 18 public VBA repositories, text scan | 148 `ByVal` Variant parameters indexed as arrays; one real cost: K-CVA `CORE_BACVA.FindID` receives a whole table `ByVal` and is called inside loops. Most hits are 2-3 element tuples or rows read once. A lookup helper of the same kind in another add-in is already `ByRef`. |
-| 2026-11-29 | Chapter 2 patterns in K-PRICING date code (clone of 2026-11-18, about 14,000 lines) | Already uses the fastest correct form everywhere it was checked: `Select Case` plus the `Mod` leap rule for days in a month, date serials subtracted instead of `DateDiff` (one `DateDiff("m")` outside loops), `\` only on non-negative operands and `Int(x / 12#)` where operands can be negative, `CLng` only on whole values, no `Format$` on dates, no `DatePart`. It also avoids the day-0 `DateSerial` on purpose: `DateSerial(9999, 13, 0)` raises error 5. |
-| 2026-11-29 | Chapter 3 patterns in the same K-PRICING clone | No `IsNumeric` and no `Val`; `CDbl` on text only after checking that the token is digits only (`AscW` 48-57), so the locale trap cannot occur. `Mid$` character loops run on short tokens. The three `PERF003` findings build the Ribbon menu XML over a few dozen items once: dismissed by triage. |
+| 2026-11-29 | R1 in 18 public VBA repositories, text scan | 148 `ByVal` Variant parameters indexed as arrays; one real cost: a lookup function in one add-in receives a whole table `ByVal` and is called inside loops. Most hits are 2-3 element tuples or rows read once. A lookup helper of the same kind in another add-in is already `ByRef`. |
+| 2026-11-29 | Chapter 2 patterns in the date code of a second add-in (about 14,000 lines) | Already uses the fastest correct form everywhere it was checked: `Select Case` plus the `Mod` leap rule for days in a month, date serials subtracted instead of `DateDiff` (one `DateDiff("m")` outside loops), `\` only on non-negative operands and `Int(x / 12#)` where operands can be negative, `CLng` only on whole values, no `Format$` on dates, no `DatePart`. It also avoids the day-0 `DateSerial` on purpose: `DateSerial(9999, 13, 0)` raises error 5. |
+| 2026-11-29 | Chapter 3 patterns in the same add-in | No `IsNumeric` and no `Val`; `CDbl` on text only after checking that the token is digits only (`AscW` 48-57), so the locale trap cannot occur. `Mid$` character loops run on short tokens. The three `PERF003` findings build the Ribbon menu XML over a few dozen items once: dismissed by triage. |
 
 ## Changes to the skill and the checker
 
@@ -482,9 +482,9 @@ or carry a risk larger than the gain.
 - 2026-11-29: first version, from the review of chapter 1 of the VB6 tips
   book, run A and the `ByVal` scan of 18 public repositories.
 - 2026-11-29: chapter 2 (numbers and dates), run B, the Performance Manager
-  cross-check (run C), and the chapter 2 review of K-PRICING date code.
+  cross-check (run C), and the chapter 2 review of an add-in's date code.
 - 2026-11-29: chapter 3 (strings), run D, and the chapter 3 review of the
-  same K-PRICING code.
+  same add-in.
 - 2026-11-29: chapter 4 (arrays and collections), run E.
 - 2026-11-29: chapters 9-11 (files, classes, binding), run F, including the
   early-bound `Dictionary` measurement.
