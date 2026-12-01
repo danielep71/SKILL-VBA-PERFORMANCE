@@ -15,6 +15,7 @@ The active release branch is `release/1.0.0`.
 | `release/1.0.0` | Active integration branch for all development. Kept after each integration and brought level with `main` through a pull request |
 | `main` | Default branch, read by the claude.ai marketplace. Receives the active release branch only through an owner-requested PR merged with a merge commit. Nothing is committed to `main` directly |
 | Task branches | Every change: branch from the active release branch, open the PR against it, squash-merge it. Names: `fix/<issue>-<slug>`, `docs/<slug>`, `chore/<slug>` |
+| `traffic-history` | Orphan branch written only by `daily-traffic.yml` ([traffic history](#traffic-history)). Never merged, never edited by hand |
 | Other `release/*` branches | Created only for an agreed milestone; a version number alone does not open one |
 
 The default branch stays `main`; it is not the development branch. Check the
@@ -74,6 +75,47 @@ Done only when the owner asks. This is an integration, not a release.
 - Until a version is released, edit the existing entry of a change instead of
   adding a correction to it.
 - Never edit a released entry except to fix a factual or link error.
+
+<a id="traffic-history"></a>
+
+## 📈 Traffic history
+
+GitHub keeps repository traffic for 14 days only. `.github/workflows/daily-traffic.yml`
+runs every day at 06:00 UTC and by hand, from `main` only, and appends the
+day's snapshot to CSV files under `data/` on the orphan `traffic-history`
+branch: totals, daily views and clones, referrers and popular paths. It also
+writes the three shields.io endpoint files that the README badges read
+(`data/badges/`), and opens an alert issue, assigned to the owner and labelled
+`P3`, on a views spike, a new star or fork, or a new referrer with at least
+five views. The first run creates the branch.
+
+- **What the branch holds:** aggregate counts, the same data GitHub shows to
+  repository admins. No visitor is identified. Because the repository is
+  public, the branch and the badges are readable by anyone.
+- **Not CI:** the workflow runs inline scripts, never repository code, and
+  must not be extended to compile or test anything. Software quality stays in
+  `ci.yml`, so that the analytics token is never available to a job that
+  executes repository code.
+- **Permissions:** `contents: read` by default; the `traffic` job alone gets
+  `contents: write` to push the history, and the `alert` job alone gets
+  `issues: write`, with no checkout and no credentials. History is pushed
+  with three attempts and never forced; a newer remote snapshot wins.
+- **Credentials:** a dedicated GitHub App with **Administration: Read-only**,
+  installed on this repository only. Its Client ID is the variable
+  `TRAFFIC_APP_CLIENT_ID` and its private key the secret
+  `TRAFFIC_APP_PRIVATE_KEY`, both in the `analytics` environment, whose
+  deployment rule allows `main` only. Only the token step receives the key and
+  only the fetch step the short-lived token. There is no personal-token
+  fallback.
+- **Activation:** the schedule runs from `main`, so a change to the workflow
+  on the release branch is not active until it is integrated. After the
+  integration, the owner runs **Actions > Daily traffic export > Run workflow**
+  on `main` once and checks for a new commit on `traffic-history` with the
+  four CSV files and `data/badges/`. The badges read as invalid until then.
+- **Key rotation:** every 90 days, at once if the key may be exposed, and when
+  anyone other than the owner changes the workflow: generate a new key,
+  replace the secret in `analytics`, run the workflow on `main`, then delete
+  the old key. Data older than 14 days cannot be recovered by a later run.
 
 ## 🔐 Recommended GitHub settings
 

@@ -9,6 +9,9 @@
 [![Python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB?style=for-the-badge&logo=python&logoColor=white)](skills/vba-performance/scripts/check_vba_perf.py)
 [![EOL](https://img.shields.io/badge/line%20endings-CRLF-555555?style=for-the-badge)](.gitattributes)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge)](LICENSE)
+[![Clones](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanielep71%2FSKILL-VBA-PERFORMANCE%2Ftraffic-history%2Fdata%2Fbadges%2Fclones.json&style=for-the-badge&label=clones)](https://github.com/danielep71/SKILL-VBA-PERFORMANCE)
+[![Visitors](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanielep71%2FSKILL-VBA-PERFORMANCE%2Ftraffic-history%2Fdata%2Fbadges%2Fvisitors.json&style=for-the-badge&label=visitors%20(14d))](https://github.com/danielep71/SKILL-VBA-PERFORMANCE)
+[![Visits](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanielep71%2FSKILL-VBA-PERFORMANCE%2Ftraffic-history%2Fdata%2Fbadges%2Fvisits.json&style=for-the-badge&label=visits)](https://github.com/danielep71/SKILL-VBA-PERFORMANCE)
 
 [✨ Features](#-features) ·
 [📁 Layout](#-layout) ·
@@ -40,7 +43,7 @@ vba-performance/
 │   ├── marketplace.json            🛒 lets claude.ai sync the plugin from this repo
 │   └── plugin.json                 📦 name, version, description
 ├── .github/
-│   ├── workflows/                  ⚙️ CI, label sync and drift, release signing
+│   ├── workflows/                  ⚙️ CI, label sync and drift, release signing, daily traffic export
 │   ├── scripts/                    🏷️ label sync and drift scripts
 │   ├── dependabot.yml              🔄 weekly updates of the pinned actions
 │   ├── labels.json                 🏷️ the issue-label catalogue
