@@ -17,8 +17,9 @@ entry moves out of `[Unreleased]`.
   loop drop one severity level when every open loop is small and fixed
   (literal bounds and at most 10 passes, or `For Each` over an `Array(...)`
   of at most 10 items); `--baseline old.json` lists only the findings not
-  in an earlier `--json` run, counts fixed and unchanged, and `--fail-on`
-  counts the new ones only. Each JSON finding has a stable `id` (file name,
+  in an earlier `--json` run or more severe than there, matched within each
+  file, counts fixed and unchanged, and `--fail-on` counts the listed ones
+  only. Each JSON finding has a stable `id` (file name,
   rule, procedure and code, no line number). 25 rules; `SKILL.md` steps 2,
   3, 4 and 7, the rule table and `patterns.md` B6 with the measured `ByVal`
   costs.

@@ -18,8 +18,9 @@ comment ``'perf-ignore`` (all rules) or ``'perf-ignore: PERF002, PERF016``.
 
 A finding inside a loop drops one severity level when every open loop is
 small and fixed (literal bounds, at most 10 passes). With ``--baseline`` and
-the output of an earlier ``--json`` run, only new findings are listed; ids
-ignore line numbers, so an edit elsewhere in the file keeps them.
+the output of an earlier ``--json`` run, only new findings and findings more
+severe than before are listed, matched within each file; ids ignore line
+numbers, so an edit elsewhere in the file keeps them.
 
 Usage:
     python check_vba_perf.py <files or folders> [--json] [--min-severity LOW]
@@ -35,7 +36,6 @@ import hashlib
 import json
 import re
 import sys
-from collections import Counter
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -844,6 +844,53 @@ def load_baseline(path: Path) -> list[Finding]:
     return old
 
 
+def compare_baseline(findings: list[Finding], old: list[Finding],
+                     files: list[Path]
+                     ) -> tuple[list[Finding], tuple, dict[int, str]]:
+    """Return the findings to list (new, or matched with a higher severity
+    than in the baseline), the counts (new, raised, fixed, unchanged) and
+    the old severity of each raised finding.
+
+    Findings are matched within one file. A baseline entry belongs to the
+    scanned file with the same resolved path; when no path matches (the
+    baseline was made from another folder), to the only scanned file with
+    that name. Entries for files not scanned now are ignored."""
+    def resolved(name: str) -> str:
+        return str(Path(name).resolve()).lower()
+
+    by_path = {resolved(str(path)): str(path) for path in files}
+    by_name: dict[str, list[str]] = {}
+    for path in files:
+        by_name.setdefault(path.name.lower(), []).append(str(path))
+
+    def owner(name: str) -> str | None:
+        exact = by_path.get(resolved(name))
+        if exact is not None:
+            return exact
+        same_name = by_name.get(Path(name).name.lower(), [])
+        return same_name[0] if len(same_name) == 1 else None
+
+    remaining: dict[tuple[str, str], Finding] = {}
+    for f in old:
+        file = owner(f.file)
+        if file is not None:
+            remaining[file, f.id] = f
+    shown, raised_from = [], {}
+    new = unchanged = 0
+    for f in findings:
+        before = remaining.pop((owner(f.file) or f.file, f.id), None)
+        if before is None:
+            new += 1
+            shown.append(f)
+        elif SEVERITIES.index(f.severity) > SEVERITIES.index(before.severity):
+            raised_from[id(f)] = before.severity
+            shown.append(f)
+        else:
+            unchanged += 1
+    return shown, (new, len(raised_from), len(remaining), unchanged), \
+        raised_from
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("paths", nargs="*", help="files or folders")
@@ -857,8 +904,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="show only workbook-interaction or pure-VBA "
                              "findings")
     parser.add_argument("--baseline", metavar="OLD.json",
-                        help="report only findings not in this earlier "
-                             "--json output; count fixed and unchanged")
+                        help="report only findings new or more severe than "
+                             "in this earlier --json output; count fixed "
+                             "and unchanged")
     parser.add_argument("--list-rules", action="store_true")
     args = parser.parse_args(argv)
 
@@ -884,26 +932,14 @@ def main(argv: list[str] | None = None) -> int:
     files = collect(args.paths)
     findings = [f for path in files for f in check_file(path) if shown(f)]
     baseline_counts = None
+    raised_from: dict[int, str] = {}
     if args.baseline:
         try:
             old = load_baseline(Path(args.baseline))
         except (OSError, ValueError, KeyError, TypeError) as error:
             parser.error(f"cannot read baseline {args.baseline}: {error}")
-        # Compare only the files scanned now, with the same filters.
-        # Counted, not a set: two files with the same name can share ids.
-        names = {path.name.lower() for path in files}
-        remaining = Counter(f.id for f in old
-                            if Path(f.file).name.lower() in names
-                            and shown(f))
-        new = []
-        for f in findings:
-            if remaining[f.id] > 0:
-                remaining[f.id] -= 1
-            else:
-                new.append(f)
-        baseline_counts = (len(new), sum(remaining.values()),
-                           len(findings) - len(new))
-        findings = new
+        findings, baseline_counts, raised_from = compare_baseline(
+            findings, [f for f in old if shown(f)], files)
     # Per file: workbook findings first, then by severity (highest first),
     # then by line.
     findings.sort(key=lambda f: (f.file, CATEGORIES.index(f.category),
@@ -912,10 +948,16 @@ def main(argv: list[str] | None = None) -> int:
 
     summary = ""
     if baseline_counts is not None:
-        summary = ("Against baseline: {} new, {} fixed, {} unchanged"
-                   .format(*baseline_counts))
+        summary = ("Against baseline: {} new, {} raised, {} fixed, "
+                   "{} unchanged".format(*baseline_counts))
     if args.json:
-        print(json.dumps([asdict(f) for f in findings], indent=2))
+        rows = []
+        for f in findings:
+            row = asdict(f)
+            if id(f) in raised_from:
+                row["raised_from"] = raised_from[id(f)]
+            rows.append(row)
+        print(json.dumps(rows, indent=2))
         if summary:
             print(summary, file=sys.stderr)
     else:
@@ -928,7 +970,10 @@ def main(argv: list[str] | None = None) -> int:
                 group = f.category
                 print(f"  [{group}]")
             where = f" in {f.procedure}" if f.procedure else ""
-            print(f"  {f.line:>5}  {f.severity:<6} {f.rule}  {f.title}{where}")
+            was = (f" (was {raised_from[id(f)]})" if id(f) in raised_from
+                   else "")
+            print(f"  {f.line:>5}  {f.severity:<6} {f.rule}  {f.title}{where}"
+                  f"{was}")
             print(f"         | {f.code}")
         print(f"\n{len(findings)} finding(s)")
         for category in CATEGORIES:

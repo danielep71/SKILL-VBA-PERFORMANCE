@@ -110,9 +110,10 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    same way and its result is ignored; if `Application.Run` cannot find a
    procedure, add a public wrapper `Sub`.
 7. **Re-run the checker** on the changed files with
-   `--baseline before.json`: it lists only the findings that are new,
-   counts the fixed and unchanged ones, and matches findings by file name,
-   rule, procedure and code, so shifted line numbers do not matter. The
+   `--baseline before.json`: it lists only the findings that are new or
+   more severe than before (marked `was ...`), counts the fixed and
+   unchanged ones, and matches findings within each file by rule,
+   procedure and code, so shifted line numbers do not matter. The
    fixed findings should be gone and no new HIGH ones added (with
    `--fail-on HIGH` the exit code says so). One expected exception: the
    formatting fixes in `patterns.md` A2 (one call per run of cells) still

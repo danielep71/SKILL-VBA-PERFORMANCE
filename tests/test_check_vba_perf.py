@@ -432,7 +432,7 @@ class Baseline(unittest.TestCase):
             self.assertEqual(1, code)          # the new DoEvents is MEDIUM
             self.assertIn("PERF009", out)
             self.assertNotIn("PERF003", out)
-            self.assertIn("1 new, 2 fixed, 1 unchanged", out)
+            self.assertIn("1 new, 0 raised, 2 fixed, 1 unchanged", out)
             code, out = run_cli(path, "--baseline", str(base), "--json",
                                 "--fail-on", "HIGH")
             self.assertEqual(0, code)          # PERF003 is not new
@@ -449,7 +449,56 @@ class Baseline(unittest.TestCase):
             base = Path(folder) / "old.json"
             base.write_text(json.dumps(legacy), encoding="utf-8")
             _, out = run_cli(folder, "--baseline", str(base))
-            self.assertIn("0 new, 0 fixed, 6 unchanged", out)
+            self.assertIn("0 new, 0 raised, 0 fixed, 6 unchanged", out)
+
+    def test_raised_severity_is_listed_and_fails(self):
+        small = self.BEFORE.replace("To N", "To 2")
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_module(folder, small)
+            _, old = run_cli(path, "--json")
+            base = Path(folder) / "old.json"
+            base.write_text(old, encoding="utf-8")
+            write_module(folder, self.BEFORE)
+            code, out = run_cli(path, "--baseline", str(base),
+                                "--fail-on", "HIGH")
+            self.assertEqual(1, code)
+            self.assertIn("0 new, 3 raised, 0 fixed, 0 unchanged", out)
+            self.assertIn("(was MEDIUM)", out)
+            _, rows = run_cli(path, "--baseline", str(base), "--json")
+            self.assertEqual({"MEDIUM", "LOW"},
+                             {f["raised_from"] for f in json.loads(rows)})
+            base.write_text(run_cli(path, "--json")[1], encoding="utf-8")
+            write_module(folder, small)
+            code, out = run_cli(path, "--baseline", str(base),
+                                "--fail-on", "LOW")
+            self.assertEqual(0, code)          # lower is not a regression
+            self.assertIn("0 new, 0 raised, 0 fixed, 3 unchanged", out)
+
+    def test_fix_and_addition_in_same_named_files_do_not_cancel(self):
+        empty = "Sub A()\nEnd Sub\n"
+        with tempfile.TemporaryDirectory() as folder:
+            for sub in ("a", "b"):
+                (Path(folder) / sub).mkdir()
+            write_module(str(Path(folder) / "a"), self.BEFORE)
+            write_module(str(Path(folder) / "b"), empty)
+            base = Path(folder) / "old.json"
+            base.write_text(run_cli(folder, "--json")[1], encoding="utf-8")
+            write_module(str(Path(folder) / "a"), empty)
+            write_module(str(Path(folder) / "b"), self.BEFORE)
+            code, out = run_cli(folder, "--baseline", str(base),
+                                "--fail-on", "HIGH")
+            self.assertEqual(1, code)
+            self.assertIn("3 new, 0 raised, 3 fixed, 0 unchanged", out)
+
+    def test_baseline_from_another_folder_matches_by_unique_name(self):
+        with tempfile.TemporaryDirectory() as first, \
+                tempfile.TemporaryDirectory() as second:
+            base = Path(first) / "old.json"
+            base.write_text(run_cli(write_module(first, self.BEFORE),
+                                    "--json")[1], encoding="utf-8")
+            _, out = run_cli(write_module(second, self.BEFORE),
+                             "--baseline", str(base))
+            self.assertIn("0 new, 0 raised, 0 fixed, 3 unchanged", out)
 
     def test_baseline_without_ids_and_unchanged_output_without_it(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -460,7 +509,7 @@ class Baseline(unittest.TestCase):
             base = Path(folder) / "old.json"
             base.write_text(json.dumps(legacy), encoding="utf-8")
             _, out = run_cli(path, "--baseline", str(base))
-            self.assertIn("0 new, 0 fixed, 3 unchanged", out)
+            self.assertIn("0 new, 0 raised, 0 fixed, 3 unchanged", out)
             _, plain = run_cli(path)
             self.assertNotIn("baseline", plain)
             self.assertIn("3 finding(s)", plain)
