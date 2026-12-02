@@ -10,6 +10,12 @@ entry moves out of `[Unreleased]`.
 
 ### Added
 
+- Daily traffic export (#34): `.github/workflows/daily-traffic.yml` saves the
+  repository's traffic (views, clones, referrers, popular paths) to an orphan
+  `traffic-history` branch every day, since GitHub keeps 14 days only, opens a
+  `P3` alert issue on a spike, and feeds three README badges. The owner
+  installs the traffic App and sets its credentials in the `analytics`
+  environment (CONTRIBUTING.md, traffic history). Plugin content unchanged.
 - `tests/modules/`: a copy of `M_PerfTimer.bas` (a unit test fails when it
   differs from the skill copy) and `M_PerfTimer_Test.bas`, the Excel
   benchmark that compares a per-cell write with an array write on its own
