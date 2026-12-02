@@ -103,7 +103,12 @@ entry moves out of `[Unreleased]`.
   and runs the repository's own checks; report slots for conditional,
   multi-location and already-good findings. New `patterns.md` B6. Checker
   and `M_PerfTimer.bas` unchanged.
-
+- `SKILL.md` step 6 (#13): the macro timed by `M_Perf_Measure` and
+  `M_Perf_Compare` must be a `Public Sub` with no arguments in a standard
+  module, as the `M_PerfTimer.bas` header says; a `Function`, a procedure
+  with arguments, a class or sheet method, or a procedure in an
+  `Option Private Module` gets a `Public Sub` wrapper. Replaces the
+  unverified claim that a `Function` is run the same way.
 ## [1.0.0] - 2026-11-23
 
 ### Added
