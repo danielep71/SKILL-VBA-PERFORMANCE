@@ -10,6 +10,18 @@ entry moves out of `[Unreleased]`.
 
 ### Added
 
+- Checker ranking by what the loop can cost (#11): rule `PERF025`
+  (category `vba`) for a `ByVal` Variant parameter that the body indexes as
+  an array, HIGH when the procedure walks it or indexes it in 2-D and is
+  called inside a loop in the same file, LOW otherwise; findings inside a
+  loop drop one severity level when every open loop is small and fixed
+  (literal bounds and at most 10 passes, or `For Each` over an `Array(...)`
+  of at most 10 items); `--baseline old.json` lists only the findings not
+  in an earlier `--json` run, counts fixed and unchanged, and `--fail-on`
+  counts the new ones only. Each JSON finding has a stable `id` (file name,
+  rule, procedure and code, no line number). 25 rules; `SKILL.md` steps 2,
+  3, 4 and 7, the rule table and `patterns.md` B6 with the measured `ByVal`
+  costs.
 - Daily traffic export (#34): `.github/workflows/daily-traffic.yml` saves the
   repository's traffic (views, clones, referrers, popular paths) to an orphan
   `traffic-history` branch every day, since GitHub keeps 14 days only, opens a

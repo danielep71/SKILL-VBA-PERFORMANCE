@@ -87,7 +87,7 @@ class Rules(unittest.TestCase):
 
     def test_doevents_throttled(self):
         self.assertNotIn("PERF009", rules(
-            "Sub A()\nDim I As Long\nFor I = 1 To 9\n"
+            "Sub A()\nDim I As Long\nFor I = 1 To N\n"
             "If I Mod 100 = 0 Then DoEvents\nNext I\nEnd Sub\n"))
 
     def test_command_bar_delete_is_not_row_delete(self):
@@ -129,7 +129,8 @@ class Rules(unittest.TestCase):
                 "Sub A()\n" + call + "\nEnd Sub\n"), call)
 
     def test_redim_preserve_geometric_growth_is_clean(self):
-        head = "Sub A()\nDim I As Long, N As Long, B() As Long\nFor I = 1 To 9\n"
+        head = ("Sub A()\nDim I As Long, N As Long, B() As Long\n"
+                "For I = 1 To N\n")
         tail = "\nNext I\nEnd Sub\n"
         for line in ("If N > UBound(B) Then ReDim Preserve B(1 To 2 * UBound(B))",
                      "ReDim Preserve B(1 To UBound(B) * 2)",
@@ -148,7 +149,7 @@ class Rules(unittest.TestCase):
             self.assertIn("PERF004", rules(head + line + tail), line)
 
     def test_concat_reset_must_run_every_pass_and_drop_the_value(self):
-        head = "Sub A()\nDim I As Long, S As String\nFor I = 1 To 9\n"
+        head = "Sub A()\nDim I As Long, S As String\nFor I = 1 To N\n"
         tail = "\nS = S & \"x\"\nNext I\nEnd Sub\n"
         for reset in ('S = Trim$(S)', 'If I = 1 Then\nS = ""\nEnd If',
                       'Select Case I\nCase 1: S = ""\nEnd Select',
@@ -158,7 +159,7 @@ class Rules(unittest.TestCase):
             self.assertEqual({"HIGH"}, severity, reset)
         severity = {f.severity for f in scan(
             "Sub A()\nDim I As Long, S As String\nIf True Then\n"
-            "For I = 1 To 9\nS = \"\"\nS = S & \"x\"\nNext I\nEnd If\n"
+            "For I = 1 To N\nS = \"\"\nS = S & \"x\"\nNext I\nEnd If\n"
             "End Sub\n") if f.rule == "PERF003"}
         self.assertEqual({"LOW"}, severity)
 
@@ -175,15 +176,15 @@ class Rules(unittest.TestCase):
     def test_concat_once_per_variable_per_loop(self):
         found = [f for f in scan(
             "Sub A()\nDim I As Long, J As Long, S As String, T As String\n"
-            "For I = 1 To 9\nSelect Case I\nCase 1: S = S & \"a\"\n"
+            "For I = 1 To N\nSelect Case I\nCase 1: S = S & \"a\"\n"
             "Case 2: S = S & \"b\"\nCase Else: T = T & \"c\"\nEnd Select\n"
-            "Next I\nFor J = 1 To 9\nS = S & \"d\"\nNext J\nEnd Sub\n")
+            "Next I\nFor J = 1 To N\nS = S & \"d\"\nNext J\nEnd Sub\n")
             if f.rule == "PERF003"]
         self.assertEqual([7, 9, 13], [f.line for f in found])
 
     def test_suppressed_append_does_not_hide_the_next(self):
         found = [f.line for f in scan(
-            "Sub A()\nDim I As Long, S As String\nFor I = 1 To 9\n"
+            "Sub A()\nDim I As Long, S As String\nFor I = 1 To N\n"
             "S = S & \"x\" 'perf-ignore: PERF003\nS = S & \"y\"\nNext I\n"
             "End Sub\n") if f.rule == "PERF003"]
         self.assertEqual([7], found)
@@ -191,12 +192,107 @@ class Rules(unittest.TestCase):
     def test_concat_after_reset_in_same_pass_is_low(self):
         found = {f.line: f.severity for f in scan(
             "Sub A()\nDim I As Long, J As Long, D As String, S As String\n"
-            "For I = 1 To 9\nD = \"\"\nD = D & \"x\"\nS = S & D\n"
-            "Next I\nFor I = 1 To 9\nS = \"\"\nFor J = 1 To 9\n"
+            "For I = 1 To N\nD = \"\"\nD = D & \"x\"\nS = S & D\n"
+            "Next I\nFor I = 1 To N\nS = \"\"\nFor J = 1 To N\n"
             "S = S & \"y\"\nNext J\nNext I\nEnd Sub\n")
             if f.rule == "PERF003"}
         self.assertEqual({7: "LOW", 8: "HIGH", 13: "HIGH"}, found)
 
+
+
+def severity_of(body: str, rule: str) -> set:
+    return {f.severity for f in scan(body) if f.rule == rule}
+
+
+class ByValArrays(unittest.TestCase):
+    CALLER = ("Sub Caller()\nDim I As Long, T As Double, A As Variant\n"
+              "For I = 1 To N\nT = T + Callee(A)\nNext I\nEnd Sub\n")
+
+    def test_reported_only_when_the_body_indexes(self):
+        for body in ("X = V(1)", "X = UBound(V)", "X = LBound(V, 2)",
+                     "V(1) = 0"):
+            self.assertIn("PERF025", rules(
+                "Function Callee(ByVal V As Variant) As Double\n" + body +
+                "\nEnd Function\n"), body)
+        for body in ("Other V", "X = V", "If IsArray(V) Then X = 1",
+                     "Set O = V", "X = Other(V)"):
+            self.assertNotIn("PERF025", rules(
+                "Function Callee(ByVal V As Variant) As Double\n" + body +
+                "\nEnd Function\n"), body)
+
+    def test_typed_byref_and_array_parameters_are_clean(self):
+        for header in ("ByVal V As Long", "ByRef V As Variant", "V As Variant",
+                       "V() As Variant", "ByVal V$"):
+            self.assertNotIn("PERF025", rules(
+                "Function Callee(" + header + ") As Double\nX = V(1)\n"
+                "End Function\n"), header)
+        self.assertIn("PERF025", rules(
+            "Sub Callee(ByVal N As Long, Optional ByVal V = Empty)\n"
+            "X = V(1)\nEnd Sub\n"))
+
+    def test_high_when_walked_or_2d_and_called_in_a_loop(self):
+        for body in ("For J = 1 To UBound(V)\nT = T + V(J)\nNext J",
+                     "For J = LBound(V, 1) To UBound(V, 1)\nT = T + V(J, 1)\n"
+                     "Next J",
+                     "T = V(1, 2)"):
+            self.assertEqual({"HIGH"}, severity_of(
+                "Function Callee(ByVal V As Variant) As Double\n" + body +
+                "\nEnd Function\n" + self.CALLER, "PERF025"), body)
+
+    def test_low_for_a_tuple_or_no_call_in_a_loop(self):
+        tuple_read = ("Function Callee(ByVal V As Variant) As Double\n"
+                      "Callee = V(0) + V(1)\nEnd Function\n")
+        self.assertEqual({"LOW"}, severity_of(tuple_read + self.CALLER,
+                                              "PERF025"))
+        walked = ("Function Callee(ByVal V As Variant) As Double\n"
+                  "Dim J As Long\nFor J = 1 To UBound(V)\n"
+                  "Callee = Callee + V(J)\nNext J\nEnd Function\n")
+        self.assertEqual({"LOW"}, severity_of(
+            walked + "Sub Caller()\nT = Callee(A)\nEnd Sub\n", "PERF025"))
+        self.assertEqual({"LOW"}, severity_of(walked, "PERF025"))
+
+
+class SmallLoops(unittest.TestCase):
+    BODY = "Cells(K, 1).Value = 1"
+
+    def loop(self, header: str, inner: str = "") -> set:
+        nested = f"{inner}\n{self.BODY}\nNext\n" if inner else ""
+        body = nested or self.BODY + "\n"
+        return severity_of(f"Sub A()\n{header}\n{body}Next\nEnd Sub\n",
+                           "PERF002")
+
+    def test_small_fixed_loops_lower_one_level(self):
+        for header in ("For K = 1 To 2", "For K = 10 To 1 Step -1",
+                       'For Each X In Array("a", "b")',
+                       "For Each X In VBA.Array(1, 2, 3)"):
+            self.assertEqual({"MEDIUM"}, self.loop(header), header)
+        self.assertEqual({"MEDIUM"}, self.loop("For K = 1 To 2",
+                                               'For Each X In Array("a")'))
+
+    def test_large_variable_or_nested_loops_keep_their_level(self):
+        for header in ("For K = 1 To 1000", "For K = 1 To N",
+                       "For K = 1 To 11", "For Each X In Items",
+                       "For K = 0 To 20 Step 1"):
+            self.assertEqual({"HIGH"}, self.loop(header), header)
+        for outer, inner in (("For R = 1 To N", "For K = 1 To 2"),
+                             ("For K = 1 To 2", "For R = 1 To N")):
+            self.assertEqual({"HIGH"}, self.loop(outer, inner), outer)
+
+    def test_medium_and_low_rules_lower_too(self):
+        self.assertEqual({"LOW"}, severity_of(
+            "Sub A()\nFor K = 1 To 3\nDoEvents\nNext K\nEnd Sub\n",
+            "PERF009"))
+        self.assertEqual({"INFO"}, severity_of(
+            "Sub A()\nFor K = 1 To 3\nDebug.Print K\nNext K\nEnd Sub\n",
+            "PERF020"))
+        self.assertEqual({"LOW"}, severity_of(
+            "Sub A()\nFor K = 1 To 3\nCells(K, 1).Value = 1\nNext K\n"
+            "End Sub\n", "PERF021"))
+
+    def test_rules_outside_loops_are_unchanged(self):
+        self.assertEqual({"HIGH"}, severity_of(
+            "Sub A()\nFor K = 1 To 2\nRange(\"A1\").Select\nNext K\n"
+            "End Sub\n", "PERF001"))
 
 class ExcelBenchmarkModules(unittest.TestCase):
     MODULES = HERE / "modules"
@@ -241,12 +337,12 @@ class Categories(unittest.TestCase):
     def test_every_rule_has_one_known_category(self):
         self.assertEqual(set(cvp.RULES), set(cvp.CATEGORY))
         self.assertTrue(set(cvp.CATEGORY.values()) <= set(cvp.CATEGORIES))
-        self.assertEqual(24, len(cvp.CATEGORY))
+        self.assertEqual(25, len(cvp.CATEGORY))
 
     def test_split_matches_the_documented_list(self):
         workbook = {r for r, c in cvp.CATEGORY.items() if c == "workbook"}
         self.assertEqual(self.WORKBOOK, workbook)
-        self.assertEqual(13, sum(1 for c in cvp.CATEGORY.values()
+        self.assertEqual(14, sum(1 for c in cvp.CATEGORY.values()
                                  if c == "vba"))
 
     def test_findings_carry_their_rule_category(self):
@@ -294,6 +390,80 @@ class Categories(unittest.TestCase):
         self.assertEqual({r for r, c in cvp.CATEGORY.items() if c == "vba"},
                          listed)
 
+
+
+def write_module(folder: str, body: str, name: str = "T.bas") -> str:
+    text = 'Attribute VB_Name = "T"\r\nOption Explicit\r\n' + \
+        body.replace("\n", "\r\n")
+    path = Path(folder) / name
+    path.write_bytes(text.encode("cp1252"))
+    return str(path)
+
+
+class Baseline(unittest.TestCase):
+    BEFORE = ("Sub A()\nDim I As Long, S As String\nFor I = 1 To N\n"
+              "Cells(I, 1).Value = I\nS = S & \"x\"\nNext I\nEnd Sub\n")
+
+    def test_ids_are_stable_and_unique(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_module(folder, self.BEFORE)
+            first = cvp.check_file(Path(path))
+            path = write_module(folder, "\n\n" + self.BEFORE)
+            moved = cvp.check_file(Path(path))
+        self.assertEqual({f.id for f in first}, {f.id for f in moved})
+        self.assertNotEqual({f.line for f in first}, {f.line for f in moved})
+        self.assertEqual(len(first), len({f.id for f in first}))
+        twice = scan("Sub A()\nFor I = 1 To N\nDoEvents\nDoEvents\n"
+                     "Next I\nEnd Sub\n")
+        self.assertEqual(2, len({f.id for f in twice}))
+
+    def test_baseline_shows_new_and_counts_fixed_and_unchanged(self):
+        after = ("\n\nSub A()\nDim I As Long, S As String\nFor I = 1 To N\n"
+                 "S = S & \"x\"\nDoEvents\nNext I\nEnd Sub\n")
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_module(folder, self.BEFORE)
+            _, old = run_cli(path, "--json")
+            base = Path(folder) / "old.json"
+            base.write_text(old, encoding="utf-8")
+            self.assertTrue(all(f["id"] for f in json.loads(old)))
+            write_module(folder, after)
+            code, out = run_cli(path, "--baseline", str(base),
+                                "--fail-on", "MEDIUM")
+            self.assertEqual(1, code)          # the new DoEvents is MEDIUM
+            self.assertIn("PERF009", out)
+            self.assertNotIn("PERF003", out)
+            self.assertIn("1 new, 2 fixed, 1 unchanged", out)
+            code, out = run_cli(path, "--baseline", str(base), "--json",
+                                "--fail-on", "HIGH")
+            self.assertEqual(0, code)          # PERF003 is not new
+            self.assertEqual(["PERF009"], [f["rule"] for f in json.loads(out)])
+
+    def test_same_file_name_in_two_folders(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for sub in ("a", "b"):
+                (Path(folder) / sub).mkdir()
+                write_module(str(Path(folder) / sub), self.BEFORE)
+            _, old = run_cli(folder, "--json")
+            legacy = [{k: v for k, v in f.items() if k != "id"}
+                      for f in json.loads(old)]
+            base = Path(folder) / "old.json"
+            base.write_text(json.dumps(legacy), encoding="utf-8")
+            _, out = run_cli(folder, "--baseline", str(base))
+            self.assertIn("0 new, 0 fixed, 6 unchanged", out)
+
+    def test_baseline_without_ids_and_unchanged_output_without_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_module(folder, self.BEFORE)
+            _, old = run_cli(path, "--json")
+            legacy = [{k: v for k, v in f.items() if k != "id"}
+                      for f in json.loads(old)]
+            base = Path(folder) / "old.json"
+            base.write_text(json.dumps(legacy), encoding="utf-8")
+            _, out = run_cli(path, "--baseline", str(base))
+            self.assertIn("0 new, 0 fixed, 3 unchanged", out)
+            _, plain = run_cli(path)
+            self.assertNotIn("baseline", plain)
+            self.assertIn("3 finding(s)", plain)
 
 if __name__ == "__main__":
     unittest.main()

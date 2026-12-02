@@ -22,7 +22,7 @@ Part B - Pure VBA (`vba`)
 - B3. Nested loops (PERF023)
 - B4. DoEvents and loop conditions (PERF009, PERF024)
 - B5. Collections and small costs (PERF011, PERF014-020)
-- B6. Results recomputed, costly helpers, large ByVal arrays (no rule)
+- B6. Results recomputed, costly helpers, large ByVal arrays (PERF025)
 
 # Part A - Workbook interaction
 
@@ -301,7 +301,8 @@ coordinates of a point, the 12 months of a year) are fine.
 
 ## B6. Results recomputed, costly helpers, large ByVal arrays
 
-Three costs the checker cannot see. Find them by reading the hot path.
+Three costs found by reading the hot path. The checker sees only the third,
+and only its shape (`PERF025`): it cannot know how large the array is.
 
 - **The same result recomputed several times per operation**: a hash or
   fingerprint of the inputs, a total, a rate or calendar table rebuilt by
@@ -318,6 +319,14 @@ Three costs the checker cannot see. Find them by reading the hot path.
   argument (a `Scripting.Dictionary` keyed on it) for the duration of the
   run, or hoist the setup out of the helper.
 - **A large array passed `ByVal` as `Variant`**: VBA copies the whole array
-  on every call. Pass it `ByRef` (the default) when the callee only reads
-  it. Trap: a callee that assigns into the parameter then changes the
-  caller's array; keep `ByVal`, or copy on purpose, in that case.
+  on every call. Measured (Excel 365 64-bit, median of 5 runs): a
+  10,000 x 20 Variant array costs 3.4 ms per call `ByVal` against 131 ns
+  `ByRef`, about 26,000x, so 100,000 calls spend about 340 s copying. A
+  100,000-character `String` costs 4.9 us `ByVal` against 48 ns `ByRef`
+  (about 100x): small unless the strings are very long, so no rule flags
+  it. Pass the array `ByRef` (the default) when the callee only reads it.
+  Trap: a callee that assigns into the parameter then changes the caller's
+  array; keep `ByVal`, or copy only what it changes, in that case.
+  `PERF025` is HIGH when the procedure walks the array
+  (`For ... To UBound(X)`) or indexes it in 2-D and is called inside a loop
+  in the same file; a 2-3 item tuple read by constant index stays LOW.
