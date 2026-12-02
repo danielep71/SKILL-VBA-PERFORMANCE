@@ -57,7 +57,7 @@ vba-performance/
 │       └── scripts/
 │           └── check_vba_perf.py   🔍 static checker
 ├── docs/
-│   ├── RECOMMENDATIONS.md          📊 what was measured in Excel (runs A-J) and what it changes
+│   ├── RECOMMENDATIONS.md          📊 what was measured in Excel (runs A-K) and what it changes
 │   ├── benchmarks/                 🏁 the M_BookBench modules and their result files
 │   ├── release-audits/             🔎 one report per release
 │   └── ISSUE_LABELS.md             🏷️ issue rules and labels
