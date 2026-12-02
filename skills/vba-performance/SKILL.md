@@ -47,6 +47,9 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    python scripts/check_vba_perf.py <files or folders> [--min-severity MEDIUM] [--category workbook|vba] [--json]
    ```
 
+   Save the first run with `--json > before.json`: step 7 compares against
+   it.
+
    The report groups each file's findings by category (workbook
    interaction first, then pure VBA) and by severity. `--list-rules` prints
    every rule with its category and fix. It reads text, not a
@@ -54,16 +57,21 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    it sees only lexically (a sheet read in a helper called from a loop is
    invisible to it; a guard such as `ScreenUpdating` turned off by the
    calling procedure is just as invisible, so check the callers before
-   reporting `PERF021` / `PERF022`). Treat each finding as a lead.
+   reporting `PERF021` / `PERF022`). A finding inside a loop drops one
+   severity level when every open loop is small and fixed (literal bounds
+   and at most 10 passes, or `For Each` over an `Array(...)` of at most 10
+   items); a small loop inside a large one keeps its level. Treat each
+   finding as a lead.
 3. **Triage by hot path.** For each finding, decide: is it on the slow path,
    and how many times does it run? A `S = S & X` over 5 menu items is
    irrelevant; the same line over 50,000 rows is the bottleneck. Discard
    findings that run a handful of times, and say why: a loop over a small
    fixed bound (`For k = 1 To 2`, a short `Array(...)` list, a header row)
-   is the commonest case. Saving and restoring
-   the user's `Selection`/`ActiveSheet` with `Activate` is fine; selecting
-   in order to write is not. Read `references/patterns.md` for the fix and
-   the traps of each pattern.
+   is the commonest case. The checker lowers a loop with literal bounds by
+   one level; a bound held in a variable is yours to judge. Saving and
+   restoring the user's `Selection`/`ActiveSheet` with `Activate` is fine;
+   selecting in order to write is not. Read `references/patterns.md` for
+   the fix and the traps of each pattern.
 4. **Look past the checker.** Read the hot loops yourself for what text
    matching can't see: the same value computed every iteration, a helper
    that re-reads a sheet or re-opens a file per call, nested loops that a
@@ -73,7 +81,9 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    too for the same expensive result recomputed several times per operation
    (a fingerprint, a total, a rate or calendar table), for a costly pure-VBA
    helper called once per row, and for a large `Variant` array passed
-   `ByVal`, which copies the whole array on every call (`patterns.md` B6).
+   `ByVal`, which copies the whole array on every call (`PERF025` finds
+   the parameters the body indexes; the size is yours to judge,
+   `patterns.md` B6).
 5. **Fix, behavior first.** Rewrite the hot spots (see
    `references/patterns.md`). Preserve behavior exactly: same results, same
    errors raised, same sheet state on exit. Watch the traps that change
@@ -102,8 +112,13 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    `Option Private Module`. To time a `Function`, a procedure with
    arguments or one of those, add a `Public Sub` wrapper in a standard
    module that calls it with fixed arguments.
-7. **Re-run the checker** on the changed files: the fixed findings should
-   be gone and no new HIGH ones added. One expected exception: the
+7. **Re-run the checker** on the changed files with
+   `--baseline before.json`: it lists only the findings that are new or
+   more severe than before (marked `was ...`), counts the fixed and
+   unchanged ones, and matches findings within each file by rule,
+   procedure and code, so shifted line numbers do not matter. The
+   fixed findings should be gone and no new HIGH ones added (with
+   `--fail-on HIGH` the exit code says so). One expected exception: the
    formatting fixes in `patterns.md` A2 (one call per run of cells) still
    keep a `Range` call inside a loop and stay flagged as `PERF002`; say so
    in the report instead of suppressing them. Then run the repository's
@@ -184,6 +199,11 @@ outside Excel, use `--category vba`.
 | PERF020 | LOW | `Debug.Print` in a loop |
 | PERF023 | INFO | three or more nested loops |
 | PERF024 | LOW | `Do While` / `While` condition with `.Count` / `UBound` / `Len` |
+| PERF025 | LOW (HIGH when the procedure walks the array or indexes it in 2-D and is called inside a loop in the same file) | `ByVal X As Variant` (or untyped `ByVal X`) that the body indexes: `X(...)`, `UBound(X)`, `LBound(X)` |
+
+Severities are the defaults. Rules that report a statement inside a loop
+drop one level (HIGH to MEDIUM, MEDIUM to LOW, LOW to INFO) when every open
+loop is small and fixed.
 
 Silence a confirmed false positive with a trailing comment `'perf-ignore`
 or `'perf-ignore: PERF002, PERF016`, only when the user wants the suppression
