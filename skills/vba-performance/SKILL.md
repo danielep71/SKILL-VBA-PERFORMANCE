@@ -96,9 +96,12 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    macro in build A and in build B on the same data and compare the printed
    lines: the result line must be identical between the builds. The macro
    named in `M_Perf_Measure` / `M_Perf_Compare` is run with
-   `Application.Run`: a `Function` with no required arguments is called the
-   same way and its result is ignored; if `Application.Run` cannot find a
-   procedure, add a public wrapper `Sub`.
+   `Application.Run` and must be a `Public Sub` with no arguments in a
+   standard module: not `Private`, not a method of a class, sheet or
+   `ThisWorkbook` module, and not in a module declared
+   `Option Private Module`. To time a `Function`, a procedure with
+   arguments or one of those, add a `Public Sub` wrapper in a standard
+   module that calls it with fixed arguments.
 7. **Re-run the checker** on the changed files: the fixed findings should
    be gone and no new HIGH ones added. One expected exception: the
    formatting fixes in `patterns.md` A2 (one call per run of cells) still
