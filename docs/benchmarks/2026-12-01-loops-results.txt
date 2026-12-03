@@ -1,0 +1,96 @@
+M_BookBench10  2026-12-01 20:39:20
+Excel 16.0 build 20527  64-bit  Windows (64-bit) NT 10.00
+VBA editor: open, Immediate window open
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 7%  max 18%
+
+FACTS
+  ReDim Preserve of a(1 To 2, 1 To 2): to (1 To 3, 1 To 2) -> Err.Number 9; to (1 To 2, 1 To 3) -> Err.Number 0
+  ReDim Preserve b(1 To 5) to b(0 To 5): Err.Number 9; now 1 To 5, b(1) = 11, b(5) = 55
+  y = IIf(True, f(1), f(2)) -> y = 1, f called 2 times
+  IIf(y = 0, 0, 1 / y) with y = 0 -> Err.Number 11; If y = 0 Then x = 0 Else x = 1 / y -> no error
+  Array of 3 that grows to 6 inside the loop: Do While i <= UBound(b) -> 6 passes; last = UBound(b) before the loop -> 3; For i = 1 To UBound(b) -> 3
+  Dictionary with CompareMode 1, RemoveAll, Add "A": CompareMode 1, Exists("a") True; a new Dictionary, Add "A": Exists("a") False
+
+G1  keep 2 of every 3 of 10.000 Long values in a growing array  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    ReDim Preserve per kept item                                    1,992        199,2       4,49        45  same
+    grow by doubling, one trim at the end                           0,529         52,9       1,19        85  same
+    grow by 1.000, one trim at the end                              0,488         48,8       1,10        45  same
+    count first, one ReDim, then fill                               0,732         73,2       1,65        51  same
+    size to the input, one trim at the end                          0,444         44,4       1,00        13  same
+    Collection.Add, then copy into an array                         2,645        264,5       5,96        51  same
+
+G2  keep 2 of every 3 of 100.000 Long values in a growing array  (n=100.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    ReDim Preserve per kept item                                   11,863        118,6       5,46        27  same
+    grow by doubling, one trim at the end                           2,569         25,7       1,18        16  same
+    grow by 1.000, one trim at the end                              2,542         25,4       1,17        30  same
+    count first, one ReDim, then fill                               3,621         36,2       1,67        12  same
+    size to the input, one trim at the end                          2,174         21,7       1,00       141  same
+    Collection.Add, then copy into an array                        11,409        114,1       5,25        47  same
+
+G3  keep 2 of every 3 of 10.000 String values in a growing array  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    ReDim Preserve per kept item                                    1,511        151,1       3,47        18  same
+    grow by doubling, one trim at the end                           0,648         64,8       1,49        56  same
+    grow by 1.000, one trim at the end                              0,467         46,7       1,07         8  same
+    count first, one ReDim, then fill                               0,564         56,4       1,30        17  same
+    size to the input, one trim at the end                          0,435         43,5       1,00        33  same
+    Collection.Add, then copy into an array                         2,230        223,0       5,12        14  same
+
+G4  keep 2 of every 3 of 100.000 String values in a growing array  (n=100.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    ReDim Preserve per kept item                                   42,239        422,4       6,67        20  same
+    grow by doubling, one trim at the end                           7,550         75,5       1,19        57  same
+    grow by 1.000, one trim at the end                              8,397         84,0       1,33        74  same
+    count first, one ReDim, then fill                              12,783        127,8       2,02        53  same
+    size to the input, one trim at the end                          6,333         63,3       1,00        73  same
+    Collection.Add, then copy into an array                        25,396        254,0       4,01        52  same
+
+G5  5.000 passes of s = s + Sqr(i)  (n=5.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    no output                                                       0,516        103,1       1,41        73  same
+    Debug.Print i every pass                                     8868,001    1773600,1   24203,06        45  same
+    If BENCH10_DEBUG Then Debug.Print i (Const False)               0,384         76,8       1,05       131  same
+    #If BENCH10_TRACE Then Debug.Print i (#Const False)             0,366         73,3       1,00       115  same
+    Debug.Print i every 1,000 passes                               14,512       2902,4      39,61       118  same
+    Application.StatusBar = "Row " & i every pass                 358,105      71620,9     977,36        41  same
+
+G6  1.000.000 passes, x = a(i) if positive, else 0  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    If a(i) > 0 Then x = a(i) Else x = 0                           36,912         36,9       1,00        49  same
+    x = IIf(a(i) > 0, a(i), 0)                                    118,082        118,1       3,20        49  same
+    x = -(a(i) > 0) * a(i) (Boolean arithmetic)                    50,907         50,9       1,38        36  same
+
+G7  1.000.000 passes, x = a(i) if positive, else a(i) * a(i) + 1  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    If ... Else x = f(a(i)) (f only when needed)                   67,491         67,5       1,00        75  same
+    x = IIf(a(i) > 0, a(i), f(a(i))) (f every pass)               186,182        186,2       2,76        28  same
+    x = IIf(a(i) > 0, a(i), a(i) * a(i) + 1) (inline)             134,754        134,8       2,00        32  same
+
+G8  1.000.000 passes over an array, bound in the condition  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    For i = 1 To UBound(a) (bound read once)                       22,809         22,8       1,00        70  same
+    Do While i <= UBound(a)                                        29,598         29,6       1,30        64  same
+    last = UBound(a), Do While i <= last                           26,556         26,6       1,16         3  same
+    Do While i <= Len(s) (s as long as a)                          27,921         27,9       1,22         8  same
+    last = Len(s), Do While i <= last                              27,358         27,4       1,20        68  same
+
+G9  10.000 passes, bound read from an object  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    last = col.Count, Do While i <= last                            0,295         29,5       1,00        84  same
+    Do While i <= col.Count (Collection)                            0,661         66,1       2,24        90  same
+    Do While i <= d.Count (Dictionary, late bound)                  4,882        488,2      16,57        92  same
+    Do While i <= ws.Cells(ws.Rows.Count, 1).End(xlUp).Row         68,424       6842,4     232,18        52  same
+    Do While i <= ws.UsedRange.Rows.Count                        2116,089     211608,9    7180,48        14  same
+
+G10  10.000 passes, each needs an object  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    CreateObject("Scripting.Dictionary") every pass              4213,899     421389,9    1623,48        16  same
+    one Dictionary, RemoveAll every pass                           18,916       1891,6       7,29        29  same
+    New Collection every pass                                       2,653        265,3       1,02         4  same
+    one Collection, Remove 1 every pass                             2,596        259,6       1,00        13  same
+    CreateObject("Scripting.FileSystemObject") every pass         116,524      11652,4      44,89        56  same
+    one FileSystemObject                                           11,922       1192,2       4,59         1  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.

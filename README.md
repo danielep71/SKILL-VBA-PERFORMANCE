@@ -28,7 +28,7 @@
 
 | | Step | In short |
 |---|---|---|
-| 🔍 | **Static scan** | 24 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
+| 🔍 | **Static scan** | 25 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
 | 🎯 | **Hot-path triage** | Findings ranked by how often the code runs; a slow line that runs five times is dismissed, with the reason |
 | 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one-block deletes, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
 | 📊 | **Measured rules** | Each rule's cost was timed in Excel (median of five runs): [`docs/RECOMMENDATIONS.md`](docs/RECOMMENDATIONS.md) lists the figures, the benchmark modules in `docs/benchmarks/` reproduce them |
@@ -57,7 +57,7 @@ vba-performance/
 │       └── scripts/
 │           └── check_vba_perf.py   🔍 static checker
 ├── docs/
-│   ├── RECOMMENDATIONS.md          📊 what was measured in Excel (runs A-J) and what it changes
+│   ├── RECOMMENDATIONS.md          📊 what was measured in Excel (runs A-K) and what it changes
 │   ├── benchmarks/                 🏁 the M_BookBench modules and their result files
 │   ├── release-audits/             🔎 one report per release
 │   └── ISSUE_LABELS.md             🏷️ issue rules and labels

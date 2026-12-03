@@ -15,8 +15,9 @@ Each entry has a status:
 
 ## Measurement runs
 
-All runs: Excel 365 (16.0 build 20723), 64-bit, Windows desktop, no other
-Excel instance, no runner job, CPU under 10%.
+Runs A-J: Excel 365 (16.0 build 20723), 64-bit, Windows desktop, no other
+Excel instance, no runner job, CPU under 10%. Run K: two machines, see its
+row.
 
 | Run | Scope | Method | Raw output |
 | --- | --- | --- | --- |
@@ -30,12 +31,13 @@ Excel instance, no runner job, CPU under 10%.
 | 2026-11-29 H | CSV import and export, from a review of three VBA CSV libraries | `M_BookBench7`: same method; one temporary UTF-8 CSV of 10 MB (150,001 lines x 8 fields, accented names, `€`, quoted fields with commas and doubled quotes) in TEMP and a scratch sheet, both deleted after the run | [2026-11-29-csv-results.txt](benchmarks/2026-11-29-csv-results.txt) |
 | 2026-11-29 I | Working with the sheet: the checker rules `PERF001`, `PERF002`, `PERF005`, `PERF006`, `PERF012` | `M_BookBench8`: same method, plus an untimed reset before and an untimed check after every timed run; four scratch sheets, deleted after the run; calculation manual, events off, `ScreenUpdating` off unless a variant turns it on | [2026-11-29-sheet-results.txt](benchmarks/2026-11-29-sheet-results.txt) |
 | 2026-12-01 J | Formulas, lookups and recalculation: the checker rules `PERF007`, `PERF008`, `PERF010`, `PERF013`, `PERF021` | `M_BookBench9` with the class `cBench9Events` (a change handler that only counts): same method as run I; the reset before each run knows which variant follows; five scratch sheets, deleted after the run. The first run of the day left 500 volatile UDF cells on a scratch sheet during groups 5 and 7, which hid what those groups measure; the module was corrected and the run repeated. Groups 1-4 and 6 agree between the two runs within their spread | [2026-12-01-formulas-results.txt](benchmarks/2026-12-01-formulas-results.txt); first run, groups 5 and 7 not valid: [2026-12-01-formulas-first-run.txt](benchmarks/2026-12-01-formulas-first-run.txt) |
+| 2026-12-01 K | Growing arrays, output and loop conditions in hot loops, objects created in a loop: the checker rules `PERF004`, `PERF011`, `PERF018`, `PERF020`, `PERF024` | `M_BookBench10`: same method as run J, no reset needed between runs except freeing the array built; one scratch sheet, deleted after the run. Two runs, both with the VBA editor and the Immediate window open: the first on the usual machine, forced while another Excel, a runner job and 16% CPU were busy; the second on another machine (Excel 365 build 20527, 64-bit) with a clean pre-flight. Many variants under 1 ms have a spread above 20% in both runs, so only ratios above 2x that both runs agree on are drawn on | [2026-12-01-loops-results.txt](benchmarks/2026-12-01-loops-results.txt); first run, forced: [2026-12-01-loops-first-run.txt](benchmarks/2026-12-01-loops-first-run.txt) |
 
 To repeat a run: import the module from [`benchmarks/`](benchmarks/) into an
 empty macro-enabled workbook, close every other Excel window and run its entry
 point (`BENCH_RunAll`, `BENCH2_RunAll`, `BENCH3_RunAll`, `BENCH4_RunAll`, `BENCH6_RunAll`, `BENCH7_RunAll`, `BENCH8_RunAll`, `BENCH5_RunAll` after importing
 `cBench5Item.cls` and `cBench5Node.cls`, `BENCH9_RunAll` after importing
-`cBench9Events.cls`; for `BENCH_PM_CrossCheck`, import the
+`cBench9Events.cls`, `BENCH10_RunAll`; for `BENCH_PM_CrossCheck`, import the
 Performance Manager first). Save the sheet it writes as a new results file;
 never edit an old one.
 
@@ -56,8 +58,8 @@ never edit an old one.
   variant; a difference in an earlier run would not have been reported.
   Every variant starts from the same data and none depends on time or
   randomness, so the recorded results stand, but the check was weaker than
-  its "same" suggests. `M_BookBench8` and `M_BookBench9` (run J) compare
-  every run, warm-up included, and keep the first difference; the other
+  its "same" suggests. `M_BookBench8`, `M_BookBench9` (run J) and
+  `M_BookBench10` (run K) compare every run, warm-up included, and keep the first difference; the other
   modules get the same change the next time they run.
 - **`Application.Run` costs about 24 us per call** (run C baseline). A harness
   that dispatches through it, such as `M_PerfTimer`, must time blocks of at
@@ -77,15 +79,21 @@ not ranks: a row added later keeps its own ID in its ranked place.
 | R21 | A cell written while the workbook holds volatile cells and calculates on each write (automatic mode, or `Calculate` per write): 500 cells of a volatile UDF (`PERF013`, `PERF010`, `PERF021`) | 5.1-5.6 ms per write, about 10 us per volatile UDF cell | 103x the same write beside a non-volatile UDF; 9x a write with no volatile cells; 3,200x all guards off and one block write | **about 540 s** | J | Drop `Application.Volatile` (pass every input as an argument); calculation manual for the loop and one `Calculate` after it |
 | R1 | Large array passed `ByVal ... As Variant` (10,000 x 20) | 3.4 ms | 26,000x `ByRef` | **about 340 s** | A, C | Pass `ByRef` when the callee only reads it |
 | R17 | `.Select` then `ActiveCell` per cell, with `ScreenUpdating` on (`PERF001`) | 1.6 ms | 55x a direct write; 2.5x with `ScreenUpdating` off (44 us per `Select`) | **about 160 s** | I | Write through the range: `ws.Cells(r, c).Value2 = x`; turn `ScreenUpdating` off |
+| R25 | `Debug.Print` on every loop pass (`PERF020`), VBA editor and Immediate window open | 0.45 ms per line on one machine, 1.8 ms on another | 10,700-24,000x the same loop without it; behind `If` on a `False` constant or `#If`, no cost | **about 45-180 s** | K | Remove it, or keep it behind a `Const` or `#Const` debug flag; for progress, print every 1,000 passes. The cost with the editor closed is not measured yet |
 | R16 | A row deleted inside a loop (`PERF005`), 2,500 scattered rows of 5,000 | 0.86 ms per delete | 152x rebuilding the block in an array | **about 86 s** | I | For an isolated block of values (no formulas, no row formatting, no other columns on the same rows): rebuild the kept rows in an array, clear the block, write once. Otherwise sort so the doomed rows form one block and delete it once. `Union` and `AutoFilter` are no better when the rows are scattered (see run I) |
 | R24 | A cell written per pass with formulas that depend on it, no guard (`PERF021`, `PERF010`): 2,000 simple formulas, automatic calculation, `ScreenUpdating` on, a change handler | 0.62 ms per write; 0.39-0.44 ms with calculation automatic or `Calculate` per write alone | 17.5x the same loop with all three guards off and one `Calculate` after it; 350x one block write | **about 62 s** | J | `Calculation = xlCalculationManual` first (3.9x alone), then `ScreenUpdating` and `EnableEvents` off (1.2x each); one `Calculate` after the loop; best, one block write |
 | R20 | `Range.Find` per lookup in a loop (`PERF007`), half the keys missing | 0.57 ms per call at 1,000 rows, 5.3 ms at 10,000, 58 ms at 100,000 (about 0.58 us per row of the table) | 46-106x `VLookup` on the same table | **about 57 s at 1,000 rows** | J | Never in a loop: index the keys once (Dictionary), or `Match(k, keys, 1)` on sorted keys; keep `Find` for a single search |
+| R26 | `CreateObject("Scripting.Dictionary")` on every loop pass (`PERF011`) | 0.39-0.42 ms per creation (creation and release timed together) | 130-220x one Dictionary emptied with `RemoveAll` on each pass; 1,600-1,800x a `New Collection` | **about 40 s** | K | Create it once before the loop and call `RemoveAll` on each pass (it keeps its `CompareMode`: see traps) |
+| R27 | `ws.UsedRange.Rows.Count` in a loop condition (`PERF024`) | 0.21-0.22 ms per pass | 7,200-10,600x a bound copied to a local before the loop | **about 21 s** | K | Read the last row once, before the loop |
 | R18 | Formatting one cell at a time (fill, bold, number format) | 184 us per cell | 595x one call on the block; one row at a time 117x | **about 18 s** | I | Format the whole block, or whole columns of it, in one call; conditional formatting or a style for data-dependent formats |
+| R28 | `Application.StatusBar` set on every loop pass (`ScreenUpdating` off) | 62-72 us per update | 980-1,500x the loop without it | **about 6.7 s** | K | Update it every 1,000 passes, or every 0.2 s by a clock |
 | R22 | Exact `VLookup` or `Match` per lookup in a loop (`PERF007`), half the keys missing | 12 us at 1,000 rows, 53 us at 10,000, 0.55 ms at 100,000 (about 5.5 ns per row of the table) | 13x / 18x / 36x the fastest form at each size | about 5.3 s at 10,000 rows | J | Above about 250 lookups: one read and a Dictionary (building it costs about 1.4 us per row), or a binary search when the keys are sorted. Sorted keys: `Match(k, keys, 1)` and check the key found (15 us whatever the size) |
 | R2 | `S = S & X` in a loop (`PERF003`) | grows with the length built: 0.8 us per append at 10,000 numbers, 2.6 us at 30,000 | 11x a buffer at 10,000, 35x at 30,000 | about 0.9 s for 100,000 short pieces (estimate, quadratic); minutes for 100,000 CSV lines (estimate) | D | `Join` of a `String` array (simplest, 1.8x the buffer), or `Mid$` into a buffer that doubles |
 | R3 | `DoEvents` on every loop pass | 46 us | 1,700x no `DoEvents` | **about 4.6 s** | A | `If i Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock: cost close to zero |
 | R23 | `Evaluate` or the `[B1]` shorthand per row (`PERF008`) | 30-33 us | 260-290x the same calculation in VBA; 5.4x reading the cell with `Range("B1").Value2` | **about 3.2 s** | J | Read inputs once into variables or an array; when a formula is needed, one `Evaluate` over the block (0.16 us per row) |
 | R19 | `Cells(r, c).Value` read and write per row (`PERF002`) | 31 us per row: about 27 us per write, 3.6 us per read | 42-46x one `.Value2` read and one write, the same at 1,000, 10,000 and 100,000 rows | **about 3.1 s** | H, I | One `.Value2` read into an array, work in the array, one write |
+| R30 | `CreateObject("Scripting.FileSystemObject")` on every loop pass (`PERF011`) | 7-10 us per creation | 6-10x one object reused | about 0.7-1.0 s | K | Create it once before the loop |
+| R29 | `ws.Cells(ws.Rows.Count, 1).End(xlUp).Row` in a loop condition (`PERF024`, `PERF002`) | 6.8-7.5 us per pass | 230-360x a local copy | about 0.7 s | K | Read the last row once, before the loop |
 | R4 | `VBScript.RegExp` created per call; `RegExp` where `Like` or `InStr` would do | 3.6 us per creation; 0.8 us per `Test` | 61x `Like` when created per call, 13x when created once; 12 `InStr` loops beat one alternation `Execute` 24x | about 0.36 s per call site | D | `Like` for fixed shapes, `InStr` for literal words; `RegExp` only for patterns they cannot express, created once outside the loop |
 | R5 | Any `WorksheetFunction` call in a loop (`Min`, `Round`) | 2.2 us | 25-32x the VBA equivalent | about 0.2 s | A, B, C | Compute in VBA; for Excel-identical rounding see the traps below |
 | R14 | Method call or property read through a variable declared `As Object` (late binding) | 1.4 us per call, 1.6 us per property read | 19x the same call through a typed variable (`As cMyClass`, 70 ns); 110-140x code inline | about 0.15 s per call site | F | Declare the variable with its class, or with the library type after adding the reference (`Scripting.Dictionary`); keep `As Object` outside hot loops |
@@ -93,8 +101,10 @@ not ranks: a row added later keeps its own ID in its ranked place.
 | R6 | Long `String` (100,000 chars) passed `ByVal` | 4.9 us | 100x `ByRef` | about 0.5 s | A | Pass `ByRef` when the callee only reads it |
 | R7 | Scanning a string character by character with `Mid$` | 62 ns per character | 16x `InStr` to find a character; 5x a `Byte` array to process each one | about 0.06 s per million characters | D | `InStr` / `InStrRev` / `Like` to find; `b() = s` and step 2 through the bytes to process |
 | R8 | Functions taking an interval or format string: `DateDiff`, `DatePart`, `Format$` | 0.3-0.9 us | 3-14x the direct form | about 0.03-0.09 s | B | `d1 = d2`, `d2 - d1`, `Year`, `Month`, `Day`, `Weekday`; `CLng(d)` as a key |
+| R31 | `ReDim Preserve` for every item added (`PERF004`), 1-D array, 10,000 or 100,000 input items | 80-200 ns per input item for `Long`, 140-420 ns for `String` | 2.4-6.7x sizing to the input and trimming once; doubling or chunks of 1,000 within 1.5x of that; a `Collection` filled then copied 4-6.5x | about 0.01-0.04 s | K | Size to an upper bound (the rows of the source) and trim once; when there is none, double the capacity. Not a `Collection` as a buffer |
 | R9 | `ParamArray` helper (max of three) | 415 ns | 6x inline `If`; a typed two-argument function is 2.2x | about 0.04 s | A | Inline `If`, or a typed function with a fixed argument list |
 | R10 | `Switch(...)` instead of `If`/`ElseIf` | 380 ns | 5.5x | about 0.04 s | A | `If`/`ElseIf` or `Select Case` |
+| R32 | `IIf` instead of `If` (`PERF018`) | 80-110 ns more per call | 3.2-3.7x; 2.8-2.9x with a function call in the branch not taken, which runs every time | about 0.01 s | K | `If ... Then ... Else`; the stronger reason is correctness: both branches run (see traps) |
 | R11 | Swapping long strings (1,500 chars) while sorting | 190 ns | 12x swapping two `Long` indices | about 0.02 s | D | Sort an index array and leave the strings in place |
 | R12 | `For Each p In Array(...)` inside a large loop | 77 ns per element | 5x a typed array built once | about 0.08 s for 10 elements | A | Build a typed array once, loop with `For i` |
 | R13 | Value read through `Property Get`, or a `Sub` call per pass | 45 ns | 5x a local variable | about 0.005 s | A | Matters only past millions of passes: copy to a local before the loop |
@@ -265,6 +275,56 @@ What this changes:
   `Application.Calculate`, and wrong: the `SUM` over the column was not
   recalculated (run J, group 5: DIFFERENT).
 
+### Loops, growing arrays and objects (run K)
+
+Two runs on two machines, both with the VBA editor open (see the runs table):
+the ranges below span both. Many variants under 1 ms were noisy in both runs;
+only ratios above 2x that both runs agree on are drawn on.
+
+| Rule | Task | Slow form | Fast form | Ratio |
+| --- | --- | --- | --- | --- |
+| `PERF004` | Keep 2 of every 3 of 100,000 `Long` values in a growing array | `ReDim Preserve` per item: 7.9-11.9 ms; `Collection`, then copy: 11.4-12.1 ms | sized to the input, one trim: 2.2-2.4 ms; doubling: 2.5-2.6 ms | 3.3-5.5x; 5.1-5.3x |
+| `PERF004` | Same, `String` values | per item: 13.7-42 ms; `Collection`: 25-28 ms | sized to the input: 5.7-6.3 ms; doubling: 5.9-7.6 ms | 2.4-6.7x; 4.0-4.8x |
+| `PERF004` | Same, 10,000 values | per item: 1.4-2.1 ms (`Long` and `String`) | sized to the input: 0.27-0.53 ms | 3.5-5.3x |
+| `PERF020` | 5,000 passes of a small sum | `Debug.Print` per pass: 2.2-8.9 s; status bar per pass: 0.31-0.36 s; `Debug.Print` every 1,000 passes: 2.5-15 ms | no output: 0.21-0.52 ms; `Debug.Print` behind `If` on a `False` constant or `#If`: the same | 10,700-24,000x; 980-1,500x |
+| `PERF018` | 1,000,000 passes, `x = a(i)` if positive, else 0 | `IIf`: 118-146 ms; Boolean arithmetic: 46-51 ms | `If`/`Else`: 37-39 ms | 3.2-3.7x; 1.2-1.4x |
+| `PERF018` | Same, a function call in the other branch | `IIf` with the call: 186-188 ms; `IIf` with the expression inline: 135-139 ms | `If`/`Else`, the call only when needed: 65-67 ms | 2.8-2.9x; 2.0-2.2x |
+| `PERF024` | 1,000,000 passes over an array | `Do While i <= UBound(a)`: 30-32 ms; `Do While i <= Len(s)`: 28-29 ms | `For i = 1 To UBound(a)`: 23 ms; a local copy: 27-28 ms | 1.2-1.4x the `For`; 1.0-1.14x a local copy |
+| `PERF024` | 10,000 passes, the bound read from an object | `UsedRange.Rows.Count`: 2.1-2.2 s; `End(xlUp).Row`: 68-75 ms; `d.Count` late bound: 4.9-5.4 ms; `col.Count`: 0.40-0.66 ms | a local copy: 0.21-0.30 ms | 7,200-10,600x; 230-360x; 17-26x; 2x |
+| `PERF011` | 10,000 passes, each needs an object | `CreateObject("Scripting.Dictionary")` per pass: 3.9-4.2 s; `CreateObject("Scripting.FileSystemObject")` per pass: 88-117 ms | one Dictionary, `RemoveAll` per pass: 19-29 ms; one FileSystemObject: 12-14 ms; `New Collection` per pass: 2.4-2.7 ms (one reused: 2.2-2.6 ms) | 130-220x; 6-10x; 1.0-1.1x |
+
+What this changes:
+
+- **`ReDim Preserve` per item is not the quadratic cost it is said to be**,
+  on 64-bit Excel and a 1-D array: 0.08-0.42 us per item at 10,000 and at
+  100,000 items, 2.4-6.7x the best form, 10-40 ms in all for 100,000 items.
+  Only the `String` case on the second machine grew with the size (0.15 to
+  0.42 us per item). Sizing to an upper bound and trimming once was the
+  fastest everywhere; doubling and chunks of 1,000 came within 1.5x of it,
+  a counting pass first 1.2-2x. Filling a `Collection` and copying it into an
+  array was the slowest form, 4-6.5x: it is no fix for `ReDim Preserve`.
+  `PERF004` deserves MEDIUM, not HIGH. 32-bit Excel and 2-D arrays were not
+  measured.
+- **`Debug.Print` costs 0.45-1.8 ms per line** with the editor open (0.45 ms
+  on one machine, 1.8 ms on the other, more than deleting a row there: 0.86
+  ms, run I). Behind `If` on a `False` constant or inside `#If`, it costs
+  nothing. The cost with the editor closed is not measured yet.
+- **The status bar costs about 65 us per update**, twice a cell write, even
+  with `ScreenUpdating` off: throttle it like `DoEvents`.
+- **A loop condition matters only when it calls out.** `UBound` and `Len`
+  add at most 4 ns per pass against a local copy (up to 1.14x an almost empty
+  body), `Collection.Count` 20-40 ns (2x); `Count` on a late-bound object
+  about 0.5 us (R14); `End(xlUp)` about 7 us and `UsedRange` about 0.2 ms,
+  on every pass.
+- **Creating a `Scripting.Dictionary` costs about 0.4 ms** through
+  `CreateObject`, on both machines: 100x a `RegExp` (3.6 us, run D) and
+  40-60x a `FileSystemObject` (7-10 us). The cause was not isolated
+  (creation and release are timed together), and `New Scripting.Dictionary`
+  with a reference was not measured. `New Collection` costs about 0.25 us
+  with an `Add` and a read: no reason to hoist it.
+- **`IIf` costs about 0.1 us more than `If`**: LOW is the right severity; the
+  reason to replace it is that both branches run.
+
 Details of R8 (run B, 1,000,000 calls each):
 
 | Task | Slow form | Fast form | Ratio |
@@ -305,19 +365,27 @@ Not worth changing for speed:
 | Whole-column references inside worksheet functions (`Match`, `CountIf`) | Same time as the used block | I |
 | `Worksheet.Calculate` against `Application.Calculate` on a workbook with no volatile cells | Same time (0.44 against 0.40 ms per call, both noisy); `Worksheet.Calculate` only helps when other sheets hold volatile cells, and leaves them stale | J |
 | `ScreenUpdating` or `EnableEvents` off alone, with formulas recalculating | 1.2x each; turn calculation to manual first (3.9x), then the other two | J |
+| `UBound(a)` or `Len(s)` in a `Do While` condition against a local copy | Up to 1.14x, 0.5-4 ns per pass; hoisting changes the result when the loop changes the bound (see traps) | K |
+| `Collection.Count` in a `Do While` condition | 2x on an empty body, 20-40 ns per pass | K |
+| Boolean arithmetic (`x = -(a > 0) * a`) instead of `If` | 1.2-1.4x slower than `If`, and harder to read | K |
+| `New Collection` per pass against one reused | Within 1.1x, about 0.25 us per pass with an `Add` and a read | K |
+| `Debug.Print` behind `If` on a `False` constant, or inside `#If` | No measurable cost: keeping debug output behind a flag is fine | K |
 | Fixed-length `String * 30` arrays against variable-length ones | 1.3-2.7x, but 100,000 strings cost 15 ms in all: allocation is no longer a bottleneck | D |
 
 The pattern behind the results: VBA time goes into copying large data, yielding
 to Windows, calling into Excel (about 2 us for a worksheet function, 4 us to
 read a cell, about 30 us to write or format one or to `Evaluate` a formula,
+about 65 us to update the status bar, about 0.2 ms to read `UsedRange`,
 about 1 ms to delete a row; every write also recalculates each volatile cell,
 about 10 us per volatile UDF cell),
 building strings by repeated
-concatenation, calling COM objects such as `RegExp`, or any object through `As Object`
-(about 1-4 us a call), and
+concatenation, writing to the Immediate window (0.5-1.8 ms a line with the
+editor open), calling COM objects such as `RegExp`, or any object through `As Object`
+(about 1-4 us a call; creating a `Scripting.Dictionary` about 0.4 ms), and
 parsing strings (interval and format arguments, about 0.5 us; `Mid$` one
-character at a time, about 60 ns). Variants, `Static`, call overhead and
-`ParamArray` cost nanoseconds; they matter only in loops of millions. Above
+character at a time, about 60 ns). Variants, `Static`, call overhead, `IIf` and
+`ParamArray` cost nanoseconds, and `ReDim Preserve` per item a fraction of a
+microsecond; they matter only in loops of millions. Above
 all of these sit the algorithmic costs (S1-S3): a scan, an indexed
 `Collection` read or a nested loop that grows with the square of the data
 turns seconds into minutes as the data grows.
@@ -329,7 +397,7 @@ turns seconds into minutes as the data grows.
 | `End` | Stops at once, skipping error handlers and cleanup: `Calculation`, `ScreenUpdating` and `EnableEvents` stay as the macro left them | Correctness |
 | Typing an `Optional` parameter (`Optional x As Long = -1` instead of `Variant`) | `IsMissing(x)` is then always `False`, and a caller passing the default value can no longer be told apart | Correctness |
 | `And` / `Or` do not short-circuit | `If i <= UBound(a) And a(i) > 0` still evaluates `a(i)` and raises "subscript out of range"; use nested `If` | Correctness |
-| `IIf`, `Choose`, `Switch` evaluate every argument | Every branch runs, side effects and errors included (`Switch(y = 0, 0, True, x / y)` divides by zero) | Correctness |
+| `IIf`, `Choose`, `Switch` evaluate every argument | Every branch runs, side effects and errors included: `IIf(True, f(1), f(2))` called `f` twice, and `IIf(y = 0, 0, 1 / y)` with `y = 0` raised error 11 (run K); `Switch(y = 0, 0, True, x / y)` divides by zero too | Measured |
 | `Dim` inside a loop | Does not reset the variable on each pass; removing an explicit `x = 0` in the loop changes the result | Correctness |
 | Copying a `Static` or field to a local for a hot loop | Write it back after the loop and on the error path, or the update is lost | Correctness |
 | `And` / `Or` / `Xor` on non-integers | Operands are rounded to `Long` first: `-0.4 Or 1` is not negative; values beyond about 2.1e9 overflow | Correctness |
@@ -372,6 +440,9 @@ turns seconds into minutes as the data grows.
 | `Range.Calculate` instead of `Application.Calculate` | Recalculates only that range: a `SUM` that depended on it kept its old value (run J). Use it only when nothing outside the range depends on the change | Measured |
 | `Worksheet.Calculate` instead of `Application.Calculate` | Does not recalculate volatile cells or dependants on other sheets (run J: 0 of 500 volatile UDF cells) | Measured |
 | A change handler after a switch to block writes | One block write fires one `Change` event whose `Target` holds every cell (run J: 1 event, 10 cells, against 10 events for 10 single writes). A handler that reads `Target.Value` as one value breaks: loop over `Target.Cells` | Measured |
+| `ReDim Preserve` | Changes only the upper bound of the last dimension: changing the first dimension, or the lower bound, raised error 9 and left the array as it was (run K). Build rows as columns, or one array per column | Measured |
+| Copying a loop bound to a local (`last = UBound(a)`) | `Do While i <= UBound(a)` sees the array grow inside the loop; the local copy and a `For` bound (read once) do not: 6 passes against 3 (run K). Hoist only when the body cannot change the bound | Measured |
+| One `Dictionary` reused with `RemoveAll` instead of one per pass | It keeps its settings: after `CompareMode = 1` (text) and `RemoveAll`, `Exists("a")` found `"A"`; a new Dictionary did not (run K). Set `CompareMode` once, before the loop, to what every pass needs | Measured |
 | `Input$(LOF(f), f)` in `Input` mode | Stops at a Ctrl-Z character; open the file `For Binary` and use `Get` | Correctness |
 
 ## Discarded advice
@@ -473,6 +544,14 @@ or carry a risk larger than the gain.
 | `PERF021` hint: calculation manual first (3.9x alone), then `ScreenUpdating` and `EnableEvents` (1.2x each); all three 17.5x; one block write 350x | run J | v1.1.0, no issue yet |
 | Known limit to document: `PERF021` flags a loop whose guards are set by the calling procedure (run J module, groups 5-7), since the checker reads one procedure at a time | run J module | v1.1.0, no issue yet |
 | `patterns.md` A3 and A6: the run J figures for lookups, `Evaluate`, `Calculate` and volatile functions; the traps above | run J, traps | v1.1.0, no issue yet |
+| `PERF004` to MEDIUM; no finding when `ReDim Preserve` grows a capacity variable by a factor or a fixed chunk under a capacity check (`If n = cap Then cap = cap * 2`, or `cap + 1000`), which the checker flags today (run K module); hint: size to an upper bound and trim once, never a `Collection` as a buffer (4-6.5x) | R31 | v1.1.0, no issue yet |
+| `PERF020` to MEDIUM, HIGH if the cost with the editor closed proves close; no finding inside an `#If` block | R25 | v1.1.0, no issue yet |
+| New MEDIUM rule: `Application.StatusBar` set inside a loop without a `Mod` or clock throttle | R28 | v1.1.0, no issue yet |
+| `PERF024`: HIGH when the condition reads the sheet (`UsedRange`, `.End(`, `Cells`, `Range`); MEDIUM for `.Count` on a variable `As Object`; no finding for `UBound`, `Len` or `Count` on a typed `Collection`. `PERF002` to cover `UsedRange` in a loop (not flagged in the run K module) | R27, R29 | v1.1.0, no issue yet |
+| `PERF011`: HIGH for `CreateObject("Scripting.Dictionary")` (0.4 ms per creation), MEDIUM for `Scripting.FileSystemObject` (7-10 us); no finding for `New Collection` (0.25 us); hint: `RemoveAll` keeps `CompareMode` | R26, R30 | v1.1.0, no issue yet |
+| `PERF018` hint: 3.2-3.7x `If`, about 0.1 us per call; both branches run | R32 | v1.1.0, no issue yet |
+| `patterns.md` B2, B4 and B5: the run K figures and traps (`ReDim Preserve` bounds, hoisted bounds, reused Dictionary settings) | run K, traps | v1.1.0, no issue yet |
+| `M_BookBench10` G5: time `Debug.Print` with the VBA editor closed; G10: time `New Scripting.Dictionary` with a reference, and creation apart from release | run K | next benchmark change |
 | `M_BookBench8` G10: time the `Range("A:A").Value2` read apart from the scan, so the whole-column cost of the read alone is known | run I review | next benchmark change |
 | `M_BookBench` to `M_BookBench7` and `M_BookBench5_Early`: compare every run with the first variant and keep the first difference, as `M_BookBench8` does | result checks | next benchmark change |
 | `M_BookBench`: the clock-based `DoEvents` variant uses `Timer` without midnight handling; use `QueryPerformanceCounter` before recommending it | traps | next benchmark change |
@@ -498,3 +577,6 @@ or carry a risk larger than the gain.
   field evidence.
 - 2026-12-01: formulas, lookups and recalculation (`PERF007`, `PERF008`,
   `PERF010`, `PERF013`, `PERF021`), run J.
+- 2026-12-01: growing arrays, output and conditions in hot loops, objects
+  created in a loop (`PERF004`, `PERF011`, `PERF018`, `PERF020`,
+  `PERF024`), run K on two machines.

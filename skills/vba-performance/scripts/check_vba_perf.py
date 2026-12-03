@@ -16,19 +16,28 @@ the type of an expression. Every finding is a lead to confirm by reading the
 code, not a verdict. Silence a confirmed false positive with a trailing
 comment ``'perf-ignore`` (all rules) or ``'perf-ignore: PERF002, PERF016``.
 
+A finding inside a loop drops one severity level when every open loop is
+small and fixed (literal bounds, at most 10 passes). With ``--baseline`` and
+the output of an earlier ``--json`` run, only new findings and findings more
+severe than before are listed, matched within each file; ids ignore line
+numbers, so an edit elsewhere in the file keeps them.
+
 Usage:
     python check_vba_perf.py <files or folders> [--json] [--min-severity LOW]
                              [--category workbook|vba] [--fail-on HIGH]
+                             [--baseline old.json]
     python check_vba_perf.py --list-rules [--category workbook|vba]
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import re
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 SEVERITIES = ("INFO", "LOW", "MEDIUM", "HIGH")
@@ -128,6 +137,11 @@ RULES: dict[str, tuple[str, str]] = {
                 "A Do/While condition is evaluated every iteration (unlike "
                 "For bounds). Cache Count/UBound/Range reads in a variable "
                 "before the loop."),
+    "PERF025": ("Array passed ByVal as Variant",
+                "A ByVal Variant holding an array is copied in full on every "
+                "call. Pass it ByRef (the default) when the callee only "
+                "reads it; when the callee writes to it, copy only what it "
+                "changes."),
 }
 
 DEFAULT_SEVERITY = {
@@ -139,7 +153,17 @@ DEFAULT_SEVERITY = {
     "PERF016": "LOW", "PERF017": "LOW", "PERF018": "LOW",
     "PERF019": "MEDIUM", "PERF020": "LOW", "PERF021": "MEDIUM",
     "PERF022": "MEDIUM", "PERF023": "INFO", "PERF024": "LOW",
+    "PERF025": "LOW",
 }
+
+# Rules that report a statement because it runs inside a loop. Their
+# severity drops one level when every open loop is small and fixed.
+IN_LOOP_RULES = {
+    "PERF002", "PERF003", "PERF004", "PERF005", "PERF007", "PERF008",
+    "PERF009", "PERF010", "PERF011", "PERF016", "PERF018", "PERF019",
+    "PERF020", "PERF021", "PERF024",
+}
+SMALL_LOOP_PASSES = 10
 
 # What a rule detects: a call into the Excel object model ("workbook", Excel
 # only), or a cost inside VBA itself ("vba", any VBA host). Category is not
@@ -164,6 +188,7 @@ class Finding:
     code: str
     procedure: str = ""
     category: str = ""
+    id: str = ""       # stable across line shifts (see finding_ids)
 
 
 @dataclass
@@ -182,6 +207,18 @@ class Loop:
     appended: set = field(default_factory=set)   # PERF003 already reported
     block_depth: int = 0       # If / Select blocks open when the loop began
     reset: set = field(default_factory=set)      # assigned afresh this pass
+    small: bool = False        # literal bounds, at most SMALL_LOOP_PASSES
+
+
+@dataclass
+class ByValProcedure:
+    """A procedure with ByVal Variant parameters the body may index."""
+    name: str
+    header: Statement
+    params: list                                 # lower-case names
+    indexed: set = field(default_factory=set)
+    walked: set = field(default_factory=set)     # For ... To UBound(X) / In X
+    two_d: set = field(default_factory=set)      # X(i, j)
 
 
 # --------------------------------------------------------------------------
@@ -367,11 +404,106 @@ STATE_ON = {
         r"\bCalculation\s*=\s*(?!xlCalculationManual\b|-4135\b)\w+", I),
 }
 WRITE_GUARD = re.compile(r"\bScreenUpdating\s*=\s*False\b", I)
+FOR_LITERAL = re.compile(
+    r"^For\s+\w+\s*=\s*(-?\d+)\s+To\s+(-?\d+)(?:\s+Step\s+(-?\d+))?\s*$", I)
+FOR_EACH_ARRAY = re.compile(
+    r"^For\s+Each\s+\w+\s+In\s+(?:VBA\.)?Array\s*\((.*)\)\s*$", I)
+FOR_EACH_IN = re.compile(r"^For\s+Each\s+\w+\s+In\s+(\w+)\s*$", I)
 
 
 # --------------------------------------------------------------------------
 # Analysis
 # --------------------------------------------------------------------------
+
+def split_top_level(text: str) -> list[str]:
+    """Split on commas outside parentheses."""
+    parts, depth, current = [], 0, []
+    for char in text:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    parts.append("".join(current))
+    return parts
+
+
+def parenthesized(text: str, open_index: int) -> str | None:
+    """Text between the '(' at open_index and its matching ')'."""
+    depth = 0
+    for index in range(open_index, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_index + 1:index]
+    return None
+
+
+def is_small_loop(code: str) -> bool:
+    """For with numeric literal bounds and at most SMALL_LOOP_PASSES passes,
+    or For Each over an Array(...) literal of at most that many items."""
+    literal = FOR_LITERAL.match(code)
+    if literal:
+        first, last = int(literal.group(1)), int(literal.group(2))
+        step = int(literal.group(3) or 1)
+        if step == 0:
+            return False
+        return max(0, (last - first) // step + 1) <= SMALL_LOOP_PASSES
+    items = FOR_EACH_ARRAY.match(code)
+    if items:
+        inside = items.group(1)
+        count = len(split_top_level(inside)) if inside.strip() else 0
+        return count <= SMALL_LOOP_PASSES
+    return False
+
+
+def lowered(severity: str) -> str:
+    return SEVERITIES[max(0, SEVERITIES.index(severity) - 1)]
+
+
+def byval_variant_params(header: str) -> list[str]:
+    """Lower-case names of ByVal parameters typed Variant or untyped."""
+    start = PROC_START.match(header)
+    if not start:
+        return []
+    open_index = header.find("(", start.end())
+    if open_index < 0:
+        return []
+    inside = parenthesized(header, open_index)
+    names = []
+    for param in split_top_level(inside or ""):
+        param = re.sub(r"=.*$", "", param).strip()
+        match = re.match(r"(?:Optional\s+)?ByVal\s+(\w+[%&!#@$]?)\s*(\(\s*\))?"
+                         r"\s*(?:As\s+(\w+))?\s*$", param, I)
+        if not match or match.group(2):
+            continue
+        name, typed = match.group(1), match.group(3)
+        if re.search(r"[%&!#@$]$", name):
+            continue
+        if typed is None or typed.lower() == "variant":
+            names.append(name.lower())
+    return names
+
+
+def finding_ids(findings: list[Finding]) -> None:
+    """Give each finding an id from its file name, rule, procedure and
+    normalized code, numbered when the same key repeats in a file. No line
+    number, so an edit elsewhere in the file keeps the id."""
+    seen: dict[tuple[str, str], int] = {}
+    for f in sorted(findings, key=lambda f: (f.file, f.line, f.rule)):
+        key = "\x00".join((Path(f.file).name.lower(), f.rule,
+                           f.procedure.lower(),
+                           " ".join(f.code.split()).lower()))
+        count = seen[f.file, key] = seen.get((f.file, key), 0) + 1
+        digest = hashlib.sha1(f"{key}\x00{count}".encode("utf-8"))
+        f.id = digest.hexdigest()[:12]
+
 
 def declared_names_without_type(declaration: str) -> list[str]:
     """Names in a Dim list with no 'As' clause (ignores type suffixes)."""
@@ -404,7 +536,11 @@ def check_file(path: Path) -> list[Finding]:
     procedure = ""
     loops: list[Loop] = []
     proc_has_write_in_loop: Statement | None = None
+    write_in_small_loop = False
     proc_has_guard = False
+    byval: ByValProcedure | None = None
+    byval_procs: list[ByValProcedure] = []
+    loop_code: list[tuple[str, str]] = []    # (procedure, code) run in a loop
     proc_state_off: dict[str, Statement] = {}
     proc_state_on: set[str] = set()
     reported_depth = False
@@ -430,7 +566,11 @@ def check_file(path: Path) -> list[Finding]:
 
     def close_procedure(stmt: Statement) -> None:
         if proc_has_write_in_loop is not None and not proc_has_guard:
-            add("PERF021", proc_has_write_in_loop)
+            add("PERF021", proc_has_write_in_loop,
+                lowered(DEFAULT_SEVERITY["PERF021"])
+                if write_in_small_loop else None)
+        if byval is not None and byval.indexed:
+            byval_procs.append(byval)
         for key, off_stmt in proc_state_off.items():
             state_off.append((key, off_stmt, procedure))
         state_on.update(proc_state_on)
@@ -445,7 +585,10 @@ def check_file(path: Path) -> list[Finding]:
             procedure = start.group(2)
             loops = []
             proc_has_write_in_loop = None
+            write_in_small_loop = False
             proc_has_guard = False
+            params = byval_variant_params(code)
+            byval = ByValProcedure(procedure, stmt, params) if params else None
             proc_state_off, proc_state_on = {}, set()
             reported_depth = False
             blocks = []
@@ -454,6 +597,7 @@ def check_file(path: Path) -> list[Finding]:
             close_procedure(stmt)
             procedure = ""
             loops = []
+            byval = None
             continue
 
         # Declarations (module level and inside procedures)
@@ -497,7 +641,8 @@ def check_file(path: Path) -> list[Finding]:
             if count_match:
                 count_source = count_match.group(1)
             loops.append(Loop("FOR", counter, count_source,
-                              block_depth=len(blocks)))
+                              block_depth=len(blocks),
+                              small=is_small_loop(code)))
             header_is_for = True
         elif DO_START.match(code):
             loops.append(Loop("DO", block_depth=len(blocks)))
@@ -520,6 +665,32 @@ def check_file(path: Path) -> list[Finding]:
 
         in_loop = bool(loops) and not header_is_for
         depth = len(loops)
+        if len(loops) > (1 if header_is_for else 0):
+            loop_code.append((procedure, code))
+
+        if byval is not None:
+            for name in byval.params:
+                quoted = re.escape(name)
+                uses = list(re.finditer(rf"(?<![\w.]){quoted}\s*\(", code, I))
+                if uses or re.search(
+                        rf"\b[LU]Bound\s*\(\s*{quoted}\s*[,)]", code, I):
+                    byval.indexed.add(name)
+                for use in uses:
+                    inside = parenthesized(code, code.index("(", use.start()))
+                    if inside is not None and len(split_top_level(inside)) > 1:
+                        byval.two_d.add(name)
+                each = FOR_EACH_IN.match(code)
+                if (match_for and re.search(
+                        rf"\bUBound\s*\(\s*{quoted}\s*[,)]",
+                        match_for.group(3) or "", I)) or (
+                        each and each.group(1).lower() == name):
+                    byval.walked.add(name)
+
+        def add_in_loop(rule: str, stmt: Statement,
+                        severity: str | None = None) -> bool:
+            if loops and all(loop.small for loop in loops):
+                severity = lowered(severity or DEFAULT_SEVERITY[rule])
+            return add(rule, stmt, severity)
 
         if depth >= 3 and not reported_depth:
             add("PERF023", stmt)
@@ -554,9 +725,13 @@ def check_file(path: Path) -> list[Finding]:
         # Rules that apply inside loops (including Do/While conditions)
         if in_loop:
             if object_model.search(code):
-                add("PERF002", stmt)
-            if sheet_write.search(code) and proc_has_write_in_loop is None:
+                add_in_loop("PERF002", stmt)
+            small = all(loop.small for loop in loops)
+            if sheet_write.search(code) and (
+                    proc_has_write_in_loop is None
+                    or (write_in_small_loop and not small)):
                 proc_has_write_in_loop = stmt
+                write_in_small_loop = small
             concat = CONCAT.search(code)
             assign = ASSIGN.match(code)
             inner = loops[-1]
@@ -564,7 +739,7 @@ def check_file(path: Path) -> list[Finding]:
                 # One finding per variable per loop; a string reset earlier
                 # in the same pass does not grow across passes.
                 name = concat.group(1).lower()
-                if name not in inner.appended and add(
+                if name not in inner.appended and add_in_loop(
                         "PERF003", stmt,
                         "LOW" if name in inner.reset else None):
                     inner.appended.add(name)
@@ -583,35 +758,35 @@ def check_file(path: Path) -> list[Finding]:
                 UBOUND_TIMES.search(redim.group(1))
                 or (guarded and MULTIPLIED.search(redim.group(1))))
             if redim and not geometric:
-                add("PERF004", stmt)
+                add_in_loop("PERF004", stmt)
             if DELETE_INSERT.search(code):
-                add("PERF005", stmt)
+                add_in_loop("PERF005", stmt)
             if LOOKUP.search(code):
-                add("PERF007", stmt)
+                add_in_loop("PERF007", stmt)
             if EVALUATE.search(code):
-                add("PERF008", stmt)
+                add_in_loop("PERF008", stmt)
             if DOEVENTS.search(code) and not re.search(r"\bMod\b", code, I):
-                add("PERF009", stmt)
+                add_in_loop("PERF009", stmt)
             if CALCULATE.search(code):
-                add("PERF010", stmt)
+                add_in_loop("PERF010", stmt)
             if CREATE_OBJECT.search(code):
-                add("PERF011", stmt)
+                add_in_loop("PERF011", stmt)
             if VARIANT_STRFUNC.search(code):
-                add("PERF016", stmt)
+                add_in_loop("PERF016", stmt)
             if IIF.search(code):
-                add("PERF018", stmt)
+                add_in_loop("PERF018", stmt)
             if DEBUG_PRINT.search(code):
-                add("PERF020", stmt)
+                add_in_loop("PERF020", stmt)
             for loop in loops:
                 if loop.kind == "FOR" and loop.count_source and loop.counter:
                     source = re.escape(loop.count_source)
                     counter = re.escape(loop.counter)
                     if re.search(rf"\b{source}(?:\.Item)?\s*\(\s*{counter}"
                                  rf"\s*\)", code, I):
-                        add("PERF019", stmt)
+                        add_in_loop("PERF019", stmt)
             if condition_each_pass and re.search(
                     r"\.Count\b|\bUBound\s*\(|\bLen\s*\(", code, I):
-                add("PERF024", stmt)
+                add_in_loop("PERF024", stmt)
 
         for _ in range(closing):
             if loops:
@@ -622,6 +797,19 @@ def check_file(path: Path) -> list[Finding]:
         if key not in state_on:
             add("PERF022", off_stmt)
 
+    # PERF025: HIGH when the procedure walks the array or indexes it in 2-D
+    # and is called inside a loop elsewhere in the same file.
+    for proc in byval_procs:
+        call = re.compile(rf"(?<!\w){re.escape(proc.name)}\b", I)
+        called_in_loop = any(owner.lower() != proc.name.lower()
+                             and call.search(code)
+                             for owner, code in loop_code)
+        heavy = proc.walked | proc.two_d
+        procedure = proc.name
+        add("PERF025", proc.header,
+            "HIGH" if called_in_loop and heavy & proc.indexed else None)
+
+    finding_ids(findings)
     return findings
 
 
@@ -643,6 +831,83 @@ def collect(paths: list[str]) -> list[Path]:
     return files
 
 
+def load_baseline(path: Path) -> list[Finding]:
+    """Findings of an earlier --json run. Ids are recomputed when missing
+    (output of a version without them)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("expected the list printed by --json")
+    names = {f.name for f in fields(Finding)}
+    old = [Finding(**{k: v for k, v in item.items() if k in names})
+           for item in data]
+    if any(not f.id for f in old):
+        finding_ids(old)
+    return old
+
+
+def compare_baseline(findings: list[Finding], old: list[Finding],
+                     files: list[Path]
+                     ) -> tuple[list[Finding], tuple, dict[int, str]]:
+    """Return the findings to list (new, or matched with a higher severity
+    than in the baseline), the counts (new, raised, fixed, unchanged) and
+    the old severity of each raised finding.
+
+    Findings are matched within one file. A baseline entry belongs to the
+    scanned file with the same resolved path. When its file is no longer at
+    that path (the folder was moved, or the baseline was made elsewhere),
+    it belongs to the scanned file with the same name, if that name is
+    unique both among the scanned files and among the baseline's missing
+    files. Paths and names compare as the file system does
+    (os.path.normcase): without case on Windows, with case elsewhere, so
+    A.bas and a.bas stay two files on Linux. Other entries (files that
+    still exist but are not scanned now, or an ambiguous name) are
+    ignored, so a finding is never hidden by another file's entry."""
+    def resolved(name: str) -> str:
+        return os.path.normcase(str(Path(name).resolve()))
+
+    def base_name(name: str) -> str:
+        return os.path.normcase(Path(name).name)
+
+    by_path = {resolved(str(path)): str(path) for path in files}
+    by_name: dict[str, list[str]] = {}
+    for path in files:
+        by_name.setdefault(base_name(str(path)), []).append(str(path))
+    missing: dict[str, set[str]] = {}
+    for name in {f.file for f in old}:
+        if resolved(name) not in by_path and not Path(name).is_file():
+            missing.setdefault(base_name(name), set()).add(resolved(name))
+
+    def owner(name: str) -> str | None:
+        exact = by_path.get(resolved(name))
+        if exact is not None:
+            return exact
+        key = base_name(name)
+        same_name = by_name.get(key, [])
+        if len(same_name) == 1 and len(missing.get(key, ())) == 1:
+            return same_name[0]
+        return None
+
+    remaining: dict[tuple[str, str], Finding] = {}
+    for f in old:
+        file = owner(f.file)
+        if file is not None:
+            remaining[file, f.id] = f
+    shown, raised_from = [], {}
+    new = unchanged = 0
+    for f in findings:
+        before = remaining.pop((owner(f.file) or f.file, f.id), None)
+        if before is None:
+            new += 1
+            shown.append(f)
+        elif SEVERITIES.index(f.severity) > SEVERITIES.index(before.severity):
+            raised_from[id(f)] = before.severity
+            shown.append(f)
+        else:
+            unchanged += 1
+    return shown, (new, len(raised_from), len(remaining), unchanged), \
+        raised_from
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("paths", nargs="*", help="files or folders")
@@ -655,6 +920,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--category", choices=CATEGORIES,
                         help="show only workbook-interaction or pure-VBA "
                              "findings")
+    parser.add_argument("--baseline", metavar="OLD.json",
+                        help="report only findings new or more severe than "
+                             "in this earlier --json output; count fixed "
+                             "and unchanged")
     parser.add_argument("--list-rules", action="store_true")
     args = parser.parse_args(argv)
 
@@ -672,17 +941,42 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give at least one file or folder")
 
     floor = SEVERITIES.index(args.min_severity)
-    findings = [f for path in collect(args.paths) for f in check_file(path)
-                if SEVERITIES.index(f.severity) >= floor
-                and (not args.category or f.category == args.category)]
+
+    def shown(f: Finding) -> bool:
+        return (SEVERITIES.index(f.severity) >= floor
+                and (not args.category or f.category == args.category))
+
+    files = collect(args.paths)
+    findings = [f for path in files for f in check_file(path) if shown(f)]
+    baseline_counts = None
+    raised_from: dict[int, str] = {}
+    if args.baseline:
+        try:
+            old = load_baseline(Path(args.baseline))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(f"cannot read baseline {args.baseline}: {error}")
+        findings, baseline_counts, raised_from = compare_baseline(
+            findings, [f for f in old if shown(f)], files)
     # Per file: workbook findings first, then by severity (highest first),
     # then by line.
     findings.sort(key=lambda f: (f.file, CATEGORIES.index(f.category),
                                  -SEVERITIES.index(f.severity), f.line,
                                  f.rule))
 
+    summary = ""
+    if baseline_counts is not None:
+        summary = ("Against baseline: {} new, {} raised, {} fixed, "
+                   "{} unchanged".format(*baseline_counts))
     if args.json:
-        print(json.dumps([asdict(f) for f in findings], indent=2))
+        rows = []
+        for f in findings:
+            row = asdict(f)
+            if id(f) in raised_from:
+                row["raised_from"] = raised_from[id(f)]
+            rows.append(row)
+        print(json.dumps(rows, indent=2))
+        if summary:
+            print(summary, file=sys.stderr)
     else:
         current, group = None, None
         for f in findings:
@@ -693,7 +987,10 @@ def main(argv: list[str] | None = None) -> int:
                 group = f.category
                 print(f"  [{group}]")
             where = f" in {f.procedure}" if f.procedure else ""
-            print(f"  {f.line:>5}  {f.severity:<6} {f.rule}  {f.title}{where}")
+            was = (f" (was {raised_from[id(f)]})" if id(f) in raised_from
+                   else "")
+            print(f"  {f.line:>5}  {f.severity:<6} {f.rule}  {f.title}{where}"
+                  f"{was}")
             print(f"         | {f.code}")
         print(f"\n{len(findings)} finding(s)")
         for category in CATEGORIES:
@@ -704,6 +1001,8 @@ def main(argv: list[str] | None = None) -> int:
             if total:
                 detail = ", ".join(f"{n} {s}" for s, n in counts.items() if n)
                 print(f"  {category}: {total} ({detail})")
+        if summary:
+            print(summary)
         print("Run with --list-rules for the fix behind each rule.")
 
     if args.fail_on:
