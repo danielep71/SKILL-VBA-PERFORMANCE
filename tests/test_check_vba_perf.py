@@ -490,6 +490,22 @@ class Baseline(unittest.TestCase):
             self.assertEqual(1, code)
             self.assertIn("3 new, 0 raised, 3 fixed, 0 unchanged", out)
 
+    def test_names_differing_only_in_case_stay_two_files(self):
+        empty = "Sub A()\nEnd Sub\n"
+        with tempfile.TemporaryDirectory() as folder:
+            write_module(folder, self.BEFORE, "A.bas")
+            write_module(folder, empty, "a.bas")
+            if len(list(Path(folder).glob("*.bas"))) < 2:
+                self.skipTest("case-insensitive file system")
+            base = Path(folder) / "old.json"
+            base.write_text(run_cli(folder, "--json")[1], encoding="utf-8")
+            write_module(folder, empty, "A.bas")
+            write_module(folder, self.BEFORE, "a.bas")
+            code, out = run_cli(folder, "--baseline", str(base),
+                                "--fail-on", "HIGH")
+            self.assertEqual(1, code)
+            self.assertIn("3 new, 0 raised, 3 fixed, 0 unchanged", out)
+
     def test_baseline_from_another_folder_matches_by_unique_name(self):
         with tempfile.TemporaryDirectory() as first, \
                 tempfile.TemporaryDirectory() as second:
