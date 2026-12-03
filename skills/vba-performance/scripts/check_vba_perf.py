@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from dataclasses import asdict, dataclass, field, fields
@@ -854,20 +855,23 @@ def compare_baseline(findings: list[Finding], old: list[Finding],
     Findings are matched within one file. A baseline entry belongs to the
     scanned file with the same resolved path; when no path matches (the
     baseline was made from another folder), to the only scanned file with
-    that name. Entries for files not scanned now are ignored."""
+    that name. Paths and names compare as the file system does
+    (os.path.normcase): without case on Windows, with case elsewhere, so
+    A.bas and a.bas stay two files on Linux. Entries for files not scanned
+    now are ignored."""
     def resolved(name: str) -> str:
-        return str(Path(name).resolve()).lower()
+        return os.path.normcase(str(Path(name).resolve()))
 
     by_path = {resolved(str(path)): str(path) for path in files}
     by_name: dict[str, list[str]] = {}
     for path in files:
-        by_name.setdefault(path.name.lower(), []).append(str(path))
+        by_name.setdefault(os.path.normcase(path.name), []).append(str(path))
 
     def owner(name: str) -> str | None:
         exact = by_path.get(resolved(name))
         if exact is not None:
             return exact
-        same_name = by_name.get(Path(name).name.lower(), [])
+        same_name = by_name.get(os.path.normcase(Path(name).name), [])
         return same_name[0] if len(same_name) == 1 else None
 
     remaining: dict[tuple[str, str], Finding] = {}
