@@ -510,11 +510,41 @@ class Baseline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as first, \
                 tempfile.TemporaryDirectory() as second:
             base = Path(first) / "old.json"
-            base.write_text(run_cli(write_module(first, self.BEFORE),
-                                    "--json")[1], encoding="utf-8")
+            path = write_module(first, self.BEFORE)
+            base.write_text(run_cli(path, "--json")[1], encoding="utf-8")
+            Path(path).unlink()                # the folder was moved
             _, out = run_cli(write_module(second, self.BEFORE),
                              "--baseline", str(base))
             self.assertIn("0 new, 0 raised, 0 fixed, 3 unchanged", out)
+
+    def test_unscanned_file_with_same_name_does_not_match(self):
+        empty = "Sub A()\nEnd Sub\n"
+        with tempfile.TemporaryDirectory() as folder:
+            for sub in ("a", "b"):
+                (Path(folder) / sub).mkdir()
+            path = write_module(str(Path(folder) / "a"), empty)
+            write_module(str(Path(folder) / "b"), self.BEFORE)
+            base = Path(folder) / "old.json"
+            base.write_text(run_cli(folder, "--json")[1], encoding="utf-8")
+            write_module(str(Path(folder) / "a"), self.BEFORE)
+            code, out = run_cli(path, "--baseline", str(base),
+                                "--fail-on", "HIGH")
+            self.assertEqual(1, code)
+            self.assertIn("3 new, 0 raised, 0 fixed, 0 unchanged", out)
+
+    def test_moved_files_with_the_same_name_do_not_match(self):
+        with tempfile.TemporaryDirectory() as first, \
+                tempfile.TemporaryDirectory() as second:
+            for sub in ("a", "b"):
+                (Path(first) / sub).mkdir()
+                write_module(str(Path(first) / sub), self.BEFORE)
+            base = Path(second) / "old.json"
+            base.write_text(run_cli(first, "--json")[1], encoding="utf-8")
+            for sub in ("a", "b"):
+                (Path(first) / sub / "T.bas").unlink()
+            _, out = run_cli(write_module(second, self.BEFORE),
+                             "--baseline", str(base))
+            self.assertIn("3 new, 0 raised, 0 fixed, 0 unchanged", out)
 
     def test_baseline_without_ids_and_unchanged_output_without_it(self):
         with tempfile.TemporaryDirectory() as folder:

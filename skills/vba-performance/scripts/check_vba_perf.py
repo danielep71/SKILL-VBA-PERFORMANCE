@@ -853,26 +853,39 @@ def compare_baseline(findings: list[Finding], old: list[Finding],
     the old severity of each raised finding.
 
     Findings are matched within one file. A baseline entry belongs to the
-    scanned file with the same resolved path; when no path matches (the
-    baseline was made from another folder), to the only scanned file with
-    that name. Paths and names compare as the file system does
+    scanned file with the same resolved path. When its file is no longer at
+    that path (the folder was moved, or the baseline was made elsewhere),
+    it belongs to the scanned file with the same name, if that name is
+    unique both among the scanned files and among the baseline's missing
+    files. Paths and names compare as the file system does
     (os.path.normcase): without case on Windows, with case elsewhere, so
-    A.bas and a.bas stay two files on Linux. Entries for files not scanned
-    now are ignored."""
+    A.bas and a.bas stay two files on Linux. Other entries (files that
+    still exist but are not scanned now, or an ambiguous name) are
+    ignored, so a finding is never hidden by another file's entry."""
     def resolved(name: str) -> str:
         return os.path.normcase(str(Path(name).resolve()))
+
+    def base_name(name: str) -> str:
+        return os.path.normcase(Path(name).name)
 
     by_path = {resolved(str(path)): str(path) for path in files}
     by_name: dict[str, list[str]] = {}
     for path in files:
-        by_name.setdefault(os.path.normcase(path.name), []).append(str(path))
+        by_name.setdefault(base_name(str(path)), []).append(str(path))
+    missing: dict[str, set[str]] = {}
+    for name in {f.file for f in old}:
+        if resolved(name) not in by_path and not Path(name).is_file():
+            missing.setdefault(base_name(name), set()).add(resolved(name))
 
     def owner(name: str) -> str | None:
         exact = by_path.get(resolved(name))
         if exact is not None:
             return exact
-        same_name = by_name.get(os.path.normcase(Path(name).name), [])
-        return same_name[0] if len(same_name) == 1 else None
+        key = base_name(name)
+        same_name = by_name.get(key, [])
+        if len(same_name) == 1 and len(missing.get(key, ())) == 1:
+            return same_name[0]
+        return None
 
     remaining: dict[tuple[str, str], Finding] = {}
     for f in old:
