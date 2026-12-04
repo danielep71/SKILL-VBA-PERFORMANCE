@@ -45,6 +45,13 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- Release process, before the first release (#5): `CONTRIBUTING.md` says
+  how an issue is closed (criteria checked against the merged result, a
+  resolution line, stale notes updated, dependent issues updated);
+  `RELEASING.md` adds to the audit the close reasons, the maintainer as
+  assignee and the rule against editing others' words, checks the candidate's
+  diff and the active rulesets, records the time of each check, and checks
+  the wiki's rule list after publication. Plugin content unchanged.
 - Repository files for a public repository (#24): every action in `ci.yml`
   is pinned to a full commit SHA, with `persist-credentials: false` on
   checkout; `.github/dependabot.yml` proposes weekly updates of the pinned
