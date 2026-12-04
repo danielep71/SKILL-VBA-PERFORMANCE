@@ -65,6 +65,40 @@ Done only when the owner asks. This is an integration, not a release.
    the **exact final head**; record both in the PR's final-head record. Answer
    a review thread before pushing its fix, and resolve it after.
 6. **Merge** with a squash, message `Refs #N`, only on the owner's go-ahead.
+7. **Close the issue** when its work is merged, as described in
+   [closing an issue](#closing-an-issue).
+
+<a id="closing-an-issue"></a>
+
+## ✅ Closing an issue
+
+An issue is closed only when its body records what was done. Before closing
+it, or when a closed issue lacks this record:
+
+1. **Acceptance criteria.** Check each one against the merged result: the
+   merge commit, CI on that commit and the review of the final head. Tick it
+   only if it holds; otherwise leave it unticked and say why, or keep the
+   issue open.
+2. **Resolution line.** Right after the criteria, one paragraph:
+   `Done in #PR, squash-merged into release/X.Y.Z as <short SHA>; in main with #PR (<short SHA>); <tests and checks that passed>; CI green on <commit>; Codex reviewed head <short SHA> with <no findings | findings fixed, answered and resolved>.`
+   When several PRs did the work, name each with its merge commit.
+3. **Differences from the scope.** One sentence on what the result does
+   beyond or short of the written scope, and a link to any later issue that
+   changed or replaced it.
+4. **Stale notes.** Update any sentence that is no longer true ("still to
+   do", "after the owner's setup"), with the date and the evidence.
+5. **Metadata.** Labels, assignee and milestone match the work done. The
+   `## 📅 Schedule` section keeps its planned dates; the resolution line
+   gives the actual ones.
+6. **Public text.** No names of other projects, employers, clients,
+   machines, user paths or personal data in the title, body or comments.
+7. **Close reason.** `completed` when the work merged; `not planned` for a
+   duplicate, a rejected proposal or work deferred on purpose, with a
+   one-line reason.
+
+In the same pass, update the issues that depend on it: tick their
+prerequisite line, and remove `blocked` once every named prerequisite is
+closed.
 
 ## 📝 Changelog entries
 
@@ -116,6 +150,8 @@ five views. The first run creates the branch.
   anyone other than the owner changes the workflow: generate a new key,
   replace the secret in `analytics`, run the workflow on `main`, then delete
   the old key. Data older than 14 days cannot be recovered by a later run.
+
+<a id="recommended-github-settings"></a>
 
 ## 🔐 Recommended GitHub settings
 

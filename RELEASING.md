@@ -90,9 +90,13 @@ every acceptance criterion is met.
    closed one really meets its scope and acceptance criteria: title, body,
    labels (one priority; `blocked` only while a named prerequisite is open),
    assignee, milestone, checkboxes, the `## Schedule` section, linked PRs and
-   follow-ups. Reopen an issue closed too early and say what remains. Close a
-   finished one with the matching reason; for a duplicate, name the issue it
-   duplicates. Never tick a criterion that has not been verified.
+   follow-ups, as [closing an issue](CONTRIBUTING.md#closing-an-issue)
+   describes. Reopen an issue closed too early and say what remains. Tell
+   completed work apart from duplicates, rejected proposals and work deferred
+   on purpose, and close each with the matching reason; for a duplicate, name
+   the issue it duplicates and carry over any requirement only the duplicate
+   had. Never tick a criterion that has not been verified. An issue that
+   still needs work is assigned to the maintainer.
 2. **Other open issues.** Check that each is still outstanding work, bring
    stale text and links up to date, and move it out of the milestone, or
    into it, only by decision.
@@ -100,16 +104,19 @@ every acceptance criterion is met.
    claims, stale instructions and unresolved findings. Check review evidence
    against the commit it names, and tell an automated review, CI and a manual
    test apart. A statement that was true when written stays; a later change
-   is noted next to it. Resolve a thread only when its concern is addressed
-   or explicitly accepted; a finding that needs code is reported, not
-   resolved.
+   is noted next to it. Never edit another contributor's words, or a bot's
+   status summary, so that it implies an approval or a completion. Resolve a
+   thread only when its concern is addressed or explicitly accepted; a
+   finding that needs code is reported, not resolved.
 4. **Notifications** of this repository. Mark one done only when nothing
    remains to do.
 5. **Repository wording.** Look for text that does not belong to this
    repository or is no longer true: copied instructions, wrong paths, stale
    versions, names of other projects that are not real dependencies,
    comparisons or deliberate links. Keep licence notices and source
-   attribution.
+   attribution. In text written for the maintainer, prefer direct, impersonal
+   wording to "the owner" or "the user", but keep the records of who
+   requested, approved or did something.
 
 Apply routine corrections that the evidence supports directly. Leave an item
 unchanged when it is ambiguous or needs a decision, and report it.
@@ -142,10 +149,13 @@ In one task PR into the release branch:
 Follow [integrating the release branch into main](CONTRIBUTING.md#integrating-the-release-branch-into-main),
 which leaves the release branch level with `main`. The merge commit on `main`
 is the candidate: record its full SHA, the previous tag (if any) and the
-version. Until the tag exists, the release branch takes only fixes for a check
-that failed on the candidate; such a fix records its change in the dated
-`## [X.Y.Z]` section, is integrated again, and the new merge commit becomes the
-candidate.
+version. Review its diff against the previous tag (for the first release, the
+diff of the integration PR), and check in **Settings > Rules** that the
+rulesets in [recommended GitHub settings](CONTRIBUTING.md#recommended-github-settings)
+are active, the `v*` tag ruleset above all. Until the tag exists, the
+release branch takes only fixes for a check that failed on the candidate;
+such a fix records its change in the dated `## [X.Y.Z]` section, is
+integrated again, and the new merge commit becomes the candidate.
 
 ### 4. Check CI on the candidate
 
@@ -264,13 +274,18 @@ Sign release assets > Run workflow**, from `main`, with the tag.
 4. In a new session, exactly one copy of the skill is listed; ask it to check
    `tests/fixtures/` and confirm it reports findings.
 5. **Detect issue-label drift** reports no drift.
+6. The wiki's **Skill-Rules** page lists the same rules and severities as
+   `python skills/vba-performance/scripts/check_vba_perf.py --list-rules` on
+   a checkout of the tag; if not, correct the wiki and record it.
 
 ## 🧾 Evidence record
 
 Keep, in the release notes or the issue of the release: the candidate SHA, the
 previous tag, the CI run, the Excel host and the `M_PerfTest_Run` output, the
 ZIP name, size and SHA-256 and its match with the CI artifact, the signing
-run, the integration PR, the post-publication checks, and any deviation.
+run, the integration PR, the post-publication checks, the date and time of
+each check (Europe/Rome), and any deviation. A release note summarizes the
+evidence; it does not replace it.
 
 ## 🧯 Recovery
 
@@ -280,7 +295,8 @@ run, the integration PR, the post-publication checks, and any deviation.
   new patch version if the tag may have been fetched.
 - **After publishing:** do not replace assets or move the tag; the only files
   added are the signatures. Publish a corrected patch version and record the
-  problem in its changelog entry.
+  problem in its changelog entry. Report a vulnerability as
+  [`SECURITY.md`](SECURITY.md) describes.
 
 ## ☑️ Maintainer checklist
 
@@ -290,10 +306,10 @@ run, the integration PR, the post-publication checks, and any deviation.
 | 2 | Maintenance audit done, report merged; every finding fixed, moved out of the release or accepted | ☐ |
 | 3 | Changelog, `plugin.json` and README badge finalized; `tools/check_release.py` passes | ☐ |
 | 4 | Release branch merged into `main` with a merge commit, and level with `main` again | ☐ |
-| 5 | Candidate frozen: the merge commit's full SHA recorded | ☐ |
+| 5 | Candidate frozen: the merge commit's full SHA recorded, its diff reviewed, the rulesets active | ☐ |
 | 6 | CI green on the candidate; local tests pass on a clean checkout | ☐ |
 | 7 | ZIP built from the candidate, SHA-256 equal to the CI artifact, `SHA256SUMS.txt` written | ☐ |
 | 8 | Excel check passed and recorded | ☐ |
 | 9 | Annotated tag `vX.Y.Z` on the candidate, message complete with `Deviations:` | ☐ |
 | 10 | Release published from a draft, signing run green, two bundles attached | ☐ |
-| 11 | Published assets verified; claude.ai shows `X.Y.Z`, one copy of the skill, label drift none | ☐ |
+| 11 | Published assets verified; claude.ai shows `X.Y.Z`, one copy of the skill, label drift none; the wiki's rule list matches the tag | ☐ |
