@@ -8,8 +8,29 @@ entry moves out of `[Unreleased]`.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-05
+
+First tagged release. Plugin 1.0.0 has been installed from `main` through
+the claude.ai marketplace since 2026-11-23, with the first six entries under
+Added; the other entries describe what came after that date.
+
 ### Added
 
+- Skill `vba-performance`: workflow to scope the slow path, scan, triage
+  findings by how often the code runs, fix without changing results, and
+  measure the gain; ranked report format.
+- Checker `check_vba_perf.py`, first with 24 rules (`PERF001`-`PERF024`;
+  `PERF025` is listed below), loop awareness (`For` bounds read once, `Do` /
+  `While` conditions every pass), line continuations, `:` separators, string
+  and comment masking, `'perf-ignore` suppression, `--json`, `--min-severity`,
+  `--fail-on` and `--list-rules`. Standard library only.
+- `references/patterns.md`: fix recipe and behavior traps for every rule.
+- `references/M_PerfTimer.bas`: high-resolution section timers and an
+  old-versus-new benchmark harness (median of several runs, optional reset
+  macro), Windows and Mac.
+- Tests with a deliberately slow fixture module; CI runs them, the label
+  self-tests and the plugin build.
+- Issue-label catalogue, sync and drift workflows.
 - Checker ranking by what the loop can cost (#11): rule `PERF025`
   (category `vba`) for a `ByVal` Variant parameter that the body indexes as
   an array, HIGH when the procedure walks it or indexes it in 2-D and is
@@ -45,6 +66,13 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- Release process, before the first release (#5): `CONTRIBUTING.md` says
+  how an issue is closed (criteria checked against the merged result, a
+  resolution line, stale notes updated, dependent issues updated);
+  `RELEASING.md` adds to the audit the close reasons, the maintainer as
+  assignee and the rule against editing others' words, checks the candidate's
+  diff and the active rulesets, records the time of each check, and checks
+  the wiki's rule list after publication. Plugin content unchanged.
 - Repository files for a public repository (#24): every action in `ci.yml`
   is pinned to a full commit SHA, with `persist-credentials: false` on
   checkout; `.github/dependabot.yml` proposes weekly updates of the pinned
@@ -109,25 +137,6 @@ entry moves out of `[Unreleased]`.
   with arguments, a class or sheet method, or a procedure in an
   `Option Private Module` gets a `Public Sub` wrapper. Replaces the
   unverified claim that a `Function` is run the same way.
-## [1.0.0] - 2026-11-23
-
-### Added
-
-- Skill `vba-performance`: workflow to scope the slow path, scan, triage
-  findings by how often the code runs, fix without changing results, and
-  measure the gain; ranked report format.
-- Checker `check_vba_perf.py` with 24 rules (`PERF001`-`PERF024`), loop
-  awareness (`For` bounds read once, `Do` / `While` conditions every pass),
-  line continuations, `:` separators, string and comment masking,
-  `'perf-ignore` suppression, `--json`, `--min-severity`, `--fail-on` and
-  `--list-rules`. Standard library only.
-- `references/patterns.md`: fix recipe and behavior traps for every rule.
-- `references/M_PerfTimer.bas`: high-resolution section timers and an
-  old-versus-new benchmark harness (median of several runs, optional reset
-  macro), Windows and Mac.
-- Tests with a deliberately slow fixture module; CI runs them, the label
-  self-tests and the plugin build.
-- Issue-label catalogue, sync and drift workflows.
 
 [Unreleased]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/releases/tag/v1.0.0
