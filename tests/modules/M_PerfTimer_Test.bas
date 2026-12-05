@@ -150,7 +150,7 @@ Public Sub M_PerfTest_Slow()
 
 '
 '------------------------------------------------------------------------------
-'                             WRITE ONE CELL AT A TIME
+'                           WRITE ONE CELL AT A TIME
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Writes the test values with one Excel call per cell
@@ -204,7 +204,7 @@ Public Sub M_PerfTest_Fast()
 
 '
 '------------------------------------------------------------------------------
-'                            WRITE FROM ONE ARRAY
+'                             WRITE FROM ONE ARRAY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Writes the same values as M_PerfTest_Slow with a single Excel call
@@ -260,7 +260,6 @@ Public Sub M_PerfTest_Fast()
 
 End Sub
 
-
 '
 '------------------------------------------------------------------------------
 '
@@ -273,7 +272,7 @@ Private Function TestSheet() As Worksheet
 
 '
 '------------------------------------------------------------------------------
-'                           RESOLVE THE TEST SHEET
+'                            RESOLVE THE TEST SHEET
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns the PerfTest sheet of this workbook, adding it when missing
