@@ -27,8 +27,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Unit tests
-        run: python -m unittest discover -s tests -v
+      # Interpreter development mode with every warning raised as an error:
+      # a warning in the checker, the tools or the tests fails the build.
+      - name: Unit tests, warnings as errors
+        run: python -X dev -W error -m unittest discover -s tests -v
 
       - name: Checker runs on the timing module
         run: python skills/vba-performance/scripts/check_vba_perf.py skills/vba-performance/references --fail-on MEDIUM
