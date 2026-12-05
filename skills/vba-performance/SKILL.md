@@ -57,16 +57,18 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
 
    The report groups each file's findings by category (workbook
    interaction first, then pure VBA) and by severity. `--list-rules` prints
-   every rule with its category and fix. It reads text, not a
-   compiled project: it doesn't know types or data sizes, and loop bounds
-   it sees only lexically (a sheet read in a helper called from a loop is
-   invisible to it; a guard such as `ScreenUpdating` turned off by the
-   calling procedure is just as invisible, so check the callers before
-   reporting `PERF021` / `PERF022`). A finding inside a loop drops one
-   severity level when every open loop is small and fixed (literal bounds
-   and at most 10 passes, or `For Each` over an `Array(...)` of at most 10
-   items); a small loop inside a large one keeps its level. Treat each
-   finding as a lead.
+   every rule with its category and fix. It reads text, not a compiled
+   project: it doesn't know types or data sizes (a `.Value` read on a
+   variable of a user class is flagged as `PERF002` like a cell), and it
+   sees loop bounds only lexically (a sheet read in a helper called from a
+   loop is invisible to it). It reads one procedure at a time: a guard
+   such as `ScreenUpdating` turned off by the calling procedure is
+   invisible, so `PERF021` flags a loop whose caller set the guards; check
+   the callers before reporting `PERF021` / `PERF022`. A finding inside a
+   loop drops one severity level when every open loop is small and fixed
+   (literal bounds and at most 10 passes, or `For Each` over an
+   `Array(...)` of at most 10 items); a small loop inside a large one keeps
+   its level. Treat each finding as a lead.
 3. **Triage by hot path.** For each finding, decide: is it on the slow path,
    and how many times does it run? A `S = S & X` over 5 menu items is
    irrelevant; the same line over 50,000 rows is the bottleneck. Discard
@@ -178,12 +180,12 @@ outside Excel, use `--category vba`.
 | PERF001 | MEDIUM (HIGH in loop) | `.Select` / `.Activate`; `Selection` / `ActiveCell` reads are LOW |
 | PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` ... inside a loop (in a `.frm`, only `Range(` / `Cells(`) |
 | PERF005 | HIGH | rows / cells `Delete` or `Insert` inside a loop |
-| PERF006 | MEDIUM (HIGH in a loop) | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard) |
+| PERF006 | LOW (HIGH in a loop) | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard; no speed cost measured outside loops, only side effects) |
 | PERF007 | HIGH | `VLookup` / `Match` / `CountIf` / `.Find` inside a loop |
-| PERF008 | MEDIUM | `Evaluate` / `[A1]` inside a loop |
+| PERF008 | HIGH | `Evaluate` / `[A1]` inside a loop |
 | PERF010 | HIGH | `Calculate` inside a loop |
 | PERF012 | MEDIUM | whole column / row (`Range("A:A")`, `Rows("1:1")`, `.EntireColumn.Value`); formatting only (`.ColumnWidth`, `.AutoFit`, ...) is not flagged |
-| PERF013 | MEDIUM | `Application.Volatile` |
+| PERF013 | HIGH | `Application.Volatile` |
 | PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
 | PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |
 
@@ -192,16 +194,16 @@ outside Excel, use `--category vba`.
 | Rule | Severity | Pattern |
 |---|---|---|
 | PERF003 | HIGH (LOW if `S` is reset on every pass before the append) | `S = S & X` inside a loop; one finding per variable per loop |
-| PERF004 | HIGH | `ReDim Preserve` inside a loop, unless it grows capacity by a factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound` check) |
-| PERF009 | MEDIUM | `DoEvents` on every iteration |
+| PERF004 | MEDIUM | `ReDim Preserve` inside a loop, unless it grows capacity by a factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound` check) |
+| PERF009 | HIGH | `DoEvents` on every iteration |
 | PERF011 | LOW | `CreateObject` / `New` inside a loop |
 | PERF014 | LOW | implicit Variant (`Dim A, B As Long`) |
 | PERF015 | LOW | `As Integer` |
 | PERF016 | LOW | `Left` / `Mid` / `Trim` ... without `$` in a loop |
 | PERF017 | LOW | `Dim X As New T` |
 | PERF018 | LOW | `IIf` in a loop |
-| PERF019 | MEDIUM | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
-| PERF020 | LOW | `Debug.Print` in a loop |
+| PERF019 | HIGH | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
+| PERF020 | MEDIUM | `Debug.Print` in a loop |
 | PERF023 | INFO | three or more nested loops |
 | PERF024 | LOW | `Do While` / `While` condition with `.Count` / `UBound` / `Len` |
 | PERF025 | LOW (HIGH when the procedure walks the array or indexes it in 2-D and is called inside a loop in the same file) | `ByVal X As Variant` (or untyped `ByVal X`) that the body indexes: `X(...)`, `UBound(X)`, `LBound(X)` |

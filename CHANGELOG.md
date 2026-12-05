@@ -65,6 +65,21 @@ entry moves out of `[Unreleased]`.
   `python -X dev -W error`, so a warning fails the build, and
   `CONTRIBUTING.md` states that a change adds its tests in the same pull
   request. The plugin ZIP is byte-identical.
+- Checker severities and hints set from the measurement runs A-K (#49, first
+  part). Severities: `PERF008`, `PERF009`, `PERF013` and `PERF019` to HIGH;
+  `PERF004` and `PERF020` to MEDIUM; `PERF006` to LOW outside loops (HIGH in
+  a loop as before). The hints of `PERF002`, `PERF003`, `PERF004`,
+  `PERF006`-`PERF010`, `PERF013`, `PERF017`-`PERF021` give the measured cost
+  and the run it comes from; `PERF010` and `patterns.md` A6 no longer
+  suggest `Range.Calculate`, which left dependants stale in run J.
+  `patterns.md` gives the same figures in each rule's section, and
+  `SKILL.md` documents two known limits: `PERF002` on a `.Value` of a user
+  class, and `PERF021` on a loop whose caller set the guards. Detection is
+  unchanged; findings that were reported keep being reported, at the new
+  level. `M_PerfTimer.bas` marks its two report lines with
+  `'perf-ignore: PERF020`: printing is what those loops do, and the timed
+  span excludes it, so the CI gate `--fail-on MEDIUM` on `references` keeps
+  passing.
 
 ### Fixed
 
