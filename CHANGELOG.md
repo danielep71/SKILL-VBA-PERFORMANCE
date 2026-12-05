@@ -17,6 +17,9 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- `RELEASING.md`: the maintenance audit and the post-publication checks look
+  for signatures or footers that a tool appended to issues, PRs, milestones
+  and release notes, and remove them (#60). Plugin content unchanged.
 - Exported VBA is stored with CRLF in the repository: `.gitattributes` marks
   `*.bas`, `*.cls` and `*.frm` `-text` instead of converting them on checkout
   with `eol=crlf`, which the claude.ai plugin directory refuses, and the 19
