@@ -536,8 +536,13 @@ COND_ELSEIF = re.compile(r"^#ElseIf\b(.*?)(?:\bThen\b.*)?$", I)
 COND_ELSE = re.compile(r"^#Else\b", I)
 COND_END = re.compile(r"^#End\s*If\b", I)
 # PERF032: the 64-bit constants, and a branch that runs only without them.
-BITNESS = re.compile(r"\b(?:VBA7|Win64)\b", I)
-NOT_BITNESS = re.compile(r"\bNot\s+(?:VBA7|Win64)\b", I)
+# A condition made only of VBA7 and Win64 (joined by And / Or): its #Else
+# runs only on 32-bit or pre-VBA7 Office. Anything else (VBA7 And Mac) may
+# also run on 64-bit Windows.
+BITNESS = re.compile(
+    r"^\s*\(?\s*(?:VBA7|Win64)(?:\s+(?:And|Or)\s+(?:VBA7|Win64))*\s*\)?\s*$",
+    I)
+NOT_BITNESS = re.compile(r"^\s*Not\s+\(?\s*(?:VBA7|Win64)\s*\)?\s*$", I)
 PTR_SAFE = re.compile(r"\bDeclare\s+PtrSafe\b", I)
 LONG_PARAM = re.compile(
     r"^(?:Optional\s+)?ByVal\s+(\w+)\s+As\s+Long\b(?!\w)", I)
@@ -729,9 +734,12 @@ def untyped_signature(header: str) -> list[str]:
             names.append(match.group(1))
     kind = re.sub(r"\s+", "", start.group(1).lower())
     if kind in ("function", "propertyget") and \
-            header[start.end():start.end() + 1] not in "%&!#@$":
+            not re.match(r"[%&!#@$]", header[start.end():]):
+        # After the parameter list, or after the name when there is none
+        # (Property Get Count As Long).
         tail = header[open_index + len(inside or "") + 2:] \
-            if open_index >= 0 and inside is not None else ""
+            if open_index >= 0 and inside is not None \
+            else header[start.end():]
         if not re.search(r"\bAs\b", tail, I):
             names.append(start.group(2))
     return names
@@ -963,9 +971,9 @@ def check_file(path: Path) -> list[Finding]:
 
     def legacy_branch() -> bool:
         """Inside a #If branch that runs only without VBA7 or Win64."""
-        return any(NOT_BITNESS.search(condition) or any(
-            BITNESS.search(prior) and not NOT_BITNESS.search(prior)
-            for prior in priors) for condition, priors in cond_frames)
+        return any(NOT_BITNESS.match(condition) or any(
+            BITNESS.match(prior) for prior in priors)
+            for condition, priors in cond_frames)
 
     # PERF035: Option Explicit anywhere in the module.
     first = next((st for st in statements if st.text.strip()), None)

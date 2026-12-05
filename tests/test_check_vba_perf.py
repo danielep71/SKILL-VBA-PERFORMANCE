@@ -716,6 +716,13 @@ class DeclarationRules(unittest.TestCase):
         self.assertEqual({"HIGH"}, severity_of(
             "#If Mac Then\n#Else\n" + self.declare("") + "#End If\n",
             "PERF032"))
+        # The #Else of a compound condition may run on 64-bit Windows.
+        self.assertEqual({"MEDIUM"}, severity_of(
+            "#If VBA7 And Mac Then\n#Else\n" + self.declare(kind="Long")
+            + "#End If\n", "PERF032"))
+        self.assertNotIn("PERF032", rules(
+            "#If VBA7 And Win64 Then\n" + self.declare() + "#Else\n"
+            + self.declare(kind="Long") + "#End If\n"))
 
     def test_perf032_handle_typed_long(self):
         for name in ("hWnd", "hProcess", "lpBuffer", "pData", "FileHandle"):
@@ -774,13 +781,16 @@ class DeclarationRules(unittest.TestCase):
 
     def test_perf014_signatures_and_deftype(self):
         for header in ("Sub A(X, ByVal Y As Long)", "Sub A(Optional X = 1)",
-                       "Function A(X As Long)", "Property Get A()"):
+                       "Function A(X As Long)", "Property Get A()",
+                       "Property Get Count"):
             self.assertEqual({"LOW"}, severity_of(
                 f"{header}\nEnd Sub\n", "PERF014"), header)
         for header in ("Sub A(X As Long, ParamArray V())",
                        "Function A$(X As Long)", "Function A(X%) As Long",
                        "Sub A()", "Property Let A(ByVal V As Long)",
-                       "Function A(Optional X As Long = 1) As Long"):
+                       "Function A(Optional X As Long = 1) As Long",
+                       "Public Property Get Count As Long",
+                       "Function Total As Double"):
             self.assertNotIn("PERF014", rules(f"{header}\nEnd Sub\n"),
                              header)
         self.assertNotIn("PERF014", rules(
