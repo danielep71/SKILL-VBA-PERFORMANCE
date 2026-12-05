@@ -201,6 +201,49 @@ RULES: dict[str, tuple[str, str]] = {
                 "call. Pass it ByRef (the default) when the callee only "
                 "reads it; when the callee writes to it, copy only what it "
                 "changes."),
+    "PERF026": ("Late-bound call inside a loop",
+                "A method call or property read through a variable declared "
+                "As Object costs about 1.4-1.6 us, 19x the same call through "
+                "a typed variable (run F). Declare the variable with its "
+                "class (As cItem), or with the library type after adding "
+                "the reference (As Scripting.Dictionary); keep As Object "
+                "outside hot loops."),
+    "PERF027": ("Windows API call inside a loop",
+                "A call through Declare costs about 1.7 us, even for a "
+                "trivial function, 42x a VBA function call (run G). Call it "
+                "once outside the loop and reuse the result. MEDIUM for "
+                "Sleep and for polling with DoEvents in the same loop: wait "
+                "on the process or event instead, or use Application.Wait "
+                "or OnTime."),
+    "PERF028": ("Join of a large array inside a loop",
+                "Join copies every element on every pass. Joining the "
+                "array the loop fills (Parts(I) = X, then Join(Parts) each "
+                "pass) is quadratic like S = S & X (run D): Join once "
+                "after the loop. Membership through InStr(Join(...)) was "
+                "1.2x slower than a plain scan, and a Dictionary built "
+                "once 4x faster than the scan (run E). Joining a small "
+                "array rebuilt on each pass (the fields of one row) is not "
+                "flagged."),
+    "PERF029": ("DateDiff / DatePart / Format$ inside a loop",
+                "Functions that parse an interval or format string cost "
+                "0.3-0.9 us, 3-14x the direct form (run B): d1 = d2 "
+                "instead of DateDiff(\"d\", d1, d2) = 0, d2 - d1 for days, "
+                "Year / Month / Day / Weekday instead of DatePart, "
+                "CStr(CLng(d)) instead of Format$(d, \"yyyy-mm-dd\") as a "
+                "key."),
+    "PERF030": ("Status bar set inside a loop",
+                "Each Application.StatusBar update costs 62-72 us, even "
+                "with ScreenUpdating off: 980-1,500x the loop without it "
+                "(run K). Update it every 1,000 passes (If I Mod 1000 = 0 "
+                "Then), or every 0.2 s by a clock. A throttled update is "
+                "not flagged."),
+    "PERF031": ("ADODB.Stream ReadText of a UTF-8 file",
+                "LoadFromFile and ReadText with Charset utf-8 took 11.3 s "
+                "on a 10 MB file, 700x Get of the bytes and one "
+                "MultiByteToWideChar call (16 ms, run H); invalid UTF-8 is "
+                "cut silently. For files above a few MB, read the bytes "
+                "and decode them with MultiByteToWideChar (CP_UTF8, "
+                "MB_ERR_INVALID_CHARS), checking its result."),
 }
 
 DEFAULT_SEVERITY = {
@@ -212,7 +255,9 @@ DEFAULT_SEVERITY = {
     "PERF016": "LOW", "PERF017": "LOW", "PERF018": "LOW",
     "PERF019": "HIGH", "PERF020": "MEDIUM", "PERF021": "MEDIUM",
     "PERF022": "MEDIUM", "PERF023": "INFO", "PERF024": "LOW",
-    "PERF025": "LOW",
+    "PERF025": "LOW", "PERF026": "MEDIUM", "PERF027": "LOW",
+    "PERF028": "MEDIUM", "PERF029": "LOW", "PERF030": "MEDIUM",
+    "PERF031": "LOW",
 }
 
 # Rules that report a statement because it runs inside a loop. Their
@@ -220,7 +265,8 @@ DEFAULT_SEVERITY = {
 IN_LOOP_RULES = {
     "PERF002", "PERF003", "PERF004", "PERF005", "PERF007", "PERF008",
     "PERF009", "PERF010", "PERF011", "PERF016", "PERF018", "PERF019",
-    "PERF020", "PERF021", "PERF024",
+    "PERF020", "PERF021", "PERF024", "PERF026", "PERF027", "PERF028",
+    "PERF029", "PERF030",
 }
 SMALL_LOOP_PASSES = 10
 
@@ -230,7 +276,7 @@ SMALL_LOOP_PASSES = 10
 CATEGORIES = ("workbook", "vba")
 WORKBOOK_RULES = {
     "PERF001", "PERF002", "PERF005", "PERF006", "PERF007", "PERF008",
-    "PERF010", "PERF012", "PERF013", "PERF021", "PERF022",
+    "PERF010", "PERF012", "PERF013", "PERF021", "PERF022", "PERF030",
 }
 CATEGORY = {rule: "workbook" if rule in WORKBOOK_RULES else "vba"
             for rule in RULES}
@@ -272,6 +318,11 @@ class Loop:
     padding: list = field(default_factory=list)  # PERF003 Space$ appends
     resized: list = field(default_factory=list)  # PERF004 exempted ReDims
     reassigned: set = field(default_factory=set)  # set other than by growth
+    api_calls: list = field(default_factory=list)  # PERF027 (stmt, name, sev)
+    polls: bool = False        # DoEvents in this loop's own body
+    writes: list = field(default_factory=list)  # (array, index text)
+    stepped: set = field(default_factory=set)   # X = X + 1 in this loop
+    joins: list = field(default_factory=list)  # PERF028 (stmt, array, sev)
 
 
 @dataclass
@@ -400,6 +451,24 @@ SHEET_WRITE = re.compile(
     r"[\w.()\s,]*?(?:\b(?:Cells|Range)\s*\([^=]*\)[\w.]*|"
     r"\.(?:Value2?|Formula\w*))\s*=", I)
 CONCAT = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=\s*\1\s*&", I)
+# S = S + X builds a string too when S is a String, or a Variant given text.
+CONCAT_PLUS = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=\s*\1\s*\+(.*)$", I)
+TEXT_OPERAND = re.compile(
+    r'""|\$\s*\(|\b(?:Chr|ChrW|Str|CStr|vbCrLf|vbCr|vbLf|vbTab|vbNewLine|'
+    r"vbNullChar|vbNullString)\b", I)
+NUMERIC_TYPES = {"byte", "integer", "long", "longlong", "longptr", "single",
+                 "double", "currency", "decimal", "date", "boolean"}
+DECLARE_NAME = re.compile(
+    r"^(?:(?:Public|Private)\s+)?Declare\s+(?:PtrSafe\s+)?"
+    r"(?:Function|Sub)\s+(\w+)", I)
+JOIN_CALL = re.compile(r"(?<![\w.])(?:VBA\.)?Join\s*\(\s*(\w+)", I)
+JOIN_IN_INSTR = re.compile(r"\bInStr(?:Rev)?\b.*\bJoin\s*\(", I)
+ELEMENT_WRITE = re.compile(r"^(?:Let\s+)?(\w+)\s*\(([^=]*)\)\s*=", I)
+DATE_FORMAT_CALL = re.compile(
+    r"(?<![\w.])(?:VBA\.)?(?:DateDiff|DatePart|Format\$?)\s*\(", I)
+STATUS_BAR = re.compile(r"\.StatusBar\s*=(?!\s*False\b)", I)
+UTF8_CHARSET = re.compile(r'(?:(?<![\w.])(\w+))?\.Charset\s*=\s*"utf-?8"', I)
+READ_TEXT = re.compile(r"(?:(?<![\w.])(\w+))?\.ReadText\b", I)
 ASSIGN = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=", I)
 REDIM_PRESERVE = re.compile(r"^(?:If\b.*?\bThen\s+)?ReDim\s+Preserve\b(.*)$", I)
 # Growing capacity by a factor copies O(n) in total (patterns.md B2): the new
@@ -673,6 +742,20 @@ def whole_column_in_worksheet_function(raw: str, start: int) -> bool:
     return False
 
 
+def outside_parentheses(text: str) -> str:
+    """The text with the contents of every parenthesized group removed
+    (the parentheses stay): what a top-level operand looks like."""
+    kept, depth = [], 0
+    for char in text:
+        if char == ")":
+            depth = max(0, depth - 1)
+        if depth == 0:
+            kept.append(char)
+        if char == "(":
+            depth += 1
+    return "".join(kept)
+
+
 def check_file(path: Path) -> list[Finding]:
     findings: list[Finding] = []
     statements = read_statements(path)
@@ -694,6 +777,11 @@ def check_file(path: Path) -> list[Finding]:
     block_ids: list[int] = []  # one id per open If / Select branch
     block_serial = 0
     module_types: dict[str, str] = {}
+    declared_apis = {match.group(1).lower() for match in (
+        DECLARE_NAME.match(stmt.text.strip()) for stmt in statements)
+        if match}
+    utf8_streams: set[str] = set()  # "" for a With block's stream
+    read_text: list[tuple[Statement, str, str]] = []
     proc_types: dict[str, str] = {}
     is_form = path.suffix.lower() == ".frm"
     object_model = FORM_OBJECT_MODEL if is_form else OBJECT_MODEL
@@ -727,6 +815,20 @@ def check_file(path: Path) -> list[Finding]:
         for bound, stmt, severity in loop.resized:
             if bound in loop.reassigned:
                 add("PERF004", stmt, severity)
+        # PERF028: Join of an array this loop fills, at its counter or at an
+        # index it steps (N = N + 1: Parts(N) = X).
+        steps = loop.stepped | ({loop.counter.lower()} if loop.counter
+                                else set())
+        filled = {array for array, index in loop.writes
+                  if steps & {word.lower()
+                              for word in re.findall(r"\w+", index)}}
+        for stmt, array, severity in loop.joins:
+            if array in filled:
+                add("PERF028", stmt, severity)
+        # PERF027: MEDIUM for Sleep, and for a loop that polls with DoEvents.
+        for stmt, name, small in loop.api_calls:
+            severity = "MEDIUM" if name == "sleep" or loop.polls else "LOW"
+            add("PERF027", stmt, lowered(severity) if small else severity)
 
     def close_procedure(stmt: Statement) -> None:
         while loops:
@@ -903,6 +1005,13 @@ def check_file(path: Path) -> list[Finding]:
             add("PERF012", stmt)
         if VOLATILE.search(code):
             add("PERF013", stmt)
+        charset = UTF8_CHARSET.search(stmt.raw)
+        if charset:
+            utf8_streams.add((charset.group(1) or "").lower())
+        reading = READ_TEXT.search(code)
+        if reading:
+            read_text.append((stmt, procedure,
+                              (reading.group(1) or "").lower()))
         if WRITE_GUARD.search(code):
             proc_has_guard = True
         off = STATE_OFF.search(code)
@@ -959,6 +1068,17 @@ def check_file(path: Path) -> list[Finding]:
                 proc_has_write_in_loop = stmt
                 write_in_small_loop = small
             concat = CONCAT.search(code)
+            plus = CONCAT_PLUS.match(code) if not concat else None
+            if plus:
+                # S = S + X: a String, or an untyped / Variant S given text.
+                name = plus.group(1).lower()
+                kind = proc_types.get(name) or module_types.get(name, "")
+                if not (name.endswith("$") or kind == "string" or (
+                        kind not in NUMERIC_TYPES and kind != "object"
+                        and TEXT_OPERAND.search(
+                            outside_parentheses(plus.group(2))))):
+                    plus = None
+            concat = concat or plus
             assign = ASSIGN.match(code)
             padding = PADDING.match(code)
             if padding:
@@ -1026,11 +1146,51 @@ def check_file(path: Path) -> list[Finding]:
                 add_in_loop("PERF007", stmt, "MEDIUM")
             if EVALUATE.search(code):
                 add_in_loop("PERF008", stmt)
-            if DOEVENTS.search(code) and not (
-                    THROTTLE.search(code)
-                    or any(THROTTLE.search(condition)
-                           for condition in blocks[inner.block_depth:])):
-                add_in_loop("PERF009", stmt)
+            throttled = THROTTLE.search(code) or any(
+                THROTTLE.search(condition)
+                for condition in blocks[inner.block_depth:])
+            if DOEVENTS.search(code):
+                inner.polls = True
+                if not throttled:
+                    add_in_loop("PERF009", stmt)
+            if STATUS_BAR.search(code) and not throttled:
+                add_in_loop("PERF030", stmt)
+            element = ELEMENT_WRITE.match(body)
+            stepped = re.match(
+                r"^(?:Let\s+)?(\w+)\s*=\s*\1\s*\+\s*\d+\s*$", body, I)
+            for loop in loops:
+                if element:
+                    loop.writes.append(
+                        (element.group(1).lower(), element.group(2)))
+                if stepped:
+                    loop.stepped.add(stepped.group(1).lower())
+            join = JOIN_CALL.search(code)
+            if join and JOIN_IN_INSTR.search(code):
+                add_in_loop("PERF028", stmt)
+            elif join:
+                severity = DEFAULT_SEVERITY["PERF028"]
+                if all(loop.small for loop in loops):
+                    severity = lowered(severity)
+                for loop in loops:
+                    loop.joins.append((stmt, join.group(1).lower(), severity))
+            if DATE_FORMAT_CALL.search(code):
+                add_in_loop("PERF029", stmt)
+            if declared_apis and not DECLARE_NAME.match(code):
+                api = next((m.group(1).lower() for m in re.finditer(
+                    r"(?<![\w.])(\w+)\b", code)
+                    if m.group(1).lower() in declared_apis), None)
+                if api and not any(api == name and st.line == stmt.line
+                                   for st, name, _ in inner.api_calls):
+                    inner.api_calls.append(
+                        (stmt, api, all(loop.small for loop in loops)))
+            if not condition_each_pass:
+                for member in re.finditer(r"(?<![\w.])(\w+)\s*\.\s*\w",
+                                          code):
+                    name = member.group(1).lower()
+                    if (proc_types.get(name)
+                            or module_types.get(name)) == "object":
+                        add_in_loop("PERF026", stmt)
+                        break
             if CALCULATE.search(code):
                 add_in_loop("PERF010", stmt)
             if CREATE_OBJECT.search(code) and not (
@@ -1085,6 +1245,14 @@ def check_file(path: Path) -> list[Finding]:
     for key, off_stmt, procedure in state_off:
         if key not in state_on:
             add("PERF022", off_stmt)
+
+    # PERF031: ReadText of a stream set to UTF-8 (by name, or inside a With
+    # block when either side has no name).
+    for stmt, owner, stream in read_text:
+        if stream in utf8_streams or (utf8_streams and (
+                not stream or "" in utf8_streams)):
+            procedure = owner
+            add("PERF031", stmt)
 
     # PERF025: HIGH when the procedure walks the array or indexes it in 2-D
     # and is called inside a loop elsewhere in the same file.

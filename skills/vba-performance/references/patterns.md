@@ -15,14 +15,18 @@ Part A - Workbook interaction (`workbook`)
 - A5. Select / Activate / clipboard (PERF001, PERF006)
 - A6. Whole columns, Evaluate, Calculate (PERF008, PERF010, PERF012)
 - A7. UDFs (PERF013)
+- A8. Status bar (PERF030)
 
 Part B - Pure VBA (`vba`)
-- B1. Building strings (PERF003)
+- B1. Building strings (PERF003, PERF028)
 - B2. Growing arrays (PERF004)
 - B3. Nested loops (PERF023)
 - B4. DoEvents and loop conditions (PERF009, PERF024)
 - B5. Collections and small costs (PERF011, PERF014-020)
 - B6. Results recomputed, costly helpers, large ByVal arrays (PERF025)
+- B7. Late binding and API calls in loops (PERF026, PERF027)
+- B8. Dates and format strings (PERF029)
+- B9. Reading UTF-8 files (PERF031)
 
 # Part A - Workbook interaction
 
@@ -274,6 +278,24 @@ selection.
   dependency is pending) and calls it again later: keep it cheap to fail
   fast.
 
+## A8. Status bar
+
+`Application.StatusBar` costs 62-72 us per update, even with `ScreenUpdating`
+off: on every pass of a 5,000-pass loop it made the loop 980-1,500x slower
+(run K). Throttle it like `DoEvents`:
+
+```vba
+If RowIndex Mod 1000 = 0 Then Application.StatusBar = "Row " & RowIndex
+```
+
+or every 0.2 s by a clock. `PERF030` does not flag an update under a `Mod`
+or clock test.
+
+Traps
+- Reset it at the end and on the error path: `Application.StatusBar = False`
+  gives the bar back to Excel; a left-over message stays until Excel closes.
+- `Timer` resets to 0 at midnight: a clock throttle must handle the wrap.
+
 # Part B - Pure VBA
 
 ## B1. Building strings
@@ -302,6 +324,18 @@ On a 10,000-line CSV export, `Join` was 5.3x faster than `S = S & X`
 (run H). Growing the buffer itself, `Buf = Buf & Space$(Len(Buf))` or
 `Buf = Buf & Space$(Cap)` where the loop doubles `Cap`, runs about log2(n)
 times and is not flagged.
+
+`S = S + X` builds a string the same way when `S` is a `String`, or an
+untyped or `Variant` variable given text: `PERF003` reports it too. Use `&`
+for text: `+` adds when both operands look numeric (`"1" + "2"` is 3).
+
+`Join` is the fix for a string built in a loop, not something to call on
+every pass. `PERF028` reports `Join` of the array the loop is filling
+(quadratic, like `S = S & X`) and `Join` inside `InStr` used as a membership
+test: that rebuilds the whole string for each check, 1.2x slower than a plain
+scan, while a `Dictionary` built once is 4x faster than the scan (run E).
+Joining a small array rebuilt on each pass, such as the fields of one CSV
+line, is cheap and not flagged.
 
 ## B2. Growing arrays
 
@@ -412,3 +446,62 @@ and only its shape (`PERF025`): it cannot know how large the array is.
   `PERF025` is HIGH when the procedure walks the array
   (`For ... To UBound(X)`) or indexes it in 2-D and is called inside a loop
   in the same file; a 2-3 item tuple read by constant index stays LOW.
+
+## B7. Late binding and API calls in loops
+
+- A call or property read through a variable declared `As Object` costs
+  about 1.4-1.6 us, 19x the same call through a typed variable (70 ns), run
+  F. Declare the variable with its class (`As cItem`), or with the library
+  type after adding the reference (`As Scripting.Dictionary`, 1.5x faster
+  than late bound for a `Dictionary`, run F). `PERF026` reports member
+  access on an `As Object` variable inside a loop.
+- A call through `Declare` costs about 1.7 us whatever the function does,
+  42x a VBA function call (run G). Call it once before the loop and reuse
+  the result (`PERF027`, LOW). Waiting with `Sleep` or polling with
+  `DoEvents` (MEDIUM) wastes up to the poll interval per pass: wait on the
+  process handle (`WaitForSingleObject`), or use `Application.Wait` or
+  `Application.OnTime`.
+
+Traps
+- Early binding needs the reference on every machine that runs the
+  workbook; a missing reference breaks compilation of the whole project.
+  Keep `As Object` where the library may be absent, and copy what the loop
+  needs into typed locals.
+- `Declare` statements need `PtrSafe` and `LongPtr` handles on 64-bit
+  Office.
+
+## B8. Dates and format strings
+
+Functions that parse an interval or format string cost 0.3-0.9 us, 3-14x the
+direct form (run B). `PERF029` reports them inside loops.
+
+| Slow | Fast | Ratio |
+| --- | --- | --- |
+| `DateDiff("d", d1, d2) = 0` | `d1 = d2` (whole dates) | 13.7x |
+| `DatePart("w", d, vbMonday)` | `Weekday(d, vbMonday)` | 7.8x |
+| `Format$(d, "yyyy-mm-dd")` as a key | `CStr(CLng(d))` | 5.7x |
+| `DateDiff("d", d, DateSerial(y, 12, 31))` | `DateSerial(y, 12, 31) - d` | 4.4x |
+| `DatePart("yyyy", d)` | `Year(d)` | 3.0x |
+
+Traps
+- `d1 = d2` and `d2 - d1` are exact only for whole dates; a date with a time
+  part compares and subtracts the time too. Use `Int(d)` first when it may
+  carry one.
+- `Format$` output depends on the locale for names and separators; a key
+  built with `CStr(CLng(d))` does not, but it is not human-readable.
+
+## B9. Reading UTF-8 files
+
+`ADODB.Stream` with `Charset = "utf-8"`, `LoadFromFile` and `ReadText` took
+11.3 s on a 10 MB file; reading the bytes with `Get` and decoding them with
+one `MultiByteToWideChar` call took 16 ms, 700x faster (run H). `PERF031`
+reports `ReadText` in a module that sets a UTF-8 charset. For small files the
+stream is fine; above a few MB, read the bytes and decode them with
+`MultiByteToWideChar` (`CP_UTF8`, `MB_ERR_INVALID_CHARS`).
+
+Traps
+- Invalid UTF-8 through `ADODB.Stream` raises no error and cuts the text
+  (run H). With `MB_ERR_INVALID_CHARS` the API returns 0 and
+  `Err.LastDllError` is 1113: check it and report the file as invalid.
+- `Get`, `Input$` and `Line Input` read bytes as ANSI: decode them, never
+  use the result as text directly.
