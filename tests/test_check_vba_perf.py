@@ -546,6 +546,12 @@ class LoopCostRules(unittest.TestCase):
                              head)
         self.assertNotIn("PERF026", rules(
             "Sub A()\nDim D As Object\nD.Add 1, 1\nEnd Sub\n"))
+        # A member of the With receiver.
+        with_d = ("Sub A()\nDim D As Object\nWith D\nFor I = 1 To N\n"
+                  ".Add I, I\nNext I\nEnd With\nEnd Sub\n")
+        self.assertEqual({"MEDIUM"}, severity_of(with_d, "PERF026"))
+        self.assertNotIn("PERF026", rules(with_d.replace(
+            "D As Object", "D As Collection")))
         # A condition read on each pass; Count there is PERF024's.
         found = scan("Sub A()\nDim Rs As Object\nDo While Not Rs.EOF\n"
                      "Rs.MoveNext\nLoop\nEnd Sub\n")
@@ -636,9 +642,16 @@ class LoopCostRules(unittest.TestCase):
             "Sub A()", "Sub C()")) if f.rule == "PERF031"])
         self.assertNotIn("PERF031", rules(body.replace(
             "S.Open", 'S.Open\nS.Charset = "windows-1252"')))
-        self.assertEqual({"LOW"}, severity_of(
-            'Dim S As Object\nSub A()\nS.Charset = "utf-8"\nEnd Sub\n'
-            "Sub B()\nT = S.ReadText\nEnd Sub\n", "PERF031"))
+        module = ('Dim S As Object\nSub A()\nS.Charset = "utf-8"\nEnd Sub\n'
+                  "Sub B()\nT = S.ReadText\nEnd Sub\n")
+        self.assertEqual({"LOW"}, severity_of(module, "PERF031"))
+        # A With block on a module-level stream is that stream.
+        with_s = module.replace('S.Charset = "utf-8"',
+                                'With S\n.Charset = "utf-8"\nEnd With')
+        self.assertEqual({"LOW"}, severity_of(with_s, "PERF031"))
+        self.assertNotIn("PERF031", rules(module.replace(
+            'S.Charset = "utf-8"', 'S.Charset = "utf-8"\nWith S\n'
+            '.Charset = "windows-1252"\nEnd With')))
 
     def test_perf003_plus_on_text(self):
         for head, line in (("Dim S As String\n", "S = S + X"),

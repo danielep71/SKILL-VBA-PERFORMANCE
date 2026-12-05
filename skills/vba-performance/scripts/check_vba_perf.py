@@ -1016,7 +1016,11 @@ def check_file(path: Path) -> list[Finding]:
         # receiver of the enclosing With block.
         def stream(name: str | None) -> tuple[str, str]:
             if not name:
-                return (procedure, withs[-1]) if withs else ("", "")
+                if not withs:
+                    return ("", "")
+                name = withs[-1]
+                if name.startswith("with@"):
+                    return (procedure, name)
             name = name.lower()
             if name in module_types and name not in proc_types:
                 return ("", name)
@@ -1266,10 +1270,15 @@ def check_file(path: Path) -> list[Finding]:
             # PERF026: a member of a late-bound object, also in a condition
             # read on each pass (Do While Not Rs.EOF); Count there is
             # PERF024's.
-            for member in re.finditer(r"(?<![\w.])(\w+)\s*\.\s*(\w+)",
-                                      code):
-                name = member.group(1).lower()
-                if condition_each_pass and member.group(2).lower() == "count":
+            # A leading dot is a member of the enclosing With receiver.
+            members = [(m.group(1), m.group(2)) for m in re.finditer(
+                r"(?<![\w.])(\w+)\s*\.\s*(\w+)", code)]
+            if withs and not withs[-1].startswith("with@"):
+                members += [(withs[-1], m.group(1)) for m in re.finditer(
+                    r"(?:^|(?<=[\s(,=]))\.(\w+)", code)]
+            for receiver, member_name in members:
+                name = receiver.lower()
+                if condition_each_pass and member_name.lower() == "count":
                     continue
                 if (proc_types.get(name)
                         or module_types.get(name)) == "object":
