@@ -14,6 +14,9 @@ entry moves out of `[Unreleased]`.
   (1024 x 1024 PNG), named by `icon` in `plugin.json` and shipped in the
   plugin ZIP; the build stops if the icon is missing, not square, outside
   512 to 2048 px or not under 2 MB (#60).
+- Project website for GitHub Pages: `docs/index.html` with its sitemap,
+  social preview image and `docs/WEBSITE.md` on publishing and upkeep (#71).
+  The plugin ZIP is byte-identical.
 
 ### Changed
 
@@ -32,15 +35,37 @@ entry moves out of `[Unreleased]`.
 - `RELEASING.md`: the maintenance audit and the post-publication checks look
   for signatures or footers that a tool appended to issues, PRs, milestones
   and release notes, and remove them (#60). Plugin content unchanged.
+- Every tracked VBA module except the checker's test fixture follows the
+  house style: a nine-field header on each module and procedure, section
+  banners, aligned declarations and intent comments. `M_PerfTimer.bas` (shipped
+  in the plugin, and its test copy) only gets centred titles and the blank
+  lines the style asks for. The 15 benchmark modules and classes in
+  `docs/benchmarks` get the full layout, with locals renamed to PascalCase.
+  No executable statement, literal, signature or public name changes, and
+  the timed code keeps its published shape, so the published figures still
+  apply; the checker reports the same rules on every module.
 - Exported VBA is stored with CRLF in the repository: `.gitattributes` marks
   `*.bas`, `*.cls` and `*.frm` `-text` instead of converting them on checkout
   with `eol=crlf`, which the claude.ai plugin directory refuses, and the 19
   tracked modules are committed with CRLF (#57). A test fails if a VBA file is
   stored without CRLF or if a rule other than `* text=auto eol=lf` converts
   line endings. The plugin ZIP is byte-identical to 1.0.0.
+- The root `README.md` is redesigned (#66): banner, one-screen summary, the
+  four-step workflow as a diagram, a real checker output on the test
+  fixture, the measured gains in one table, the install paths first and a
+  documentation table. Facts, commands and the plugin badge are unchanged;
+  the plugin ZIP is byte-identical.
 - The active release branch is `release/1.1.0`: `CONTRIBUTING.md`, the
   current status in `RELEASING.md` and Dependabot's `target-branch` (#56).
   Plugin content unchanged.
+- README: links to the project website and the wiki in the navigation row
+  and in the documentation table (#74).
+
+### Fixed
+
+- `check_vba_perf.py` now reports `PERF015` (`As Integer`) on a procedure
+  header, for a parameter and for the return type, as `SKILL.md` says; only
+  `Dim` was reported before. The dead branch that never ran is removed (#63).
 
 ## [1.0.0] - 2026-12-05
 

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VBA-PERFORMANCE — Find what makes VBA slow, fix it, measure the gain</title>
+  <meta name="description" content="VBA-PERFORMANCE is a plugin for Claude that scans Excel VBA for the patterns that make it slow, ranks the findings by how often the code runs, proposes fixes that keep the results identical and times the old and new versions in Excel. Every cost was measured on Excel 365, 64-bit.">
+  <link rel="canonical" href="https://danielep71.github.io/SKILL-VBA-PERFORMANCE/">
+  <meta name="theme-color" content="#10243e">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="VBA-PERFORMANCE — find what makes VBA slow, fix it, measure the gain">
+  <meta property="og:description" content="A Claude plugin and a standard-library Python checker for slow Excel VBA. Fixes keep the results identical; every cost behind a rule was timed in Excel.">
+  <meta property="og:url" content="https://danielep71.github.io/SKILL-VBA-PERFORMANCE/">
+  <meta property="og:image" content="https://danielep71.github.io/SKILL-VBA-PERFORMANCE/assets/social-preview.png">
+  <meta property="og:image:alt" content="VBA-PERFORMANCE: scan, triage, fix, measure">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root { color-scheme: light; --ink: #10243e; --muted: #4a5d74; --paper: #f6f8fa; --accent: #217346; --light: #8fd6a8; --line: #d6dee8; }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.65; }
+    a { color: var(--accent); text-underline-offset: .22em; }
+    a:hover { text-decoration-thickness: 2px; }
+    a:focus-visible, summary:focus-visible { outline: 3px solid #2b8a57; outline-offset: 5px; }
+    code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .92em; }
+    .wrap { width: min(1120px, 90%); margin-inline: auto; }
+    .skip { position: absolute; left: 1rem; top: -5rem; padding: .6rem 1rem; background: white; z-index: 3; }
+    .skip:focus { top: 1rem; }
+    header { border-bottom: 1px solid var(--line); }
+    nav { min-height: 86px; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+    .brand { color: var(--ink); text-decoration: none; font-weight: 800; font-size: 1.3rem; letter-spacing: -.04em; }
+    .brand span { color: var(--accent); }
+    .navlinks { display: flex; flex-wrap: wrap; gap: 1.6rem; font-size: .9rem; }
+    .navlinks a { color: var(--ink); text-decoration: none; }
+    .eyebrow { font-size: .72rem; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+    .hero { padding-block: 78px 64px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 64px; align-items: center; }
+    h1 { font-size: clamp(2.6rem, 5.2vw, 4.4rem); line-height: 1.06; letter-spacing: -.06em; font-weight: 730; margin: 1.2rem 0 1.5rem; }
+    h1 em { font-style: normal; color: var(--accent); }
+    .lead { font-size: 1.1rem; color: var(--muted); max-width: 54ch; }
+    .actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.8rem; }
+    .button { display: inline-block; padding: .8rem 1.1rem; border: 1px solid var(--accent); border-radius: 4px; font-size: .9rem; font-weight: 650; text-decoration: none; }
+    .button.primary { color: white; background: var(--accent); }
+    .status { margin-top: 1.2rem; font-size: .8rem; color: var(--muted); }
+    .example { background: var(--ink); color: #fff; border-radius: 8px; padding: 2rem; box-shadow: 0 20px 45px #10243e14; min-width: 0; }
+    .example .eyebrow { color: var(--light); }
+    .example h2 { font-size: 1.4rem; margin: .6rem 0 1.2rem; letter-spacing: -.025em; }
+    .example pre { margin: 0 0 1rem; padding: 1.1rem 1.2rem; background: #0a182b; border-radius: 6px; overflow-x: auto; font-size: .82rem; line-height: 1.6; color: #d9e6f2; }
+    .example pre .k { color: #7cc4ff; }
+    .example pre .c { color: #8aa0b8; }
+    .example pre .h { color: #f2a65a; font-weight: 700; }
+    .example small { display: block; color: #c9d6e6; font-size: .73rem; margin-top: 1.1rem; }
+    .example a { color: var(--light); }
+    .example a:focus-visible, footer a:focus-visible { outline-color: var(--light); }
+    .strip { display: flex; flex-wrap: wrap; gap: .8rem 2.5rem; padding-block: 1.2rem; border-block: 1px solid var(--line); font-size: .8rem; font-weight: 650; }
+    section { padding-block: 64px; }
+    h2 { font-size: clamp(1.8rem, 3vw, 2.5rem); letter-spacing: -.045em; line-height: 1.2; margin: .8rem 0 1.3rem; }
+    h3 { font-size: 1.1rem; letter-spacing: -.02em; }
+    p { margin: .7rem 0; }
+    .intro { max-width: 690px; color: var(--muted); }
+    .steps { padding: 0; margin: 2.5rem 0 0; list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2rem; }
+    .steps li { border-top: 2px solid var(--accent); padding-top: 1rem; }
+    .number { color: var(--accent); font-family: ui-monospace, monospace; font-size: .85rem; }
+    .steps p { color: var(--muted); font-size: .94rem; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 4rem; }
+    .tint { background: #eaf3ee; border-block: 1px solid var(--line); }
+    .scope-list { padding-left: 1.2rem; color: var(--muted); }
+    .scope-list li { margin-block: .7rem; }
+    .table-scroll { overflow-x: auto; margin-top: 2rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .92rem; min-width: 640px; background: white; border: 1px solid var(--line); }
+    th, td { text-align: left; padding: .8rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { background: #f0f4f8; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    td.num { font-weight: 700; white-space: nowrap; }
+    .note { border-left: 3px solid var(--accent); padding-left: 1.2rem; margin-top: 1.4rem; color: var(--muted); }
+    .installs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin-top: 2rem; }
+    .installs article { border-top: 2px solid var(--accent); padding-top: 1rem; min-width: 0; }
+    .installs p { color: var(--muted); font-size: .94rem; }
+    .installs pre { margin: .8rem 0 0; padding: .9rem 1rem; background: var(--ink); color: #d9e6f2; border-radius: 6px; overflow-x: auto; font-size: .8rem; line-height: 1.55; }
+    .resources { display: grid; grid-template-columns: 1fr 1fr; gap: 0 3rem; margin-top: 2rem; }
+    .resource { display: block; text-decoration: none; padding: 1.3rem 0; border-top: 1px solid var(--line); }
+    .resource strong { display: block; font-size: 1.1rem; }
+    .resource span { display: block; color: var(--muted); font-size: .9rem; margin-top: .3rem; }
+    .resource:hover strong { text-decoration: underline; }
+    details { margin-top: 2rem; padding: 1.2rem 0; border-block: 1px solid var(--line); }
+    summary { cursor: pointer; font-weight: 650; }
+    details p { color: var(--muted); max-width: 85ch; }
+    footer { padding-block: 2rem; background: var(--ink); color: #c9d6e6; font-size: .8rem; }
+    footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
+    footer a { color: white; }
+    .banner img { display: block; width: 100%; height: auto; max-height: 360px; object-fit: cover; }
+    @media (max-width: 900px) {
+      .steps { grid-template-columns: 1fr 1fr; }
+      .installs { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 760px) {
+      nav { align-items: flex-start; padding-block: 1.2rem; flex-direction: column; }
+      .navlinks { gap: .6rem 1.2rem; }
+      .hero { grid-template-columns: 1fr; gap: 2.5rem; padding-block: 42px; }
+      .steps, .split, .resources { grid-template-columns: 1fr; gap: 1.5rem; }
+      .resources { gap: 0; }
+      section { padding-block: 42px; }
+      .example { padding: 1.5rem; }
+      .strip { gap: .6rem 1.5rem; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <nav class="wrap" aria-label="Main navigation">
+      <a class="brand" href="./" aria-label="VBA-PERFORMANCE home">VBA<span>-PERFORMANCE</span></a>
+      <div class="navlinks">
+        <a href="#workflow">How it works</a>
+        <a href="#measured">Measured</a>
+        <a href="#install">Install</a>
+        <a href="#documentation">Documentation</a>
+        <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE">GitHub ↗</a>
+      </div>
+    </nav>
+  </header>
+  <div class="banner">
+    <img src="assets/banner.svg" width="1280" height="360" alt="VBA-PERFORMANCE: scan, triage, fix, measure">
+  </div>
+  <main id="main">
+    <div class="wrap hero">
+      <div>
+        <div class="eyebrow">Plugin for Claude · Excel VBA · Windows desktop</div>
+        <h1>Find what makes VBA slow.<br><em>Measure the gain.</em></h1>
+        <p class="lead">VBA-PERFORMANCE is a plugin for Claude with one skill, <code>vba-performance</code>. Give it exported VBA or a macro that is slow: it scans the code, ranks the findings by how often each line runs, proposes fixes that keep the results identical, and times the old and the new version in Excel.</p>
+        <p class="lead">The scanner is a plain Python script you can also run on its own. No add-in, no dependency.</p>
+        <div class="actions">
+          <a class="button primary" href="#install">Install the plugin</a>
+          <a class="button" href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE">Explore the source ↗</a>
+          <a class="button" href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/releases/latest">Latest release ↗</a>
+        </div>
+        <p class="status">Release 1.0.0 · Plugin for claude.ai and Claude Code · Costs timed on Excel 365, 64-bit</p>
+      </div>
+      <aside class="example" aria-labelledby="example-title">
+        <div class="eyebrow">A deliberately slow macro</div>
+        <h2 id="example-title">What the checker reports</h2>
+<pre><code><span class="k">For</span> i = 2 <span class="k">To</span> Cells(Rows.Count, 1).End(xlUp).Row
+    Cells(i, 3).Value = Cells(i, 1).Value * 2
+    Buffer = Buffer &amp; Cells(i, 2).Text &amp; ","
+    <span class="k">ReDim Preserve</span> Items(i)
+    <span class="k">If</span> Cells(i, 4).Value = "" <span class="k">Then</span> Rows(i).Delete
+<span class="k">Next</span> i</code></pre>
+<pre><code><span class="h">HIGH</span>  PERF002  Excel object-model access in a loop
+<span class="h">HIGH</span>  PERF005  Rows deleted inside a loop
+<span class="h">HIGH</span>  PERF003  String built by repeated concatenation
+<span class="h">HIGH</span>  PERF004  ReDim Preserve inside a loop
+<span class="c">9 findings: 7 workbook, 2 VBA</span></code></pre>
+        <small>Output of <code>check_vba_perf.py --min-severity HIGH</code> on the test fixture, abridged. A finding is a lead, not a verdict: the skill confirms it against how often the code runs before it proposes a change.<br><a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE#see-it-work">The full output in the README ↗</a></small>
+      </aside>
+    </div>
+    <div class="wrap strip" aria-label="Project characteristics">
+      <span>Hot-path triage</span><span>Fix recipes with their traps</span><span>Every figure timed in Excel</span><span>Behavior preserving</span><span>Standard-library Python</span><span>MIT License</span>
+    </div>
+    <section class="wrap" id="workflow">
+      <div class="eyebrow">01 / From a slow macro to a measured fix</div>
+      <h2>Scan. Triage. Fix. Measure.</h2>
+      <p class="intro">Advice about VBA speed is easy to find and hard to trust. The skill follows four steps and keeps only what pays off on your code.</p>
+      <ol class="steps">
+        <li><span class="number">01</span><h3>Scan</h3><p>The checker lists every line that matches a known cost, with its rule, severity and the fix behind it.</p></li>
+        <li><span class="number">02</span><h3>Triage</h3><p>A finding in a loop that runs 100,000 times matters; the same finding in a macro that runs once does not. The skill keeps what is hot and says why it drops the rest.</p></li>
+        <li><span class="number">03</span><h3>Fix</h3><p>Each rule has a recipe and the traps that would change the result. A fix that would change behavior is proposed, never applied.</p></li>
+        <li><span class="number">04</span><h3>Measure</h3><p>The old and the new macro run in Excel, one after the other, and the medians say whether the change paid off.</p></li>
+      </ol>
+    </section>
+    <section class="tint" id="measured">
+      <div class="wrap">
+        <div class="eyebrow">02 / Measured, not guessed</div>
+        <h2>Every rule rests on a timing.</h2>
+        <p class="intro">Each cost was timed in Excel 365 (64-bit), median of five runs, with every variant checked to return the same result. A selection from the running record; ratios hold better than absolute times.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Pattern</th><th scope="col">Rule</th><th scope="col">Cost</th><th scope="col">Against the fix</th></tr></thead>
+            <tbody>
+              <tr><td>Large array passed <code>ByVal ... As Variant</code> (10,000 x 20)</td><td><code>PERF025</code></td><td>3.4 ms per call</td><td class="num">26,000x <code>ByRef</code></td></tr>
+              <tr><td><code>Debug.Print</code> on every loop pass</td><td><code>PERF020</code></td><td>0.45-1.8 ms per line</td><td class="num">10,700-24,000x</td></tr>
+              <tr><td><code>ws.UsedRange.Rows.Count</code> in a loop condition</td><td><code>PERF024</code></td><td>0.21 ms per pass</td><td class="num">7,200-10,600x</td></tr>
+              <tr><td><code>DoEvents</code> on every loop pass</td><td><code>PERF009</code></td><td>46 us per pass</td><td class="num">1,700x</td></tr>
+              <tr><td>A row deleted per loop pass (2,500 of 5,000 rows)</td><td><code>PERF005</code></td><td>0.86 ms per delete</td><td class="num">152x an array rebuild</td></tr>
+              <tr><td><code>.Select</code> then <code>ActiveCell</code> per cell, <code>ScreenUpdating</code> on</td><td><code>PERF001</code></td><td>1.6 ms per cell</td><td class="num">55x a direct write</td></tr>
+              <tr><td><code>Cells(r, c).Value</code> read and write per row</td><td><code>PERF002</code></td><td>31 us per row</td><td class="num">42-46x one block read and write</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">The figures, the machines and the raw output are in <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/blob/main/docs/RECOMMENDATIONS.md">docs/RECOMMENDATIONS.md</a>; the benchmark modules in <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/tree/main/docs/benchmarks">docs/benchmarks</a> reproduce them. The <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/wiki">project wiki</a> explains each cost and the traps that change results while optimizing.</p>
+      </div>
+    </section>
+    <section class="wrap" id="install">
+      <div class="eyebrow">03 / Install</div>
+      <h2>Install one way only.</h2>
+      <p class="intro">The claude.ai plugin already syncs to a signed-in local Claude Code, so two copies would show up as two skills. Pick one path.</p>
+      <div class="installs">
+        <article>
+          <h3>On claude.ai (recommended)</h3>
+          <p>Customize &gt; Plugins &gt; Add &gt; Add marketplace, enter this repository, turn on Sync automatically, then open the plugin and press Add.</p>
+          <pre><code>danielep71/SKILL-VBA-PERFORMANCE</code></pre>
+        </article>
+        <article>
+          <h3>From a ZIP</h3>
+          <p>Build the plugin ZIP, or take it from a release with its checksum and signature, then upload it under Plugins &gt; Add &gt; Upload plugin.</p>
+          <pre><code>python tools\build_plugin.py</code></pre>
+        </article>
+        <article>
+          <h3>Local only</h3>
+          <p>Without claude.ai, copy the skill folder into your user skills. The README has the PowerShell commands.</p>
+          <pre><code>.claude\skills\vba-performance</code></pre>
+        </article>
+      </div>
+      <p class="note">Then ask: <em>“This macro takes four minutes on 80,000 rows. Find out why and speed it up without changing the results.”</em></p>
+    </section>
+    <section class="tint" id="documentation">
+      <div class="wrap">
+        <div class="eyebrow">04 / Start with the source</div>
+        <h2>Read. Run. Reproduce.</h2>
+        <p class="intro">The checker needs only Python 3. Start with the README, then the wiki. Questions, defects and ideas go to the <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/issues">issue tracker</a>; vulnerabilities go through the private route in the <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/blob/main/SECURITY.md">security policy</a>.</p>
+        <div class="resources">
+          <a class="resource" href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE#quick-start"><strong>Quick start ↗</strong><span>The three install paths and the checker commands.</span></a>
+          <a class="resource" href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/wiki"><strong>Project wiki ↗</strong><span>The measured costs, correctness traps and the rule list.</span></a>
+          <a class="resource" href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/blob/main/docs/RECOMMENDATIONS.md"><strong>Running record ↗</strong><span>Every figure, the runs behind it and the changes it led to.</span></a>
+          <a class="resource" href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/releases"><strong>Releases ↗</strong><span>The plugin ZIP, its checksums and signatures.</span></a>
+          <a class="resource" href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/blob/main/CHANGELOG.md"><strong>Changelog ↗</strong><span>What changed in each release, and what is coming in the next.</span></a>
+          <a class="resource" href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/blob/main/CONTRIBUTING.md"><strong>Contributing ↗</strong><span>How to propose a change and how review works.</span></a>
+        </div>
+        <details>
+          <summary>What should I know before relying on a finding?</summary>
+          <p>The checker reads text, not a compiled project: it does not know types or data sizes, and it does not follow calls into helpers. Every finding is a lead to confirm, and the skill confirms it against how often the code runs. Silence a confirmed false positive with a trailing <code>'perf-ignore</code>. Costs were timed on Windows desktop Excel 365, 64-bit; absolute times differ on other machines, so rely on the ratios.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap"><span>VBA-PERFORMANCE · An independent project by <a href="https://github.com/danielep71">Daniele Penza</a></span><span><a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/blob/main/LICENSE">MIT</a> · <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/issues">Issues</a> · <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/danielep71/SKILL-VBA-PERFORMANCE/blob/main/SECURITY.md">Security</a></span></div></footer>
+</body>
+</html>

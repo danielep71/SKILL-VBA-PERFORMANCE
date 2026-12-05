@@ -592,6 +592,8 @@ def check_file(path: Path) -> list[Finding]:
             proc_state_off, proc_state_on = {}, set()
             reported_depth = False
             blocks = []
+            if AS_INTEGER.search(code):
+                add("PERF015", stmt)
             continue
         if PROC_END.match(code):
             close_procedure(stmt)
@@ -611,8 +613,6 @@ def check_file(path: Path) -> list[Finding]:
             if AS_NEW.search(body):
                 add("PERF017", stmt)
             continue
-        if procedure and AS_INTEGER.search(code) and start:
-            add("PERF015", stmt)
 
         if not procedure:
             continue
