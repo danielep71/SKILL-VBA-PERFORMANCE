@@ -10,7 +10,7 @@ pull request, never in the GitHub UI. The same catalogue is used in the owner's 
 | --- | --- |
 | Sync issue labels | Brings the live labels to the catalogue after a change to it lands on `main`, or on a manual run on `main`. Refuses to delete a label that an issue or pull request still carries, and checks the exact result. |
 | Detect issue-label drift | Compares the live labels with the catalogue every week and on demand. Read-only: it reports drift and never changes a label. |
-| CI | Runs the self-tests of both scripts on every pull request. |
+| Repository integrity (`ci.yml`, the CI) | Runs the self-tests of both scripts on every pull request. |
 
 `prune: true` removes live labels that are outside the catalogue, but only when
 nothing uses them. Preview a run with

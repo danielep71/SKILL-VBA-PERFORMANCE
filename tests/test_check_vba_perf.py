@@ -37,7 +37,8 @@ class SlowFixture(unittest.TestCase):
                          (17, "PERF009"), (21, "PERF019"), (26, "PERF006"),
                          (28, "PERF022"), (32, "PERF013"), (5, "PERF014"),
                          (5, "PERF015"), (9, "PERF017"), (10, "PERF001"),
-                         (12, "PERF021")]:
+                         (12, "PERF021"), (18, "PERF016"), (18, "PERF020"),
+                         (23, "PERF024")]:
             self.assertIn(expected, found)
 
     def test_fast_procedure_is_clean(self):
@@ -289,7 +290,25 @@ class SmallLoops(unittest.TestCase):
             "Sub A()\nFor K = 1 To 3\nCells(K, 1).Value = 1\nNext K\n"
             "End Sub\n", "PERF021"))
 
-    def test_rules_outside_loops_are_unchanged(self):
+    def test_rules_without_a_positive_case_fire_in_a_loop(self):
+        loop = "Sub A()\nFor I = 1 To N\n{}\nNext I\nEnd Sub\n"
+        for rule, line in [("PERF008", 'X = Evaluate("A1")'),
+                           ("PERF010", "Calculate"),
+                           ("PERF011", 'Set D = CreateObject("Scripting.Dictionary")'),
+                           ("PERF018", "X = IIf(I > 1, 1, 2)")]:
+            self.assertIn(rule, rules(loop.format(line)), rule)
+        self.assertIn("PERF023", rules(
+            "Sub A()\nFor I = 1 To N\nFor J = 1 To N\nFor K = 1 To N\n"
+            "X = 1\nNext K\nNext J\nNext I\nEnd Sub\n"))
+
+    def test_clipboard_with_destination_and_volatile_false_are_not_flagged(self):
+        self.assertNotIn("PERF006", rules("Sub A()\nR.Copy Destination:=D\nEnd Sub\n"))
+        self.assertNotIn("PERF013", rules(
+            "Function F()\nApplication.Volatile False\nEnd Function\n"))
+        self.assertNotIn("PERF013", rules(
+            "Function F()\nApplication.Volatile (False)\nEnd Function\n"))
+
+    def test_select_in_small_loop_keeps_high(self):
         self.assertEqual({"HIGH"}, severity_of(
             "Sub A()\nFor K = 1 To 2\nRange(\"A1\").Select\nNext K\n"
             "End Sub\n", "PERF001"))
@@ -315,6 +334,7 @@ class ExcelBenchmarkModules(unittest.TestCase):
         findings = cvp.check_file(self.MODULES / "M_PerfTimer_Test.bas")
         slow = {f.rule for f in findings if f.procedure == "M_PerfTest_Slow"}
         self.assertIn("PERF002", slow)
+        self.assertIn("PERF021", slow)
         self.assertFalse([f for f in findings
                           if f.procedure != "M_PerfTest_Slow"])
 

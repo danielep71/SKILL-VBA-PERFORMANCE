@@ -148,9 +148,11 @@ five views. The first run creates the branch.
   fallback.
 - **Activation:** the schedule runs from `main`, so a change to the workflow
   on the release branch is not active until it is integrated. After the
-  integration, the owner runs **Actions > Daily traffic export > Run workflow**
-  on `main` once and checks for a new commit on `traffic-history` with the
-  four CSV files and `data/badges/`. The badges read as invalid until then.
+  integration of a change to the workflow, and after a first setup, the owner
+  runs **Actions > Daily traffic export > Run workflow** on `main` once and
+  checks for a new commit on `traffic-history` with the four CSV files and
+  `data/badges/`. Until the first run the badges read as invalid; the first
+  run was made on 2026-12-02 and the scheduled runs follow.
 - **Key rotation:** every 90 days, at once if the key may be exposed, and when
   anyone other than the owner changes the workflow: generate a new key,
   replace the secret in `analytics`, run the workflow on `main`, then delete
@@ -167,4 +169,4 @@ and are not checked by CI:
 | --- | --- | --- |
 | Protect `main` | `main` | Require a pull request; require CI; block force pushes and deletion |
 | Protect release branches | `release/*` | Require a pull request; require CI; block force pushes and deletion |
-| Protect tags | `v*` | Block updates and deletion |
+| Protect release tags | `v*` | Block updates and deletion |

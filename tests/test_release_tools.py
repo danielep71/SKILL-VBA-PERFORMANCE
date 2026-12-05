@@ -101,6 +101,18 @@ class CheckRelease(unittest.TestCase):
         found = self.problems(GOOD, readme=README.replace("1.1.0", "1.0.0"))
         self.assertTrue(any("plugin badge" in p for p in found))
 
+    def test_link_reference_must_be_https(self):
+        found = self.problems(GOOD.replace("https://", "http://", 1))
+        self.assertTrue(any("not an https URL" in p for p in found))
+
+    def test_heading_must_be_semver(self):
+        text = changelog("## [Unreleased]", "## [1.x] - 2026-11-28")
+        self.assertTrue(any("not MAJOR.MINOR.PATCH" in p for p in self.problems(text)))
+
+    def test_plugin_without_version(self):
+        found = self.problems(GOOD, plugin=json.dumps({"name": "p"}))
+        self.assertTrue(any("no 'version' field" in p for p in found))
+
     def test_only_unreleased_accepts_any_plugin_version(self):
         self.assertEqual(self.problems(changelog("## [Unreleased]")), [])
 
@@ -168,6 +180,9 @@ class PluginIcon(unittest.TestCase):
 
     def test_not_png(self):
         self.assertIn("not a PNG", self.problems(b"\xff\xd8\xff" + bytes(40))[0])
+
+    def test_truncated_png(self):
+        self.assertIn("not a PNG", self.problems(build_plugin.PNG_SIGNATURE + b"\x00\x00")[0])
 
     def test_not_square(self):
         self.assertTrue(any("not square" in p for p in self.problems(png(1024, 768))))

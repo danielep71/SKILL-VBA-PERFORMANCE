@@ -119,9 +119,10 @@ Traps
 - Multi-area ranges (`Union`) return only the first area.
 - Formatting (`.Font`, `.Interior`, `.NumberFormat`) has no array form:
   format the whole block or whole columns in one call, or use conditional
-  formatting / a style for data-dependent formats. Measured on 2,000 rows
-  (run I): per row 0.19 s; one `Union` of every other row 0.39 s (2.1x
-  slower than per row); one call on the whole block 3.7 ms. The checker
+  formatting / a style for data-dependent formats. Measured in Excel 365,
+  64-bit, median of 5 runs: 2,000 x 6 cells, per row 0.43 s, one call on the
+  whole block 3.7 ms; every other row of 2,000, per row 0.19 s, one `Union`
+  formatted once 0.39 s (2.1x slower than per row). The checker
   still flags the rewritten line as PERF002 when a call stays inside a loop
   over runs of cells: report it as reduced, not removed.
 
@@ -168,7 +169,7 @@ Traps
 
 Deleting inside a loop shifts the sheet each time (and the loop must run
 bottom-up to stay correct). Measured on 2,500 scattered rows of 5,000
-(run I): `Rows(r).Delete` in a loop 2.1 s; one `Union` and one `Delete`
+(Excel 365, 64-bit, median of 5 runs): `Rows(r).Delete` in a loop 2.1 s; one `Union` and one `Delete`
 7.6 s (3.5x slower than the loop); `AutoFilter` and delete the visible rows
 2.2 s (about equal); rebuilding the kept rows in an array 14 ms (152x
 faster). Choose in this order:
@@ -199,6 +200,11 @@ With ThisWorkbook.Worksheets("Data").Range("A1:D100")
     ThisWorkbook.Worksheets("Out").Range("A1").Resize(.Rows.Count, .Columns.Count).Value2 = .Value2
 End With
 ```
+
+Measured on 10,000 x 5 values: the clipboard itself is not slower than
+`.Value2 =` (within 1.0 to 1.55x either way); avoid it for its side effects
+(the user's clipboard is replaced, copy mode stays on) and avoid `Select`
+with `ScreenUpdating` on.
 
 `Src.Copy Destination:=Dest` copies formats and formulas without the
 clipboard. Keep `Activate`/`Select` when the macro's purpose is to leave the
@@ -281,7 +287,7 @@ coordinates of a point, the 12 months of a year) are fine.
 ## B4. DoEvents and loop conditions
 
 - `DoEvents` keeps Excel responsive but costs per call: throttle with
-  `If Counter Mod 500 = 0 Then DoEvents`. A status-bar update
+  `If Counter Mod 1000 = 0 Then DoEvents`. A status-bar update
   (`Application.StatusBar`) per row is the same problem: throttle it too.
 - `Do While Counter <= Col.Count` re-reads `Count` every pass; `For` bounds
   are read once.

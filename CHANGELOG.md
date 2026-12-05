@@ -17,6 +17,18 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- Files brought up to date after 1.0.0 (#62): the README layout, rule table
+  and local install command, the ruleset name and the traffic-history
+  activation note in `CONTRIBUTING.md`, the issue references in
+  `docs/RECOMMENDATIONS.md`, the marketplace description, a timeout and the
+  Node version in `ci.yml`, whose workflow is now named `Repository
+  integrity` as the label workflows' comments say, and more tests for the checker and the release
+  tools. In the skill: the `PERF006` severity in a loop, the `DoEvents`
+  throttle of `patterns.md` (1000, as the hint says), the figures of A2 now
+  matched to the groups they come from, a measured note on the clipboard in
+  A5, the default `--min-severity` and the exit codes in `SKILL.md`, and the
+  order of `M_Perf_Report`'s lines in the timer's header. No rule, severity or
+  detection changes.
 - `RELEASING.md`: the maintenance audit and the post-publication checks look
   for signatures or footers that a tool appended to issues, PRs, milestones
   and release notes, and remove them (#60). Plugin content unchanged.

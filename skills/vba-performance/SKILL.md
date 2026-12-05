@@ -50,6 +50,11 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    Save the first run with `--json > before.json`: step 7 compares against
    it.
 
+   The default is `--min-severity LOW`: INFO findings (`PERF023`, and a
+   finding that a small loop lowered to INFO) need `--min-severity INFO`.
+   The exit code is 0, or 1 with `--fail-on` when a finding at that level
+   remains; a path that does not exist only prints a warning.
+
    The report groups each file's findings by category (workbook
    interaction first, then pure VBA) and by severity. `--list-rules` prints
    every rule with its category and fix. It reads text, not a
@@ -173,7 +178,7 @@ outside Excel, use `--category vba`.
 | PERF001 | MEDIUM (HIGH in loop) | `.Select` / `.Activate`; `Selection` / `ActiveCell` reads are LOW |
 | PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` ... inside a loop (in a `.frm`, only `Range(` / `Cells(`) |
 | PERF005 | HIGH | rows / cells `Delete` or `Insert` inside a loop |
-| PERF006 | MEDIUM | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard) |
+| PERF006 | MEDIUM (HIGH in a loop) | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard) |
 | PERF007 | HIGH | `VLookup` / `Match` / `CountIf` / `.Find` inside a loop |
 | PERF008 | MEDIUM | `Evaluate` / `[A1]` inside a loop |
 | PERF010 | HIGH | `Calculate` inside a loop |
