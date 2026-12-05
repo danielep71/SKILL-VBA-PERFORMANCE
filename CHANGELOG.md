@@ -21,7 +21,8 @@ entry moves out of `[Unreleased]`.
   and local install command, the ruleset name and the traffic-history
   activation note in `CONTRIBUTING.md`, the issue references in
   `docs/RECOMMENDATIONS.md`, the marketplace description, a timeout and the
-  Node version in `ci.yml`, and more tests for the checker and the release
+  Node version in `ci.yml`, whose workflow is now named `Repository
+  integrity` as the label workflows' comments say, and more tests for the checker and the release
   tools. In the skill: the `PERF006` severity in a loop, the `DoEvents`
   throttle of `patterns.md` (1000, as the hint says), the figures of A2 now
   matched to the groups they come from, a measured note on the clipboard in

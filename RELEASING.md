@@ -162,7 +162,8 @@ integrated again, and the new merge commit becomes the candidate.
 
 ### 4. Check CI on the candidate
 
-The push to `main` runs **CI** on the candidate. Every job must be green:
+The push to `main` runs the **Repository integrity** workflow (`ci.yml`, the
+CI) on the candidate. Every job must be green:
 unit tests on Python 3.11, 3.12 and 3.13, the checker on `references/`, the
 label self-tests, `tools/check_release.py` and the plugin build. Locally, on a
 clean checkout of the candidate:
@@ -183,7 +184,7 @@ python tools/build_plugin.py
 
 It writes `dist/vba-performance-plugin-X.Y.Z.zip`. The build is reproducible,
 so its SHA-256 must equal that of the artifact `vba-performance-plugin` of the
-**CI** run on the candidate (download it from the run page and unzip the
+**Repository integrity** run on the candidate (download it from the run page and unzip the
 outer archive GitHub adds). Then write the checksum file next to it:
 
 ```powershell

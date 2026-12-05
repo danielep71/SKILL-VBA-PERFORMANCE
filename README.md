@@ -168,7 +168,7 @@ updates** pulls the new version.
 python tools\build_plugin.py
 ```
 
-It writes `dist\vba-performance-plugin-<version>.zip`; the **CI** run of the
+It writes `dist\vba-performance-plugin-<version>.zip`; the **Repository integrity** run of the
 same commit has the same ZIP, byte for byte, as the artifact
 `vba-performance-plugin`, and each release carries it as an asset with its
 checksum and signature. Upload it under **Plugins > Add > Upload plugin**.

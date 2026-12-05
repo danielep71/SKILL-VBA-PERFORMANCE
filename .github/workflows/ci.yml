@@ -1,4 +1,4 @@
-name: CI
+name: Repository integrity
 
 on:
   push:
