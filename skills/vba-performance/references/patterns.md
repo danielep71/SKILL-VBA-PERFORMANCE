@@ -67,6 +67,11 @@ ErrorHandler:
 End Sub
 ```
 
+Calculation is the guard that matters. Measured on 1,000 writes feeding
+formulas, with a change handler that only counts (run J): calculation manual
+alone 3.9x, `ScreenUpdating` or `EnableEvents` off alone 1.2x each, all three
+17.5x, and one block write instead of the loop 350x.
+
 Traps
 - Setting `Calculation` fails when no workbook is open; set it after the
   workbook exists.
@@ -75,6 +80,8 @@ Traps
 - `EnableEvents = False` also silences the user's own event handlers the
   macro may rely on. Check before disabling.
 - A UDF must never change these settings (Excel ignores or errors).
+- The checker reads one procedure at a time: `PERF021` flags a loop whose
+  guards the calling procedure set. Check the callers before reporting it.
 
 ## A2. Read and write blocks as arrays
 
@@ -93,7 +100,9 @@ Next RowIndex
 Ws.Range(Ws.Cells(2, 1), Ws.Cells(LastRow, 3)).Value2 = Data
 ```
 
-Typical gain: 10x-1000x on thousands of rows.
+Measured (run I): about 30 us per row read and written cell by cell, 27 us
+of it the write; one read and one write of the block is 42-46x faster at
+1,000, 10,000 and 100,000 rows.
 
 Traps
 - `Range.Value` returns a **1-based 2-D** array `(row, column)`, even for one
@@ -117,6 +126,9 @@ Traps
   original per-cell code may have raised a type mismatch there; keep the
   same outcome.
 - Multi-area ranges (`Union`) return only the first area.
+- The checker cannot see types: a `.Value` read on a variable of a user
+  class is flagged as `PERF002` like a cell. Dismiss it after reading the
+  declaration.
 - Formatting (`.Font`, `.Interior`, `.NumberFormat`) has no array form:
   format the whole block or whole columns in one call, or use conditional
   formatting / a style for data-dependent formats. Measured in Excel 365,
@@ -151,6 +163,15 @@ For RowIndex = 1 To UBound(Data, 1)
     End If
 Next RowIndex
 ```
+
+When it pays off (run J, half the keys missing): an exact `VLookup` or
+`Match` costs about 5.5 ns per table row per lookup (12 us at 1,000 rows,
+0.55 ms at 100,000), and `.Find` 50-100x that: never `Find` in a loop.
+Building the Dictionary costs about 1.4 us per table row, so it pays off
+above about 250 lookups. On sorted keys, `Match(k, keys, 1)` followed by a
+check that the key found equals the one sought costs 15 us at any size, the
+fastest form for few lookups in a large table; one read and a binary search
+in VBA was the fastest everywhere else.
 
 Traps
 - Keep first-match semantics (`If Not .Exists`), case sensitivity
@@ -204,7 +225,7 @@ End With
 Measured on 10,000 x 5 values: the clipboard itself is not slower than
 `.Value2 =` (within 1.0 to 1.55x either way); avoid it for its side effects
 (the user's clipboard is replaced, copy mode stays on) and avoid `Select`
-with `ScreenUpdating` on.
+with `ScreenUpdating` on. `PERF006` is LOW outside loops for that reason.
 
 `Src.Copy Destination:=Dest` copies formats and formulas without the
 clipboard. Keep `Activate`/`Select` when the macro's purpose is to leave the
@@ -216,15 +237,22 @@ selection.
 - Bound ranges to the data: `Ws.Cells(Ws.Rows.Count, 1).End(xlUp).Row`,
   `CurrentRegion`, `ListObject.DataBodyRange`. `Range("A:A").Value` reads
   1,048,576 cells.
-- `Evaluate` parses a formula each call. One `Evaluate` over a whole block
-  (an array formula) can replace a loop; one per row cannot.
-- `Calculate` once after the loop, or `Ws.Range(...).Calculate` for the
-  part that matters.
+- `Evaluate` and `[A1]` parse a formula each call: about 30 us, as much as
+  a cell write, 260-290x the same calculation in VBA (run J). Read the
+  inputs once; one `Evaluate` over a whole block (an array formula) can
+  replace a loop, one per row cannot. `[A1]` and `Application.Evaluate`
+  read the active sheet: use `Ws.Evaluate` or a `Range`.
+- `Calculate` once after the loop: `Application.Calculate` per write cost
+  11x that on 2,000 formulas, and 13.5x more with 500 volatile UDF cells in
+  the workbook (run J). `Range.Calculate` recalculates only that range
+  (dependants outside it stay stale) and `Worksheet.Calculate` leaves other
+  sheets stale: use them only when nothing outside depends on the change.
 
 ## A7. UDFs
 
-- `Application.Volatile` recalculates the function on every change anywhere
-  in the workbook. Make every input an argument instead, so Excel's
+- `Application.Volatile` recalculates every cell of the function on every
+  change anywhere in the workbook: about 10 us per cell, 5 ms per write
+  with 500 cells, 103x the same UDF not volatile (run J). Make every input an argument instead, so Excel's
   dependency tree tracks it. Removing Volatile changes **when** the function
   recalculates: if it reads something not passed as an argument (another
   sheet by name, `Now`, a file), it will show stale values. Propose, don't
@@ -260,17 +288,25 @@ Csv = VBA.Join(Parts, ",") & ","
 For character-by-character building (escaping, parsing), pre-size a buffer
 with `Space$(n)` and fill it with the `Mid$` statement, then `Left$` to the
 used length. Matters from a few thousand concatenations upward; below that,
-leave it.
+leave it. Measured (run D): `S = S & X` cost 11x a buffer at 10,000
+appends and 35x at 30,000; `Join` was 1.8x the buffer and the simplest fix.
+On a 10,000-line CSV export, `Join` was 5.3x faster than `S = S & X`
+(run H).
 
 ## B2. Growing arrays
 
-`ReDim Preserve` copies the array. Size it once when the count is known
-(rows in the source block is an upper bound), and trim once at the end. When
-unknown, double the capacity when full:
+`ReDim Preserve` copies the array. Size it once to an upper bound (the rows
+of the source block), and trim once at the end. When there is none, double
+the capacity when full:
 
 ```vba
 If Used > UBound(Buffer) Then ReDim Preserve Buffer(1 To 2 * UBound(Buffer))
 ```
+
+Measured on a 1-D array, 64-bit Excel (run K): `ReDim Preserve` per item
+costs 80-420 ns per input item, 2.4-6.7x sizing once, so `PERF004` is
+MEDIUM. Doubling or chunks of 1,000 come within 1.5x of sizing once.
+Filling a `Collection` and copying it into an array is no fix: 4-6.5x.
 
 Only the **last** dimension of a multi-dimensional array can be preserved;
 build rows-as-columns or use a 1-D array per column if needed.
@@ -286,21 +322,32 @@ coordinates of a point, the 12 months of a year) are fine.
 
 ## B4. DoEvents and loop conditions
 
-- `DoEvents` keeps Excel responsive but costs per call: throttle with
-  `If Counter Mod 1000 = 0 Then DoEvents`. A status-bar update
+- `DoEvents` keeps Excel responsive but costs 46 us per call, 1,700x the
+  loop without it (run A): throttle with
+  `If Counter Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock
+  (`Timer` resets to 0 at midnight: handle the wrap). A status-bar update
   (`Application.StatusBar`) per row is the same problem: throttle it too.
 - `Do While Counter <= Col.Count` re-reads `Count` every pass; `For` bounds
   are read once.
 
 ## B5. Collections and small costs
 
-- `Col(i)` / `Col.Item(i)` on a `Collection` walks from the head: use
-  `For Each`, or copy to an array once. Keyed access `Col(Key)` is fine.
+- `Col(i)` / `Col.Item(i)` on a `Collection` walks from the head: 27 us per
+  read at 20,000 items, 520x `For Each` (run E). Use `For Each`, or copy to
+  an array once. Keyed access `Col(Key)` is fine.
 - `Dim X As Long` not `Integer`; declare every variable's type (`Dim A As
   Long, B As Long`, not `Dim A, B As Long`).
-- In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`), avoid
-  `IIf`, avoid `Dim X As New T`, avoid `Debug.Print`, and hoist
-  `CreateObject` out of the loop.
+- In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`) and
+  hoist `CreateObject` out of the loop.
+- `Debug.Print` costs 0.45-1.8 ms per line with the VBA editor open,
+  10,700-24,000x the loop without it (run K; not measured with the editor
+  closed). Behind a `Const` or `#Const` debug flag it costs nothing
+  measurable: keep debug output behind a flag, or print every 1,000 passes.
+- `IIf` costs 3.2-3.7x `If`, about 0.1 us per call (run K); replace it
+  because both branches run, side effects and errors included.
+- `Dim X As New T` has no measurable cost per call (run F); the problem is
+  correctness: every reference recreates the object, so after
+  `Set X = Nothing`, `X Is Nothing` is still `False`. Use `Dim X As T` and `Set X = New T` once.
 - `For Each` over a Collection or a Range is fast; over an array it is
   slower than an indexed `For` with `LBound`/`UBound`.
 - These rarely matter outside loops that run tens of thousands of times.

@@ -296,12 +296,15 @@ class SmallLoops(unittest.TestCase):
             self.assertEqual({"HIGH"}, self.loop(outer, inner), outer)
 
     def test_medium_and_low_rules_lower_too(self):
-        self.assertEqual({"LOW"}, severity_of(
+        self.assertEqual({"MEDIUM"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nDoEvents\nNext K\nEnd Sub\n",
             "PERF009"))
-        self.assertEqual({"INFO"}, severity_of(
+        self.assertEqual({"LOW"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nDebug.Print K\nNext K\nEnd Sub\n",
             "PERF020"))
+        self.assertEqual({"INFO"}, severity_of(
+            "Sub A()\nFor K = 1 To 3\nX = IIf(K > 1, 1, 2)\nNext K\n"
+            "End Sub\n", "PERF018"))
         self.assertEqual({"LOW"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nCells(K, 1).Value = 1\nNext K\n"
             "End Sub\n", "PERF021"))
@@ -328,6 +331,55 @@ class SmallLoops(unittest.TestCase):
         self.assertEqual({"HIGH"}, severity_of(
             "Sub A()\nFor K = 1 To 2\nRange(\"A1\").Select\nNext K\n"
             "End Sub\n", "PERF001"))
+
+
+class MeasuredSeverities(unittest.TestCase):
+    """Severities and hints set from the measurement runs (#49)."""
+    LOOP = "Sub A()\nDim I As Long\nFor I = 1 To N\n{}\nNext I\nEnd Sub\n"
+
+    # rule, severity, flagged line in a large loop, the same need met in a
+    # form that is not flagged
+    CASES = [
+        ("PERF004", "MEDIUM", "ReDim Preserve A(I)",
+         "ReDim Preserve A(1 To 2 * UBound(A))"),
+        ("PERF008", "HIGH", 'X = Evaluate("A1*2")', "X = Rate * 2"),
+        ("PERF009", "HIGH", "DoEvents", "If I Mod 1000 = 0 Then DoEvents"),
+        ("PERF019", "HIGH", "X = Col(I)", "X = Col(Key)"),
+        ("PERF020", "MEDIUM", "Debug.Print I", "Total = Total + I"),
+    ]
+
+    def test_in_loop_severities(self):
+        for rule, severity, flagged, clean in self.CASES:
+            body = self.LOOP.format(flagged)
+            if rule == "PERF019":
+                body = body.replace("To N", "To Col.Count")
+            self.assertEqual({severity}, severity_of(body, rule), rule)
+            self.assertNotIn(rule, rules(self.LOOP.format(clean)
+                                         .replace("To N", "To Col.Count")),
+                             rule)
+
+    def test_perf006_low_outside_loops_high_inside(self):
+        self.assertEqual({"LOW"}, severity_of(
+            'Sub A()\nRange("A1:B2").Copy\nEnd Sub\n', "PERF006"))
+        self.assertEqual({"HIGH"}, severity_of(
+            self.LOOP.format('Range("A1:B2").Copy'), "PERF006"))
+        self.assertNotIn("PERF006", rules(
+            'Sub A()\nRange("A1:B2").Copy Destination:=Range("D1")\n'
+            "End Sub\n"))
+
+    def test_perf013_high(self):
+        self.assertEqual({"HIGH"}, severity_of(
+            "Function F(ByVal X As Double) As Double\nApplication.Volatile\n"
+            "F = X\nEnd Function\n", "PERF013"))
+        self.assertNotIn("PERF013", rules(
+            "Function F(ByVal X As Double) As Double\nF = X\nEnd Function\n"))
+
+    def test_changed_hints_cite_their_run(self):
+        for rule in ("PERF002", "PERF003", "PERF004", "PERF006", "PERF007",
+                     "PERF008", "PERF009", "PERF010", "PERF013", "PERF017",
+                     "PERF018", "PERF019", "PERF020", "PERF021"):
+            self.assertRegex(cvp.RULES[rule][1], r"\brun [A-K]\b", rule)
+
 
 class ExcelBenchmarkModules(unittest.TestCase):
     MODULES = HERE / "modules"
@@ -455,7 +507,7 @@ class Baseline(unittest.TestCase):
 
     def test_baseline_shows_new_and_counts_fixed_and_unchanged(self):
         after = ("\n\nSub A()\nDim I As Long, S As String\nFor I = 1 To N\n"
-                 "S = S & \"x\"\nDoEvents\nNext I\nEnd Sub\n")
+                 "S = S & \"x\"\nDebug.Print I\nNext I\nEnd Sub\n")
         with tempfile.TemporaryDirectory() as folder:
             path = write_module(folder, self.BEFORE)
             _, old = run_cli(path, "--json")
@@ -465,14 +517,14 @@ class Baseline(unittest.TestCase):
             write_module(folder, after)
             code, out = run_cli(path, "--baseline", str(base),
                                 "--fail-on", "MEDIUM")
-            self.assertEqual(1, code)          # the new DoEvents is MEDIUM
-            self.assertIn("PERF009", out)
+            self.assertEqual(1, code)          # the new Debug.Print is MEDIUM
+            self.assertIn("PERF020", out)
             self.assertNotIn("PERF003", out)
             self.assertIn("1 new, 0 raised, 2 fixed, 1 unchanged", out)
             code, out = run_cli(path, "--baseline", str(base), "--json",
                                 "--fail-on", "HIGH")
             self.assertEqual(0, code)          # PERF003 is not new
-            self.assertEqual(["PERF009"], [f["rule"] for f in json.loads(out)])
+            self.assertEqual(["PERF020"], [f["rule"] for f in json.loads(out)])
 
     def test_same_file_name_in_two_folders(self):
         with tempfile.TemporaryDirectory() as folder:

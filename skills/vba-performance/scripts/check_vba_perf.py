@@ -48,17 +48,24 @@ RULES: dict[str, tuple[str, str]] = {
                 "Work on object references (Set Rng = Ws.Range(...)) instead "
                 "of selecting; Select/Activate repaint and switch context."),
     "PERF002": ("Excel object-model access inside a loop",
-                "Each Range/Cells/.Value call crosses into Excel (COM). Read "
-                "the block once into a Variant array (Arr = Rng.Value2), loop "
-                "over the array, write it back once."),
+                "Each Range/Cells/.Value call crosses into Excel (COM): "
+                "about 30 us per row read and written, 27 us of it the "
+                "write (run I). Read the block once into a Variant array "
+                "(Arr = Rng.Value2), loop over the array, write it back "
+                "once: 42-46x faster at 1,000 to 100,000 rows (run I)."),
     "PERF003": ("String built by repeated concatenation in a loop",
-                "S = S & X copies the whole string every pass (quadratic). "
-                "Collect parts in an array and VBA.Join them, or use a "
-                "pre-sized buffer with the Mid$ statement."),
+                "S = S & X copies the whole string every pass (quadratic): "
+                "11x a buffer at 10,000 appends, 35x at 30,000 (run D). "
+                "Collect parts in a String array and VBA.Join them "
+                "(simplest, 1.8x the buffer; 5.3x faster than S = S & X "
+                "on a 10,000-line export, run H), or fill a buffer that "
+                "doubles with the Mid$ statement."),
     "PERF004": ("ReDim Preserve inside a loop",
-                "Each ReDim Preserve copies the array. Size it once (upper "
-                "bound known), or grow geometrically (double) and trim once "
-                "at the end."),
+                "Each ReDim Preserve copies the array: 80-420 ns per input "
+                "item, 2.4-6.7x sizing once (run K, 1-D, 64-bit). Size it "
+                "to an upper bound (the rows of the source) and trim once "
+                "at the end; when there is none, double the capacity. A "
+                "Collection filled then copied is no fix (4-6.5x, run K)."),
     "PERF005": ("Rows/cells deleted or inserted inside a loop",
                 "Each Delete/Insert shifts the sheet and recalculates. For "
                 "an isolated block of values, rebuild the kept rows in an "
@@ -66,22 +73,41 @@ RULES: dict[str, tuple[str, str]] = {
                 "one block and delete it once. A Union of many scattered "
                 "rows is slower than the loop."),
     "PERF006": ("Clipboard copy / paste",
-                "Copy/PasteSpecial go through the clipboard. For values use "
-                "Dest.Value2 = Src.Value2 (same size); for formats use "
-                "Src.Copy Destination:=Dest."),
+                "Copy/PasteSpecial go through the clipboard. No speed cost "
+                "measured: within 1.0-1.55x of Dest.Value2 = Src.Value2 on "
+                "10,000 x 5 values (run I). Avoid it for its side effects: "
+                "it replaces the user's clipboard, leaves CutCopyMode on, "
+                "and fails when another program holds the clipboard. For "
+                "values use Dest.Value2 = Src.Value2 (same size); for "
+                "formats Src.Copy Destination:=Dest, the fastest form."),
     "PERF007": ("Lookup repeated inside a loop",
-                "VLookup/Match/Find/CountIf per row is O(rows x table). Load "
-                "the table once into a Scripting.Dictionary (key -> row or "
-                "value) and look up in memory."),
+                "An exact VLookup/Match scans the table on every call: "
+                "about 5.5 ns per table row (12 us at 1,000 rows), and "
+                ".Find 50-100x that (run J); never Find in a loop. Above "
+                "about 250 lookups, read the table once into a "
+                "Scripting.Dictionary (build 1.4 us per row) or a sorted "
+                "array with a binary search; on sorted keys, "
+                "Match(k, keys, 1) and check the key found (15 us at any "
+                "size, run J)."),
     "PERF008": ("Evaluate / [A1] shorthand inside a loop",
-                "Evaluate parses a formula string on every call. Compute in "
-                "VBA or evaluate once over the whole block."),
+                "Evaluate and [A1] parse a formula on every call: about "
+                "30 us, as much as a cell write, 260-290x the same "
+                "calculation in VBA (run J). Read the inputs once into "
+                "variables or an array, or evaluate once over the whole "
+                "block. [A1] and Application.Evaluate read the active "
+                "sheet: use Ws.Evaluate or a Range."),
     "PERF009": ("DoEvents on every iteration",
-                "DoEvents yields to Windows each pass. Throttle it: "
-                "If Counter Mod 1000 = 0 Then DoEvents."),
+                "DoEvents yields to Windows on every pass: 46 us a call, "
+                "1,700x the loop without it (run A). Throttle it: "
+                "If Counter Mod 1000 = 0 Then DoEvents, or every 0.1 s by "
+                "a clock (Timer resets to 0 at midnight: handle the wrap)."),
     "PERF010": ("Calculate inside a loop",
-                "Recalculating per iteration multiplies the cost. Calculate "
-                "once after the loop, or restrict to the range that needs it."),
+                "Application.Calculate per write cost 11x one Calculate "
+                "after the loop on 2,000 formulas, and 13.5x more with 500 "
+                "volatile UDF cells in the workbook (run J). Calculate once "
+                "after the loop. Range.Calculate leaves dependants outside "
+                "the range stale, Worksheet.Calculate leaves other sheets "
+                "stale (run J)."),
     "PERF011": ("Object created inside a loop",
                 "CreateObject/New per iteration allocates each pass. Create "
                 "once before the loop and reset (e.g. Dict.RemoveAll) if "
@@ -92,10 +118,12 @@ RULES: dict[str, tuple[str, str]] = {
                 "CurrentRegion, a ListObject). Formatting a whole column "
                 "(.ColumnWidth, .AutoFit, ...) is one call and not flagged."),
     "PERF013": ("Volatile UDF",
-                "Application.Volatile recalculates the function on every "
-                "change anywhere in the workbook. Pass every input as an "
-                "argument and drop Volatile unless the result really depends "
-                "on something Excel cannot see."),
+                "Application.Volatile recalculates every cell of the "
+                "function on every change anywhere in the workbook: about "
+                "10 us per cell, 5 ms per write with 500 cells, 103x the "
+                "same UDF not volatile (run J). Pass every input as an "
+                "argument and drop Volatile unless the result really "
+                "depends on something Excel cannot see."),
     "PERF014": ("Implicit Variant declaration",
                 "In 'Dim A, B As Long' only B is Long; A is Variant. Declare "
                 "the type of every variable (Variants are slower and hide "
@@ -109,22 +137,33 @@ RULES: dict[str, tuple[str, str]] = {
                 "(VBA.Mid$, VBA.Trim$) return String and avoid a conversion "
                 "per call."),
     "PERF017": ("Dim ... As New (auto-instancing)",
-                "Every use of an auto-instancing variable checks whether it "
-                "is Nothing first. Dim X As T, then Set X = New T once."),
+                "No measurable cost per call (run F): the cost is "
+                "correctness. Every reference recreates the object, so "
+                "after Set X = Nothing, X Is Nothing is False. Dim X As T, "
+                "then Set X = New T once."),
     "PERF018": ("IIf inside a loop",
-                "IIf evaluates both branches and returns Variant. Use "
-                "If ... Then ... Else in hot loops."),
+                "IIf costs 3.2-3.7x If, about 0.1 us per call, and returns "
+                "a Variant (run K). The stronger reason: both branches "
+                "run, side effects and errors included (IIf(Y = 0, 0, "
+                "1 / Y) raised error 11 with Y = 0, run K). Use "
+                "If ... Then ... Else."),
     "PERF019": ("Collection read by index inside a For loop",
                 "Col(i) / Col.Item(i) walks the linked list from the start "
-                "(O(n) per read, O(n^2) per loop). Use For Each, or copy to "
-                "an array."),
+                "(O(n) per read, O(n^2) per loop): 27 us per read at "
+                "20,000 items, 520x For Each (run E). Use For Each, or copy "
+                "to an array."),
     "PERF020": ("Debug.Print inside a loop",
-                "Writing to the Immediate window per pass is slow and the "
-                "window truncates at ~200 lines. Log once, or behind a flag."),
+                "Each line written to the Immediate window costs 0.45-1.8 "
+                "ms with the VBA editor open, 10,700-24,000x the loop "
+                "without it (run K; not measured with the editor closed). "
+                "Remove it, keep it behind a Const or #Const debug flag "
+                "(no measured cost, run K), or print every 1,000 passes."),
     "PERF021": ("Sheet writes in a loop without an application-state guard",
-                "Set ScreenUpdating = False, Calculation = "
-                "xlCalculationManual and EnableEvents = False before the "
-                "loop, and restore all three on the exit AND error paths."),
+                "Set Calculation = xlCalculationManual first (3.9x alone), "
+                "then ScreenUpdating = False and EnableEvents = False "
+                "(1.2x each); all three gave 17.5x on 1,000 writes feeding "
+                "formulas, one block write 350x (run J). Restore all three "
+                "on the exit AND error paths."),
     "PERF022": ("Application state changed but not restored",
                 "ScreenUpdating/Calculation/EnableEvents is turned off but "
                 "no restore was found anywhere in the module. Restore on the clean "
@@ -146,12 +185,12 @@ RULES: dict[str, tuple[str, str]] = {
 
 DEFAULT_SEVERITY = {
     "PERF001": "MEDIUM", "PERF002": "HIGH", "PERF003": "HIGH",
-    "PERF004": "HIGH", "PERF005": "HIGH", "PERF006": "MEDIUM",
-    "PERF007": "HIGH", "PERF008": "MEDIUM", "PERF009": "MEDIUM",
+    "PERF004": "MEDIUM", "PERF005": "HIGH", "PERF006": "LOW",
+    "PERF007": "HIGH", "PERF008": "HIGH", "PERF009": "HIGH",
     "PERF010": "HIGH", "PERF011": "LOW", "PERF012": "MEDIUM",
-    "PERF013": "MEDIUM", "PERF014": "LOW", "PERF015": "LOW",
+    "PERF013": "HIGH", "PERF014": "LOW", "PERF015": "LOW",
     "PERF016": "LOW", "PERF017": "LOW", "PERF018": "LOW",
-    "PERF019": "MEDIUM", "PERF020": "LOW", "PERF021": "MEDIUM",
+    "PERF019": "HIGH", "PERF020": "MEDIUM", "PERF021": "MEDIUM",
     "PERF022": "MEDIUM", "PERF023": "INFO", "PERF024": "LOW",
     "PERF025": "LOW",
 }
