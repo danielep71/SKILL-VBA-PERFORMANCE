@@ -15,6 +15,8 @@ entry moves out of `[Unreleased]`.
   plugin ZIP; the build stops if the icon is missing, not square, outside
   512 to 2048 px or not under 2 MB (#60).
 
+- Project website for GitHub Pages: `docs/index.html` with its sitemap, social preview image and `docs/WEBSITE.md` on publishing and upkeep (#71). The plugin ZIP is byte-identical.
+
 ### Changed
 
 - Files brought up to date after 1.0.0 (#62): the README layout, rule table

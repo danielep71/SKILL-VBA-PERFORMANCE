@@ -306,7 +306,9 @@ vba-performance/
 │       └── scripts/
 │           └── check_vba_perf.py   🔍 static checker
 ├── docs/
-│   ├── assets/banner.svg           🖼️ the banner at the top of this page
+│   ├── assets/                     🖼️ the banner at the top of this page, the website's social preview
+│   ├── index.html                  🌐 the project website (GitHub Pages)
+│   ├── WEBSITE.md                  🌐 how the website is published and kept
 │   ├── RECOMMENDATIONS.md          📊 what was measured in Excel (runs A-K) and what it changes
 │   ├── benchmarks/                 🏁 the M_BookBench modules and their result files
 │   ├── release-audits/             🔎 one report per release
@@ -347,6 +349,7 @@ vba-performance/
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch model and how a change lands |
 | [`RELEASING.md`](RELEASING.md) | How a version is released, checked and signed |
 | [`docs/ISSUE_LABELS.md`](docs/ISSUE_LABELS.md) | Issue priorities and labels |
+| [`docs/WEBSITE.md`](docs/WEBSITE.md) | The GitHub Pages landing page: publishing and maintenance |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability |
 
 ---
