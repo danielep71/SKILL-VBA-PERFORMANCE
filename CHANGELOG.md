@@ -8,6 +8,13 @@ entry moves out of `[Unreleased]`.
 
 ## [Unreleased]
 
+### Added
+
+- Listing icon for the claude.ai plugin directory: `.claude-plugin/icon.png`
+  (1024 x 1024 PNG), named by `icon` in `plugin.json` and shipped in the
+  plugin ZIP; the build stops if the icon is missing, not square, outside
+  512 to 2048 px or not under 2 MB (#60).
+
 ### Changed
 
 - Exported VBA is stored with CRLF in the repository: `.gitattributes` marks
