@@ -101,6 +101,22 @@ class Rules(unittest.TestCase):
             "Private mA As Long, mB As String\nSub A()\n"
             "Dim X As Long, Y() As Double, Z$\nEnd Sub\n"))
 
+    def test_integer_in_a_header_is_reported_once(self):
+        found = [f for f in scan(
+            "Public Function F(ByVal X As Integer) As Integer\nF = X\n"
+            "End Function\n") if f.rule == "PERF015"]
+        self.assertEqual([3], [f.line for f in found])
+
+    def test_integer_parameter_or_return_type_alone_is_reported(self):
+        self.assertIn("PERF015", rules(
+            "Sub A(ByVal X As Integer)\nEnd Sub\n"))
+        self.assertIn("PERF015", rules(
+            "Function F() As Integer\nF = 1\nEnd Function\n"))
+
+    def test_long_in_a_header_is_clean(self):
+        self.assertNotIn("PERF015", rules(
+            "Function F(ByVal X As Long) As Long\nF = X\nEnd Function\n"))
+
     def test_string_dollar_functions_clean(self):
         self.assertNotIn("PERF016", rules(
             "Sub A()\nDim I As Long, S As String\nFor I = 1 To 3\n"

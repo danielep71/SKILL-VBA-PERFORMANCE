@@ -59,6 +59,12 @@ entry moves out of `[Unreleased]`.
   current status in `RELEASING.md` and Dependabot's `target-branch` (#56).
   Plugin content unchanged.
 
+### Fixed
+
+- `check_vba_perf.py` now reports `PERF015` (`As Integer`) on a procedure
+  header, for a parameter and for the return type, as `SKILL.md` says; only
+  `Dim` was reported before. The dead branch that never ran is removed (#63).
+
 ## [1.0.0] - 2026-12-05
 
 First tagged release. Plugin 1.0.0 has been installed from `main` through
