@@ -140,9 +140,11 @@ RULES: dict[str, tuple[str, str]] = {
                 "argument and drop Volatile unless the result really "
                 "depends on something Excel cannot see."),
     "PERF014": ("Implicit Variant declaration",
-                "In 'Dim A, B As Long' only B is Long; A is Variant. Declare "
-                "the type of every variable (Variants are slower and hide "
-                "type errors)."),
+                "In 'Dim A, B As Long' only B is Long; A is Variant, and so "
+                "is a parameter or a Function result with no As clause. "
+                "Declare the type of every variable, parameter and result "
+                "(Variants are slower and hide type errors). A name covered "
+                "by DefLng, DefStr... is not flagged."),
     "PERF015": ("Integer instead of Long",
                 "Integer gives no speed gain on 32/64-bit VBA (it is widened "
                 "to Long) and overflows at 32,767 - a real risk for row "
@@ -245,6 +247,29 @@ RULES: dict[str, tuple[str, str]] = {
                 "cut silently. For files above a few MB, read the bytes "
                 "and decode them with MultiByteToWideChar (CP_UTF8, "
                 "MB_ERR_INVALID_CHARS), checking its result."),
+    "PERF032": ("Declare not safe on 64-bit Office",
+                "Without PtrSafe a Declare does not compile on 64-bit "
+                "Office (HIGH). A handle, pointer or address passed ByVal "
+                "As Long (hWnd, hProcess, lpBuffer) is cut to 32 bits and "
+                "can crash Excel (MEDIUM): declare it LongPtr, keep plain "
+                "counts and flags Long. A Declare in the #Else branch of "
+                "#If VBA7 or #If Win64 is not flagged."),
+    "PERF033": ("CopyMemory with a 32-bit size or offset",
+                "A length of 4 or an offset such as VarPtr(X) + 8 assumes "
+                "4-byte pointers; on 64-bit Office the copy reads or writes "
+                "the wrong memory and can crash Excel. Write the length as "
+                "LenB(X) and take pointer sizes from #If Win64; swap "
+                "indices instead of string pointers (300x faster, run G)."),
+    "PERF034": ("End in a procedure that turns Excel state off",
+                "End stops all code at once: the restore of ScreenUpdating, "
+                "EnableEvents or Calculation never runs, and module "
+                "variables are cleared. Leave through the cleanup label "
+                "(GoTo CleanExit, Exit Sub after the restore)."),
+    "PERF035": ("Module without Option Explicit",
+                "Without Option Explicit a mistyped name is a new Variant: "
+                "slower and a silent bug. Add Option Explicit at the top "
+                "of every module (Tools > Options > Require Variable "
+                "Declaration adds it to new modules)."),
 }
 
 DEFAULT_SEVERITY = {
@@ -258,7 +283,8 @@ DEFAULT_SEVERITY = {
     "PERF022": "MEDIUM", "PERF023": "INFO", "PERF024": "LOW",
     "PERF025": "LOW", "PERF026": "MEDIUM", "PERF027": "LOW",
     "PERF028": "MEDIUM", "PERF029": "LOW", "PERF030": "MEDIUM",
-    "PERF031": "LOW",
+    "PERF031": "LOW", "PERF032": "HIGH", "PERF033": "MEDIUM",
+    "PERF034": "HIGH", "PERF035": "LOW",
 }
 
 # Rules that report a statement because it runs inside a loop. Their
@@ -278,6 +304,7 @@ CATEGORIES = ("workbook", "vba")
 WORKBOOK_RULES = {
     "PERF001", "PERF002", "PERF005", "PERF006", "PERF007", "PERF008",
     "PERF010", "PERF012", "PERF013", "PERF021", "PERF022", "PERF030",
+    "PERF034",
 }
 CATEGORY = {rule: "workbook" if rule in WORKBOOK_RULES else "vba"
             for rule in RULES}
@@ -468,7 +495,9 @@ ELEMENT_WRITE = re.compile(r"^(?:Let\s+)?(\w+)\s*\(([^=]*)\)\s*=", I)
 DATE_FORMAT_CALL = re.compile(
     r"(?<![\w.])(?:VBA\.)?(?:DateDiff|DatePart|Format\$?)\s*\(", I)
 STATUS_BAR = re.compile(r"\.StatusBar\s*=(?!\s*False\b)", I)
-CHARSET = re.compile(r'(?:(?<![\w.])(\w+))?\.Charset\s*=\s*"([^"]*)"', I)
+# A string literal is matched first, so text inside one is skipped.
+CHARSET = re.compile(
+    r'"[^"]*"|(?:(?<![\w.])(\w+))?\.Charset\s*=\s*"([^"]*)"', I)
 UTF8 = re.compile(r"^utf-?8$", I)
 READ_TEXT = re.compile(r"(?:(?<![\w.])(\w+))?\.ReadText\b", I)
 WITH_START = re.compile(r"^With\s+(.+)$", I)
@@ -502,8 +531,31 @@ THROTTLE = re.compile(
     r"\bMod\b|\bGetInputState\s*\(|\bTimer\b|\bGetTickCount\w*\s*\(|"
     r"\btimeGetTime\s*\(", I)
 INLINE_IF = re.compile(r"^If\b(.*?)\bThen\s+(?=\S)", I)
-COND_IF = re.compile(r"^#If\b", I)
+COND_IF = re.compile(r"^#If\b(.*?)(?:\bThen\b.*)?$", I)
+COND_ELSEIF = re.compile(r"^#ElseIf\b(.*?)(?:\bThen\b.*)?$", I)
+COND_ELSE = re.compile(r"^#Else\b", I)
 COND_END = re.compile(r"^#End\s*If\b", I)
+# PERF032: the 64-bit constants, and a branch that runs only without them.
+BITNESS = re.compile(r"\b(?:VBA7|Win64)\b", I)
+NOT_BITNESS = re.compile(r"\bNot\s+(?:VBA7|Win64)\b", I)
+PTR_SAFE = re.compile(r"\bDeclare\s+PtrSafe\b", I)
+LONG_PARAM = re.compile(
+    r"^(?:Optional\s+)?ByVal\s+(\w+)\s+As\s+Long\b(?!\w)", I)
+# Hungarian handle and pointer names (as written: hWnd, lpBuffer, pData).
+HANDLE_NAME = re.compile(
+    r"^(?:h[A-Z0-9]|hwnd$|hdc$|lp[A-Z]|p[A-Z]|ptr|addr)|"
+    r"(?:Handle|Pointer|Address|Ptr)$")
+COPY_MEMORY_NAMES = {"copymemory", "rtlmovememory", "movememory"}
+COPY_ALIAS = re.compile(r'\bAlias\s+"RtlMoveMemory"', I)
+CALL_ARGS = re.compile(r"^(?:Call\s+)?(\w+)\s*(?:\((.*)\)|\s(.*))?$", I)
+LITERAL_FOUR = re.compile(r"^4[&]?$")
+POINTER_OFFSET = re.compile(
+    r"\b(?:VarPtr|ObjPtr|VarPtrArray)\s*\(\s*\w+\s*\)\s*\+\s*\d", I)
+END_STATEMENT = re.compile(r"(?:^|\bThen\s+|\bElse\s+)End\s*$", I)
+OPTION_EXPLICIT = re.compile(r"^Option\s+Explicit\b", I)
+DEF_TYPE = re.compile(
+    r"^Def(Bool|Byte|Int|Lng|LngLng|LngPtr|Cur|Sng|Dbl|Dec|Date|Str|Obj|"
+    r"Var)\s+(.+)$", I)
 # Any other WorksheetFunction call in a loop (PERF007 MEDIUM, R5).
 WORKSHEET_FUNCTION = re.compile(r"\bWorksheetFunction\s*\.\s*\w+", I)
 # Worksheet functions take a whole column at no extra cost (run I); these
@@ -643,6 +695,48 @@ def is_small_loop(code: str) -> bool:
     return False
 
 
+def def_letters(spec: str) -> set[str]:
+    """Lower-case letters named by a DefXxx list such as 'A-C, X'."""
+    letters = set()
+    for part in spec.split(","):
+        bounds = [b.strip().lower() for b in part.split("-")]
+        if len(bounds) == 2 and len(bounds[0]) == len(bounds[1]) == 1:
+            letters.update(chr(c) for c in range(ord(bounds[0]),
+                                                 ord(bounds[1]) + 1))
+        elif len(bounds) == 1 and len(bounds[0]) == 1:
+            letters.add(bounds[0])
+    return letters
+
+
+def untyped_signature(header: str) -> list[str]:
+    """A Sub/Function/Property header with an untyped parameter (not
+    ParamArray, no type suffix), or a Function / Property Get with no
+    result type."""
+    start = PROC_START.match(header)
+    if not start:
+        return []
+    names = []
+    open_index = header.find("(", start.end())
+    inside = parenthesized(header, open_index) if open_index >= 0 else None
+    for param in split_top_level(inside or ""):
+        param = re.sub(r"\s*=.*$", "", param.strip())
+        if not param or re.search(r"\bAs\b", param, I) or re.match(
+                r"ParamArray\b", param, I):
+            continue
+        match = re.match(r"(?:(?:Optional|ByVal|ByRef)\s+)*(\w+)([%&!#@$])?",
+                         param, I)
+        if match and not match.group(2):
+            names.append(match.group(1))
+    kind = re.sub(r"\s+", "", start.group(1).lower())
+    if kind in ("function", "propertyget") and \
+            header[start.end():start.end() + 1] not in "%&!#@$":
+        tail = header[open_index + len(inside or "") + 2:] \
+            if open_index >= 0 and inside is not None else ""
+        if not re.search(r"\bAs\b", tail, I):
+            names.append(start.group(2))
+    return names
+
+
 def lowered(severity: str) -> str:
     return SEVERITIES[max(0, SEVERITIES.index(severity) - 1)]
 
@@ -776,6 +870,19 @@ def check_file(path: Path) -> list[Finding]:
     reported_depth = False
     blocks: list[str] = []     # conditions of the open If / Select blocks
     cond_depth = 0             # open #If blocks
+    # One frame per open #If: (the branch's condition, the conditions of
+    # the branches before it, which are false in this one).
+    cond_frames: list[tuple[str, list[str]]] = []
+    typed_letters: set[str] = set()   # first letters a DefXxx types
+    for st in statements:
+        deftype = DEF_TYPE.match(st.text.strip())
+        if deftype and deftype.group(1).lower() != "var":
+            typed_letters |= def_letters(deftype.group(2))
+    copy_apis = set(COPY_MEMORY_NAMES) | {
+        match.group(1).lower() for match, st in (
+            (DECLARE_NAME.match(st.text.strip()), st) for st in statements)
+        if match and COPY_ALIAS.search(st.raw)}
+    proc_ends: list[Statement] = []   # End statements in this procedure
     inline_if_line = 0         # line of the last single-line If ... Then x
     inline_if_condition = ""
     inline_else = False        # Else seen on that line
@@ -822,8 +929,9 @@ def check_file(path: Path) -> list[Finding]:
                 add("PERF004", stmt, severity)
         # PERF028: Join of an array this loop fills, at its counter or at an
         # index it steps (N = N + 1: Parts(N) = X).
-        steps = loop.stepped | ({loop.counter.lower()} if loop.counter
-                                else set())
+        # An index also reset in the loop (N = 0 on each row) is bounded.
+        steps = (loop.stepped - loop.reassigned) | (
+            {loop.counter.lower()} if loop.counter else set())
         filled = {array for array, index in loop.writes
                   if steps & {word.lower()
                               for word in re.findall(r"\w+", index)}}
@@ -847,6 +955,23 @@ def check_file(path: Path) -> list[Finding]:
         for key, off_stmt in proc_state_off.items():
             state_off.append((key, off_stmt, procedure))
         state_on.update(proc_state_on)
+        # PERF034: End skips the restore of the state this procedure set.
+        if proc_state_off:
+            for end_stmt in proc_ends:
+                add("PERF034", end_stmt)
+        proc_ends.clear()
+
+    def legacy_branch() -> bool:
+        """Inside a #If branch that runs only without VBA7 or Win64."""
+        return any(NOT_BITNESS.search(condition) or any(
+            BITNESS.search(prior) and not NOT_BITNESS.search(prior)
+            for prior in priors) for condition, priors in cond_frames)
+
+    # PERF035: Option Explicit anywhere in the module.
+    first = next((st for st in statements if st.text.strip()), None)
+    if first and not any(OPTION_EXPLICIT.match(st.text.strip())
+                         for st in statements):
+        add("PERF035", first)
 
     for stmt in statements:
         code = stmt.text.strip()
@@ -872,6 +997,9 @@ def check_file(path: Path) -> list[Finding]:
             withs = []
             if AS_INTEGER.search(code):
                 add("PERF015", stmt)
+            if [name for name in untyped_signature(code)
+                    if name[0].lower() not in typed_letters]:
+                add("PERF014", stmt)
             continue
         if PROC_END.match(code):
             close_procedure(stmt)
@@ -883,9 +1011,34 @@ def check_file(path: Path) -> list[Finding]:
         # Conditional compilation (#If ... #End If)
         if COND_IF.match(code):
             cond_depth += 1
+            cond_frames.append((COND_IF.match(code).group(1), []))
+            continue
+        if (COND_ELSEIF.match(code) or COND_ELSE.match(code)) and cond_frames:
+            condition, priors = cond_frames[-1]
+            elseif = COND_ELSEIF.match(code)
+            cond_frames[-1] = (elseif.group(1) if elseif else "",
+                               priors + [condition])
             continue
         if COND_END.match(code):
             cond_depth = max(0, cond_depth - 1)
+            if cond_frames:
+                cond_frames.pop()
+            continue
+
+        # PERF032: a Declare that 64-bit Office cannot run safely.
+        if DECLARE_NAME.match(code):
+            if not legacy_branch():
+                if not PTR_SAFE.search(code):
+                    add("PERF032", stmt, "HIGH")
+                else:
+                    open_index = code.find("(")
+                    params = parenthesized(code, open_index) \
+                        if open_index >= 0 else None
+                    if any(LONG_PARAM.match(param.strip()) and
+                           HANDLE_NAME.search(
+                               LONG_PARAM.match(param.strip()).group(1))
+                           for param in split_top_level(params or "")):
+                        add("PERF032", stmt, "MEDIUM")
             continue
 
         # Declarations (module level and inside procedures)
@@ -894,7 +1047,8 @@ def check_file(path: Path) -> list[Finding]:
             body = declaration.group(1)
             (proc_types if procedure else module_types).update(
                 declared_types(body))
-            if declared_names_without_type(body):
+            if [name for name in declared_names_without_type(body)
+                    if name[0].lower() not in typed_letters]:
                 add("PERF014", stmt)
             if AS_INTEGER.search(body):
                 add("PERF015", stmt)
@@ -992,6 +1146,17 @@ def check_file(path: Path) -> list[Finding]:
             reported_depth = True
 
         # Rules that apply anywhere in a procedure
+        # PERF034: End (the statement, not End If / End Sub).
+        if END_STATEMENT.search(code):
+            proc_ends.append(stmt)
+        # PERF033: CopyMemory with a 4-byte length or a fixed pointer offset.
+        call = CALL_ARGS.match(re.split(r"\bElse\b", INLINE_IF.sub(
+            "", code), maxsplit=1, flags=I)[0].strip())
+        if call and call.group(1).lower() in copy_apis:
+            args = split_top_level(call.group(2) or call.group(3) or "")
+            if (len(args) == 3 and LITERAL_FOUR.match(args[2].strip())) \
+                    or any(POINTER_OFFSET.search(arg) for arg in args):
+                add("PERF033", stmt)
         if SELECT_ACTIVATE.search(code):
             add("PERF001", stmt, "HIGH" if in_loop else None)
         elif SELECTION_READ.search(code):
@@ -1033,10 +1198,10 @@ def check_file(path: Path) -> list[Finding]:
                          else f"with@{stmt.line}")
         elif WITH_END.match(code) and withs:
             withs.pop()
-        charset = CHARSET.search(stmt.raw)
-        if charset:
-            charsets[stream(charset.group(1))] = bool(
-                UTF8.match(charset.group(2).strip()))
+        for charset in CHARSET.finditer(stmt.raw):
+            if charset.group(2) is not None:
+                charsets[stream(charset.group(1))] = bool(
+                    UTF8.match(charset.group(2).strip()))
         reading = READ_TEXT.search(code)
         if reading and charsets.get(stream(reading.group(1))):
             add("PERF031", stmt)
@@ -1256,9 +1421,14 @@ def check_file(path: Path) -> list[Finding]:
                     levels = []
                     if DOTTED_COUNT.search(code):
                         levels.append("LOW")
-                    for count in COUNT_ON.finditer(code):
-                        kind = proc_types.get(count.group(1).lower()) or \
-                            module_types.get(count.group(1).lower(), "")
+                    counted = [m.group(1) for m in COUNT_ON.finditer(code)]
+                    # .Count of the With receiver (Do While I < .Count).
+                    if withs and not withs[-1].startswith("with@"):
+                        counted += [withs[-1] for _ in re.finditer(
+                            r"(?:^|(?<=[\s(,=<>]))\.Count\b", code, I)]
+                    for name in counted:
+                        kind = proc_types.get(name.lower()) or \
+                            module_types.get(name.lower(), "")
                         if kind == "object":
                             levels.append("MEDIUM")
                         elif kind != "collection":
@@ -1275,7 +1445,7 @@ def check_file(path: Path) -> list[Finding]:
                 r"(?<![\w.])(\w+)\s*\.\s*(\w+)", code)]
             if withs and not withs[-1].startswith("with@"):
                 members += [(withs[-1], m.group(1)) for m in re.finditer(
-                    r"(?:^|(?<=[\s(,=]))\.(\w+)", code)]
+                    r"(?:^|(?<=[\s(,=<>]))\.(\w+)", code)]
             for receiver, member_name in members:
                 name = receiver.lower()
                 if condition_each_pass and member_name.lower() == "count":

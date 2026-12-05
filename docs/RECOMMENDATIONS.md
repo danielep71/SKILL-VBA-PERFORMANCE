@@ -509,7 +509,7 @@ or carry a risk larger than the gain.
 | `PERF019` to HIGH: `col(i)` in a counted loop measured 520x `For Each` at 20,000 items | S2 | #49, done in v1.1.0 |
 | New rule: method or property access on a variable declared `As Object` inside a loop (MEDIUM), hint to declare the class or library type | R14 | #50, done in v1.1.0 (`PERF026`) |
 | New rule: a call to a `Declare`d function inside a loop (LOW; MEDIUM for `Sleep` or `DoEvents` polling), hint to call once outside the loop | R15 | #50, done in v1.1.0 (`PERF027`) |
-| New rule: `Declare` without `PtrSafe`, or a handle or pointer parameter typed `Long` under `#If VBA7` | traps | v1.1.0, #50 |
+| New rule: `Declare` without `PtrSafe`, or a handle or pointer parameter typed `Long` under `#If VBA7` | traps | #50, done in v1.1.0 (`PERF032`) |
 | `patterns.md`: `CopyMemory` for large repeated block moves in numeric arrays, with the 64-bit rules and the 100-element break-even | `CopyMemory` section | v1.1.0, #51 |
 | `PERF017` hint: the cost of `As New` is correctness, not speed (no measurable cost per call) | traps | #49, done in v1.1.0 |
 | Known limit to document: `PERF002` flags `.Value` on a variable of a user class, since the checker cannot see types | run F module | #49, done in v1.1.0 |
@@ -524,15 +524,15 @@ or carry a risk larger than the gain.
 | New LOW rule: `ReadText` of an `ADODB.Stream` opened with a UTF-8 charset, hint to read the bytes and call `MultiByteToWideChar` for files above a few MB | run H | #50, done in v1.1.0 (`PERF031`) |
 | New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, #50 |
 | New rule: `Join(` inside a loop | traps, R2 | #50, done in v1.1.0 (`PERF028`) |
-| New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | v1.1.0, #50 |
+| New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | #50, done in v1.1.0 (`PERF033`) |
 | `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | v1.1.0, #51 |
 | `Application.Run` target must be a `Public Sub` | | #13 |
 | `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention a clock-based variant in the hint | R3 | #49, done in v1.1.0 |
 | `PERF007` to cover any `WorksheetFunction.*` in a loop (MEDIUM) | R5 | #49, done in v1.1.0 |
 | New LOW rule: `DateDiff`, `DatePart`, `Format$` inside a loop, with the direct forms as the hint | R8 | #50, done in v1.1.0 (`PERF029`) |
 | `PERF018` to cover `Choose` and `Switch` | R10, traps | #49, done in v1.1.0 |
-| New rule: `End` in a procedure that turns Excel state off | traps | v1.1.0, #50 |
-| New rule: module without `Option Explicit`; `PERF014` to cover untyped parameters and `Function` results, and to honour `DefXxx` | | v1.1.0, #50 |
+| New rule: `End` in a procedure that turns Excel state off | traps | #50, done in v1.1.0 (`PERF034`) |
+| New rule: module without `Option Explicit`; `PERF014` to cover untyped parameters and `Function` results, and to honour `DefXxx` | | #50, done in v1.1.0 (`PERF035`, `PERF014`) |
 | `patterns.md` B6: the measured figures for R1, R6, R9, R13 | R1-R13 | #11 for R1; the rest in v1.1.0, #51 |
 | `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | v1.1.0, #51 |
 | `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, #51 |

@@ -8,7 +8,7 @@ any VBA host). Within each part, sections follow the order of impact.
 Contents
 
 Part A - Workbook interaction (`workbook`)
-- A1. Application-state guard (PERF021, PERF022)
+- A1. Application-state guard (PERF021, PERF022, PERF034)
 - A2. Read and write blocks as arrays (PERF002)
 - A3. Lookups through a Dictionary (PERF007)
 - A4. Deleting rows (PERF005)
@@ -22,11 +22,12 @@ Part B - Pure VBA (`vba`)
 - B2. Growing arrays (PERF004)
 - B3. Nested loops (PERF023)
 - B4. DoEvents and loop conditions (PERF009, PERF024)
-- B5. Collections and small costs (PERF011, PERF014-020)
+- B5. Collections and small costs (PERF011, PERF014-020, PERF035)
 - B6. Results recomputed, costly helpers, large ByVal arrays (PERF025)
 - B7. Late binding and API calls in loops (PERF026, PERF027)
 - B8. Dates and format strings (PERF029)
 - B9. Reading UTF-8 files (PERF031)
+- B10. 64-bit declarations and memory copies (PERF032, PERF033)
 
 # Part A - Workbook interaction
 
@@ -86,6 +87,11 @@ Traps
 - A UDF must never change these settings (Excel ignores or errors).
 - The checker reads one procedure at a time: `PERF021` flags a loop whose
   guards the calling procedure set. Check the callers before reporting it.
+- `End` stops all code at once: no error handler and no cleanup label runs,
+  so the settings stay off, and module variables are cleared (`PERF034`).
+  Leave through the cleanup label instead (`GoTo CleanExit`, or raise an
+  error the handler restores from). The checker sees `End` only in the
+  procedure that turns the settings off, not in a procedure it calls.
 
 ## A2. Read and write blocks as arrays
 
@@ -392,7 +398,13 @@ coordinates of a point, the 12 months of a year) are fine.
   read at 20,000 items, 520x `For Each` (run E). Use `For Each`, or copy to
   an array once. Keyed access `Col(Key)` is fine.
 - `Dim X As Long` not `Integer`; declare every variable's type (`Dim A As
-  Long, B As Long`, not `Dim A, B As Long`).
+  Long, B As Long`, not `Dim A, B As Long`), every parameter's and every
+  `Function` result's (`PERF014`). A `DefLng A-Z` line types the names it
+  covers, so they are not flagged; `DefVar` keeps them Variant.
+- `Option Explicit` at the top of every module (`PERF035`): without it a
+  mistyped name is a new, empty Variant, a silent bug as well as a slow one.
+  Adding it can stop compilation on names never declared: declare them, it
+  is the point.
 - In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`).
 - Objects created in a loop (`PERF011`): `CreateObject("Scripting.Dictionary")`
   costs about 0.4 ms per pass, 130-220x one Dictionary emptied with
@@ -496,7 +508,8 @@ Traps
 `ADODB.Stream` with `Charset = "utf-8"`, `LoadFromFile` and `ReadText` took
 11.3 s on a 10 MB file; reading the bytes with `Get` and decoding them with
 one `MultiByteToWideChar` call took 16 ms, 700x faster (run H). `PERF031`
-reports `ReadText` in a module that sets a UTF-8 charset. For small files the
+reports `ReadText` of a stream whose `Charset` was last set to UTF-8 (by
+name, or inside a `With` block). For small files the
 stream is fine; above a few MB, read the bytes and decode them with
 `MultiByteToWideChar` (`CP_UTF8`, `MB_ERR_INVALID_CHARS`).
 
@@ -506,3 +519,43 @@ Traps
   `Err.LastDllError` is 1113: check it and report the file as invalid.
 - `Get`, `Input$` and `Line Input` read bytes as ANSI: decode them, never
   use the result as text directly.
+
+## B10. 64-bit declarations and memory copies
+
+Not a speed rule: code written for 32-bit Office breaks or crashes 64-bit
+Office, and API code is where speed tricks live.
+
+- `Declare` needs `PtrSafe` on 64-bit Office, or the module does not compile
+  (`PERF032` HIGH). Every handle, pointer and address (`hWnd`, `hProcess`,
+  `lpBuffer`, `VarPtr` results) passed `ByVal` must be `LongPtr`; plain
+  counts and flags stay `Long` (`PERF032` MEDIUM for a `ByVal ... As Long`
+  with a handle or pointer name). A `ByRef X As Long` is a pointer VBA
+  builds itself: it stays `Long` when the API writes a 32-bit value.
+- Keep 32-bit declarations only in the `#Else` branch of `#If VBA7` (Office
+  2007 and older) or `#If Win64` (32-bit Office); the checker does not flag
+  them there.
+- `CopyMemory` (`RtlMoveMemory`) with a length of 4, or an offset such as
+  `VarPtr(X) + 8`, assumes 4-byte pointers (`PERF033`). Write the length as
+  `LenB(X)` or `N * LenB(A(1))`, and take pointer sizes from `#If Win64`.
+  Offsets inside an array of numbers (`VarPtr(A(1)) + 8`) are fine and not
+  flagged.
+
+```vba
+#If VBA7 Then
+    Private Declare PtrSafe Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" ( _
+        ByRef Destination As Any, ByRef Source As Any, ByVal Length As LongPtr)
+#Else
+    Private Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" ( _
+        ByRef Destination As Any, ByRef Source As Any, ByVal Length As Long)
+#End If
+
+CopyMemory Target(1), Source(1), N * LenB(Source(1))
+```
+
+Traps
+- Swapping strings by copying their pointers is 300x slower than swapping
+  two indices (run G), even written 64-bit safe: swap indices.
+- `CopyMemory` pays off only for large, repeated block moves of numbers
+  (break-even near 100 elements, run G); see `docs/RECOMMENDATIONS.md`.
+- `PERF032` reads names, not meaning: a `ByVal Handle As Long` that really
+  is a 32-bit id is a false positive; a pointer named `Buffer` is missed.
