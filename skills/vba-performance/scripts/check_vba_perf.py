@@ -270,6 +270,8 @@ class Loop:
     doubled: set = field(default_factory=set)    # X = X * 2 in this loop
     grown: set = field(default_factory=set)      # (capacity, If scope)
     padding: list = field(default_factory=list)  # PERF003 Space$ appends
+    resized: list = field(default_factory=list)  # PERF004 exempted ReDims
+    reassigned: set = field(default_factory=set)  # set other than by growth
 
 
 @dataclass
@@ -715,10 +717,16 @@ def check_file(path: Path) -> list[Finding]:
     def close_loop(loop: Loop) -> None:
         # PERF003: a Space$ append that grows a buffer by a size the loop
         # doubles runs about log2(n) times; any other one is reported.
+        # A size or capacity also assigned another way in the loop (Cap =
+        # 100 on every pass) does not grow across passes.
         for name, size, stmt, severity in loop.padding:
-            if size not in loop.doubled and name not in loop.appended:
+            if (size not in loop.doubled or size in loop.reassigned) \
+                    and name not in loop.appended:
                 add("PERF003", stmt, severity)
                 loop.appended.add(name)
+        for bound, stmt, severity in loop.resized:
+            if bound in loop.reassigned:
+                add("PERF004", stmt, severity)
 
     def close_procedure(stmt: Statement) -> None:
         while loops:
@@ -931,6 +939,10 @@ def check_file(path: Path) -> list[Finding]:
                 for loop in loops:
                     loop.doubled.add(doubled.group(1).lower())
             chunk = CHUNK.match(body)
+            target = ASSIGN.match(body)
+            if target and not doubled and not chunk:
+                for loop in loops:
+                    loop.reassigned.add(target.group(1).lower())
             grown = doubled or (
                 chunk if chunk and int(chunk.group(2) or chunk.group(3)) > 1
                 else None)
@@ -998,6 +1010,14 @@ def check_file(path: Path) -> list[Finding]:
                 for loop in loops)
             if redim and not geometric and not capacity:
                 add_in_loop("PERF004", stmt)
+            elif capacity and not geometric:
+                # Decided when the loop closes: reported if the capacity is
+                # also reset elsewhere in the loop.
+                severity = DEFAULT_SEVERITY["PERF004"]
+                if all(loop.small for loop in loops):
+                    severity = lowered(severity)
+                inner.resized.append(
+                    (redim_upper_bound(redim.group(1)), stmt, severity))
             if DELETE_INSERT.search(code):
                 add_in_loop("PERF005", stmt)
             if LOOKUP.search(code):
