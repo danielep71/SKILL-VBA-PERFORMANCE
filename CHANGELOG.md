@@ -60,6 +60,11 @@ entry moves out of `[Unreleased]`.
   Plugin content unchanged.
 - README: links to the project website and the wiki in the navigation row
   and in the documentation table (#74).
+- The OpenSSF Best Practices "passing" badge is shown in the README, and
+  the project meets its criteria (#78): the CI runs the unit tests with
+  `python -X dev -W error`, so a warning fails the build, and
+  `CONTRIBUTING.md` states that a change adds its tests in the same pull
+  request. The plugin ZIP is byte-identical.
 
 ### Fixed
 

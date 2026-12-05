@@ -17,6 +17,7 @@
 <br>
 
 [![Repository integrity](https://img.shields.io/github/actions/workflow/status/danielep71/SKILL-VBA-PERFORMANCE/ci.yml?branch=main&style=flat-square&label=repository%20integrity)](https://github.com/danielep71/SKILL-VBA-PERFORMANCE/actions/workflows/ci.yml)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17519/badge)](https://www.bestpractices.dev/projects/17519)
 [![Last commit](https://img.shields.io/github/last-commit/danielep71/SKILL-VBA-PERFORMANCE/main?style=flat-square&label=last%20commit&color=217346)](https://github.com/danielep71/SKILL-VBA-PERFORMANCE/commits/main)
 [![Clones](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanielep71%2FSKILL-VBA-PERFORMANCE%2Ftraffic-history%2Fdata%2Fbadges%2Fclones.json&style=flat-square&label=clones)](https://github.com/danielep71/SKILL-VBA-PERFORMANCE)
 [![Visitors](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanielep71%2FSKILL-VBA-PERFORMANCE%2Ftraffic-history%2Fdata%2Fbadges%2Fvisitors.json&style=flat-square&label=visitors%20(14d))](https://github.com/danielep71/SKILL-VBA-PERFORMANCE)
