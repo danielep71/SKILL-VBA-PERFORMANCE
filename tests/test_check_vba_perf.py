@@ -601,6 +601,11 @@ class LoopCostRules(unittest.TestCase):
         self.assertNotIn("PERF028", rules(self.loop(
             "N = 0\nDo While N < 8\nN = N + 1\nFields(N) = X\nLoop\n"
             'Lines(I) = Join(Fields, ",")')))
+        # A reset only under a condition does not bound the index.
+        for reset in ("If Restart Then N = 0", "If Restart Then\nN = 0\nEnd If"):
+            self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+                f'{reset}\nN = N + 1\nParts(N) = X\nS = Join(Parts, ",")'),
+                "PERF028"), reset)
 
     def test_perf029_interval_and_format_functions(self):
         for line in ('K = Format$(D, "yyyy-mm-dd")',
@@ -790,7 +795,8 @@ class DeclarationRules(unittest.TestCase):
                        "Sub A()", "Property Let A(ByVal V As Long)",
                        "Function A(Optional X As Long = 1) As Long",
                        "Public Property Get Count As Long",
-                       "Function Total As Double"):
+                       "Function Total As Double",
+                       "Sub A(ByVal N^)", "Function Counter^()"):
             self.assertNotIn("PERF014", rules(f"{header}\nEnd Sub\n"),
                              header)
         self.assertNotIn("PERF014", rules(

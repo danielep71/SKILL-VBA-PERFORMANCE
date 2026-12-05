@@ -346,6 +346,7 @@ class Loop:
     padding: list = field(default_factory=list)  # PERF003 Space$ appends
     resized: list = field(default_factory=list)  # PERF004 exempted ReDims
     reassigned: set = field(default_factory=set)  # set other than by growth
+    set_each_pass: set = field(default_factory=set)  # N = 0, every pass
     api_calls: list = field(default_factory=list)  # PERF027 (stmt, name, sev)
     polls: bool = False        # DoEvents in this loop's own body
     writes: list = field(default_factory=list)  # (array, index text)
@@ -596,7 +597,7 @@ COUNT_ON = re.compile(r"(?<![\w.])(\w+)\.Count\b", I)
 DOTTED_COUNT = re.compile(r"\w\.\w+\.Count\b|\)\.Count\b", I)
 TYPED_NAME = re.compile(
     r"^(?:(?:Optional|ByVal|ByRef|ParamArray|WithEvents)\s+)*"
-    r"(\w+)[%&!#@$]?\s*(?:\([^)]*\))?\s*As\s+(?:New\s+)?([\w.]+)", I)
+    r"(\w+)[%&!#@$^]?\s*(?:\([^)]*\))?\s*As\s+(?:New\s+)?([\w.]+)", I)
 CALCULATE = re.compile(r"\.Calculate(Full)?\b|^Calculate\b", I)
 CREATE_OBJECT = re.compile(r"\bCreateObject\s*\(|=\s*New\s+\w", I)
 RANGE_LITERAL = re.compile(
@@ -728,13 +729,13 @@ def untyped_signature(header: str) -> list[str]:
         if not param or re.search(r"\bAs\b", param, I) or re.match(
                 r"ParamArray\b", param, I):
             continue
-        match = re.match(r"(?:(?:Optional|ByVal|ByRef)\s+)*(\w+)([%&!#@$])?",
+        match = re.match(r"(?:(?:Optional|ByVal|ByRef)\s+)*(\w+)([%&!#@$^])?",
                          param, I)
         if match and not match.group(2):
             names.append(match.group(1))
     kind = re.sub(r"\s+", "", start.group(1).lower())
     if kind in ("function", "propertyget") and \
-            not re.match(r"[%&!#@$]", header[start.end():]):
+            not re.match(r"[%&!#@$^]", header[start.end():]):
         # After the parameter list, or after the name when there is none
         # (Property Get Count As Long).
         tail = header[open_index + len(inside or "") + 2:] \
@@ -761,12 +762,12 @@ def byval_variant_params(header: str) -> list[str]:
     names = []
     for param in split_top_level(inside or ""):
         param = re.sub(r"=.*$", "", param).strip()
-        match = re.match(r"(?:Optional\s+)?ByVal\s+(\w+[%&!#@$]?)\s*(\(\s*\))?"
+        match = re.match(r"(?:Optional\s+)?ByVal\s+(\w+[%&!#@$^]?)\s*(\(\s*\))?"
                          r"\s*(?:As\s+(\w+))?\s*$", param, I)
         if not match or match.group(2):
             continue
         name, typed = match.group(1), match.group(3)
-        if re.search(r"[%&!#@$]$", name):
+        if re.search(r"[%&!#@$^]$", name):
             continue
         if typed is None or typed.lower() == "variant":
             names.append(name.lower())
@@ -806,8 +807,8 @@ def declared_names_without_type(declaration: str) -> list[str]:
         item = item.strip()
         if not item or re.search(r"\bAs\b", item, I):
             continue
-        match = re.match(r"(\w+[%&!#@$]?)", item)
-        if match and not re.search(r"[%&!#@$]$", match.group(1)):
+        match = re.match(r"(\w+[%&!#@$^]?)", item)
+        if match and not re.search(r"[%&!#@$^]$", match.group(1)):
             untyped.append(match.group(1))
     return untyped
 
@@ -937,8 +938,8 @@ def check_file(path: Path) -> list[Finding]:
                 add("PERF004", stmt, severity)
         # PERF028: Join of an array this loop fills, at its counter or at an
         # index it steps (N = N + 1: Parts(N) = X).
-        # An index also reset in the loop (N = 0 on each row) is bounded.
-        steps = (loop.stepped - loop.reassigned) | (
+        # An index reset on every pass (N = 0 on each row) is bounded.
+        steps = (loop.stepped - loop.set_each_pass) | (
             {loop.counter.lower()} if loop.counter else set())
         filled = {array for array, index in loop.writes
                   if steps & {word.lower()
@@ -1254,6 +1255,10 @@ def check_file(path: Path) -> list[Finding]:
             if target and not doubled and not chunk:
                 for loop in loops:
                     loop.reassigned.add(target.group(1).lower())
+                    # Outside any If of this loop: it runs on every pass.
+                    if stmt.line != inline_if_line and \
+                            len(blocks) <= loop.block_depth:
+                        loop.set_each_pass.add(target.group(1).lower())
             grown = doubled or (
                 chunk if chunk and int(chunk.group(2) or chunk.group(3)) > 1
                 else None)
