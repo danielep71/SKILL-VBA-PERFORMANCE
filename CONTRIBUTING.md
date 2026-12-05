@@ -8,11 +8,11 @@ How a change reaches the plugin. Releasing a version is in
 
 ## 🌿 Branches
 
-The active release branch is `release/1.0.0`.
+The active release branch is `release/1.1.0`.
 
 | Branch | Purpose and allowed work |
 | --- | --- |
-| `release/1.0.0` | Active integration branch for all development. Kept after each integration and brought level with `main` through a pull request |
+| `release/1.1.0` | Active integration branch for all development. Kept after each integration and brought level with `main` through a pull request |
 | `main` | Default branch, read by the claude.ai marketplace. Receives the active release branch only through an owner-requested PR merged with a merge commit. Nothing is committed to `main` directly |
 | Task branches | Every change: branch from the active release branch, open the PR against it, squash-merge it. Names: `fix/<issue>-<slug>`, `docs/<slug>`, `chore/<slug>` |
 | `traffic-history` | Orphan branch written only by `daily-traffic.yml` ([traffic history](#traffic-history)). Never merged, never edited by hand |
