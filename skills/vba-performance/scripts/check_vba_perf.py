@@ -440,8 +440,8 @@ NOT_WORKSHEET_FUNCTION = {
 # A capacity variable grown by a factor (X = X * 2) or by a fixed chunk
 # (X = X + 1000), not by one.
 DOUBLED = re.compile(
-    r"^(?:Let\s+)?(\w+)\s*=\s*(?:\1\s*\*\s*\d|\d[\d.]*\s*\*\s*\1\b|"
-    r"\1\s*\+\s*\1\b)", I)
+    r"^(?:Let\s+)?(\w+)\s*=\s*(?:\1\s*\*\s*(\d+(?:\.\d+)?)|"
+    r"(\d+(?:\.\d+)?)\s*\*\s*\1|\1\s*\+\s*\1)\s*$", I)
 CHUNK = re.compile(
     r"^(?:Let\s+)?(\w+)\s*=\s*(?:\1\s*\+\s*(\d+)|(\d+)\s*\+\s*\1)\s*$",
     I)
@@ -906,6 +906,9 @@ def check_file(path: Path) -> list[Finding]:
             conditional = in_loop_block or stmt.line == inline_if_line
             body = INLINE_IF.sub("", code)
             doubled = DOUBLED.match(body)
+            if doubled and float(doubled.group(2) or doubled.group(3)
+                                 or 2) <= 1:
+                doubled = None      # X = X * 1 or * 0.5 does not grow X
             if doubled:
                 for loop in loops:
                     loop.doubled.add(doubled.group(1).lower())

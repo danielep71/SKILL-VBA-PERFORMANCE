@@ -402,6 +402,12 @@ class NoFindingCases(unittest.TestCase):
             "Buf = Buf & Space$(Cap)"), "PERF003"))
         self.assertEqual({"HIGH"}, severity_of(self.loop(
             "Buf = Buf & Space$(Cap)\nCap = Cap + 1"), "PERF003"))
+        for growth in ("Cap = Cap * 1", "Cap = 0.5 * Cap", "Cap = Cap * 0",
+                       "Cap = Cap * 2 - Cap", "Cap = Cap * 1.0"):
+            self.assertEqual({"HIGH"}, severity_of(self.loop(
+                f"Buf = Buf & Space$(Cap)\n{growth}"), "PERF003"), growth)
+        self.assertNotIn("PERF003", rules(self.loop(
+            "Buf = Buf & Space$(Cap)\nCap = Cap * 1.5")))
         self.assertEqual({"HIGH"}, severity_of(self.loop(
             'S = S & "x"'), "PERF003"))
 
@@ -412,6 +418,8 @@ class NoFindingCases(unittest.TestCase):
                      "If K = Cap Then Cap = 2 * Cap: ReDim Preserve A(Cap)"):
             self.assertNotIn("PERF004", rules(self.loop(body)), body)
         for body in ("If K = Cap Then Cap = Cap + 1: ReDim Preserve A(Cap)",
+                     "If K = Cap Then Cap = Cap * 1: ReDim Preserve A(Cap)",
+                     "If K = Cap Then Cap = Cap * 0.5: ReDim Preserve A(Cap)",
                      "If K > Cap Then Cap = Cap * 2\nReDim Preserve A(Cap)",
                      "ReDim Preserve A(I)"):
             self.assertEqual({"MEDIUM"}, severity_of(self.loop(body),
