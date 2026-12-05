@@ -103,7 +103,7 @@ groups each file's findings by category, workbook first, then by severity;
 |---|---|---|
 | 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font`... inside a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Calculate` in a loop · `Select` / `Activate` or clipboard in a loop | `S = S & X` in a loop · `ReDim Preserve` in a loop |
 | 🟠 **MEDIUM** | `.Select` / `.Activate` · `.Copy` / `.Paste` / `.PasteSpecial` · `Evaluate` / `[A1]` in a loop · whole column / row (`"A:A"`) · `Application.Volatile` · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored | `DoEvents` every iteration · `Collection(i)` by index in a loop |
-| 🟡 **LOW** | `Selection` / `ActiveCell` reads | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Debug.Print` / `CreateObject` in a loop · `Do While` condition with `.Count` / `UBound` |
+| 🟡 **LOW** | `Selection` / `ActiveCell` reads | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Debug.Print` / `CreateObject` in a loop · `Do While` condition with `.Count` / `UBound` / `Len` · a `ByVal X As Variant` that the body indexes as an array (HIGH if it is walked or 2-D and called in a loop) |
 | ⚪ **INFO** | | three or more nested loops |
 
 The checker reads text, not a compiled project: it does not know types or data
@@ -136,7 +136,7 @@ To check the timing module itself, import `tests\modules\M_PerfTimer.bas`
 and `tests\modules\M_PerfTimer_Test.bas` into an empty `.xlsm` and run
 `M_PerfTest_Run` in the Immediate window. It writes 5,000 values to its own
 `PerfTest` sheet, one cell at a time and then from one array; the array
-write should be tens of times faster (x147.6 on the first check,
+write should be more than 50 times faster (x147.6 on the first check,
 2026-11-24; x156.0 on the v1.0.0 candidate, 2026-12-04). Edit the timer in `skills\vba-performance\references\` and copy
 it to `tests\modules\`: a unit test fails while the two differ.
 

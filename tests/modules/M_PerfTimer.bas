@@ -276,7 +276,7 @@ Public Sub M_Perf_Report()
 '   Nothing
 '
 ' BEHAVIOR
-'   Prints one line per label in first-use order
+'   Prints one line per label, in the order of each label's first Stop
 '
 ' ERROR POLICY
 '   None
