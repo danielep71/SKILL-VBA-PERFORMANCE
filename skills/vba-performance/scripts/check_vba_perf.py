@@ -778,6 +778,7 @@ def check_file(path: Path) -> list[Finding]:
     cond_depth = 0             # open #If blocks
     inline_if_line = 0         # line of the last single-line If ... Then x
     inline_if_condition = ""
+    inline_else = False        # Else seen on that line
     block_ids: list[int] = []  # one id per open If / Select branch
     block_serial = 0
     module_types: dict[str, str] = {}
@@ -1050,6 +1051,7 @@ def check_file(path: Path) -> list[Finding]:
         if inline_if:
             inline_if_line = stmt.line
             inline_if_condition = inline_if.group(1)
+            inline_else = False
 
         # Rules that apply inside loops (including Do/While conditions)
         if in_loop:
@@ -1170,16 +1172,23 @@ def check_file(path: Path) -> list[Finding]:
             if EVALUATE.search(code):
                 add_in_loop("PERF008", stmt)
             # Throttled: the If that guards it tests a counter or a clock
-            # (not the value it assigns, such as StatusBar = Timer).
-            throttled = (stmt.line == inline_if_line and THROTTLE.search(
-                inline_if_condition)) or any(
+            # (not the value it assigns, such as StatusBar = Timer), and it
+            # sits in the Then branch of a single-line If.
+            then_part = ""
+            if stmt.line == inline_if_line:
+                parts = re.split(r"\bElse\b", body, maxsplit=1, flags=I)
+                if not inline_else and THROTTLE.search(inline_if_condition):
+                    then_part = parts[0]
+                inline_else = inline_else or len(parts) > 1
+            block_throttled = any(
                 THROTTLE.search(condition)
                 for condition in blocks[inner.block_depth:])
             if DOEVENTS.search(code):
                 inner.polls = True
-                if not throttled:
+                if not (block_throttled or DOEVENTS.search(then_part)):
                     add_in_loop("PERF009", stmt)
-            if STATUS_BAR.search(code) and not throttled:
+            if STATUS_BAR.search(code) and not (
+                    block_throttled or STATUS_BAR.search(then_part)):
                 add_in_loop("PERF030", stmt)
             element = ELEMENT_WRITE.match(body)
             stepped = re.match(
@@ -1209,14 +1218,6 @@ def check_file(path: Path) -> list[Finding]:
                                    for st, name, _ in inner.api_calls):
                     inner.api_calls.append(
                         (stmt, api, all(loop.small for loop in loops)))
-            if not condition_each_pass:
-                for member in re.finditer(r"(?<![\w.])(\w+)\s*\.\s*\w",
-                                          code):
-                    name = member.group(1).lower()
-                    if (proc_types.get(name)
-                            or module_types.get(name)) == "object":
-                        add_in_loop("PERF026", stmt)
-                        break
             if CALCULATE.search(code):
                 add_in_loop("PERF010", stmt)
             if CREATE_OBJECT.search(code) and not (
@@ -1262,6 +1263,18 @@ def check_file(path: Path) -> list[Finding]:
                         severity = max(levels, key=SEVERITIES.index)
                 if severity:
                     add_in_loop("PERF024", stmt, severity)
+            # PERF026: a member of a late-bound object, also in a condition
+            # read on each pass (Do While Not Rs.EOF); Count there is
+            # PERF024's.
+            for member in re.finditer(r"(?<![\w.])(\w+)\s*\.\s*(\w+)",
+                                      code):
+                name = member.group(1).lower()
+                if condition_each_pass and member.group(2).lower() == "count":
+                    continue
+                if (proc_types.get(name)
+                        or module_types.get(name)) == "object":
+                    add_in_loop("PERF026", stmt)
+                    break
 
         for _ in range(closing):
             if loops:

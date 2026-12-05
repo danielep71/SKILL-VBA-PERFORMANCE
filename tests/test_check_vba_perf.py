@@ -546,6 +546,15 @@ class LoopCostRules(unittest.TestCase):
                              head)
         self.assertNotIn("PERF026", rules(
             "Sub A()\nDim D As Object\nD.Add 1, 1\nEnd Sub\n"))
+        # A condition read on each pass; Count there is PERF024's.
+        found = scan("Sub A()\nDim Rs As Object\nDo While Not Rs.EOF\n"
+                     "Rs.MoveNext\nLoop\nEnd Sub\n")
+        self.assertEqual([5, 6], sorted(f.line for f in found
+                                        if f.rule == "PERF026"))
+        found = rules("Sub A()\nDim D As Object\nDo While I < D.Count\n"
+                      "I = I + 1\nLoop\nEnd Sub\n")
+        self.assertIn("PERF024", found)
+        self.assertNotIn("PERF026", found)
 
     DECLARE = ('Private Declare PtrSafe Function GetTickCount Lib "kernel32" '
                "() As Long\nPrivate Declare PtrSafe Sub Sleep Lib "
@@ -592,7 +601,11 @@ class LoopCostRules(unittest.TestCase):
             'Application.StatusBar = "Row " & I'), "PERF030"))
         # The value shown is not a throttle.
         for line in ("Application.StatusBar = Timer",
-                     "Application.StatusBar = I Mod 1000"):
+                     "Application.StatusBar = I Mod 1000",
+                     "If I Mod 1000 = 0 Then X = I Else "
+                     "Application.StatusBar = I",
+                     "If I Mod 1000 = 0 Then X = I: Y = 2 Else "
+                     "Application.StatusBar = I"):
             self.assertEqual({"MEDIUM"}, severity_of(self.loop(line),
                                                      "PERF030"), line)
         for body in ('If I Mod 1000 = 0 Then Application.StatusBar = I',
