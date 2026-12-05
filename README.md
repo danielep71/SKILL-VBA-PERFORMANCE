@@ -134,9 +134,9 @@ tests/fixtures/M_Slow.bas
      13  HIGH   PERF003  String built by repeated concatenation in a loop in SlowReport
          | Buffer = Buffer & Cells(i, 2).Text & ","
 
-11 finding(s)
-  workbook: 8 (8 HIGH)
-  vba: 3 (3 HIGH)
+13 finding(s)
+  workbook: 9 (9 HIGH)
+  vba: 4 (4 HIGH)
 Run with --list-rules for the fix behind each rule.
 ```
 
@@ -232,9 +232,9 @@ groups each file's findings by category, workbook first, then by severity;
 
 | Level | 🧮 workbook | ⚙️ vba |
 |---|---|---|
-| 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font`... inside a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Evaluate` / `[A1]` in a loop · `Calculate` in a loop · `Application.Volatile` · `Select` / `Activate` or clipboard in a loop | `S = S & X` in a loop · `DoEvents` every iteration · `Collection(i)` by index in a loop |
-| 🟠 **MEDIUM** | `.Select` / `.Activate` · whole column / row (`"A:A"`) · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored | `ReDim Preserve` in a loop · `Debug.Print` in a loop |
-| 🟡 **LOW** | `Selection` / `ActiveCell` reads · `.Copy` / `.Paste` / `.PasteSpecial` outside a loop | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `CreateObject` in a loop · `Do While` condition with `.Count` / `UBound` / `Len` · a `ByVal X As Variant` that the body indexes as an array (HIGH if it is walked or 2-D and called in a loop) |
+| 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font` / `.UsedRange`... inside a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Evaluate` / `[A1]` in a loop · `Calculate` in a loop · `Application.Volatile` · `Select` / `Activate` or clipboard in a loop | `S = S & X` in a loop · `DoEvents` every iteration · `Collection(i)` by index in a loop · `CreateObject("Scripting.Dictionary")` in a loop · a `Do While` bound read from the sheet (`UsedRange`, `.End(`) |
+| 🟠 **MEDIUM** | `.Select` / `.Activate` · whole column / row (`"A:A"`) read into VBA · any other `WorksheetFunction` call in a loop · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored | `ReDim Preserve` in a loop · `Debug.Print` in a loop · `RegExp` / `FileSystemObject` created in a loop · `Do While` condition with `.Count` on an `As Object` variable |
+| 🟡 **LOW** | `Selection` / `ActiveCell` reads · `.Copy` / `.Paste` / `.PasteSpecial` outside a loop | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Choose` / `Switch` / other `CreateObject` in a loop · `Do While` condition with `.Count` on another object · a `ByVal X As Variant` that the body indexes as an array (HIGH if it is walked or 2-D and called in a loop) |
 | ⚪ **INFO** | | three or more nested loops |
 
 The checker reads text, not a compiled project: it does not know types or data

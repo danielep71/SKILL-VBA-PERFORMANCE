@@ -503,8 +503,8 @@ or carry a risk larger than the gain.
 | --- | --- | --- |
 | `PERF025`: `ByVal` Variant indexed as an array; HIGH when called in a loop and walked or indexed in 2-D, LOW otherwise | R1, field evidence | #11 |
 | Lower the severity of in-loop findings in small fixed loops, unless nested in a large loop | R12 | #11 |
-| `PERF003`: no finding for capacity growth such as `buf = buf & Space$(cap)` inside a doubling loop (runs about log2(n) times); hint to name `Join` and the `Mid$` buffer with the measured ratios | R2 | v1.1.0, #49 (hint done, the rest pending) |
-| `PERF011` to MEDIUM when the object is `VBScript.RegExp` (3.6 us per creation) | R4 | v1.1.0, #49 |
+| `PERF003`: no finding for capacity growth such as `buf = buf & Space$(cap)` inside a doubling loop (runs about log2(n) times); hint to name `Join` and the `Mid$` buffer with the measured ratios | R2 | #49, done in v1.1.0 |
+| `PERF011` to MEDIUM when the object is `VBScript.RegExp` (3.6 us per creation) | R4 | #49, done in v1.1.0 |
 | `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | v1.1.0, #51 |
 | `PERF019` to HIGH: `col(i)` in a counted loop measured 520x `For Each` at 20,000 items | S2 | #49, done in v1.1.0 |
 | New rule: method or property access on a variable declared `As Object` inside a loop (MEDIUM), hint to declare the class or library type | R14 | v1.1.0, #50 |
@@ -517,7 +517,7 @@ or carry a risk larger than the gain.
 | `patterns.md` A4 and the `PERF005` hint: the array rebuild first for an isolated block of values, sort and delete one block otherwise; `Union` or `AutoFilter` only when the rows form a few blocks; state the measured 3.5x against the loop for 2,500 scattered rows | run I | #19, done in v1.0.0 |
 | `patterns.md` A2: format the whole block or whole columns in one call; drop `Union` of many cells, measured 2.1x slower than per row at 1,000 areas | run I | #19, done in v1.0.0 |
 | `PERF006` to LOW outside loops; hint: no speed cost measured, avoid the clipboard for its side effects (user's clipboard, `CutCopyMode`, failures when another program holds it); `Copy Destination:=` is fine | run I | #49, done in v1.1.0 |
-| `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x, read and scan together) | run I | v1.1.0, #49 |
+| `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x, read and scan together) | run I | #49, done in v1.1.0 |
 | `PERF002` hint: the measured cost, about 30 us per row read and written (27 us per write), ratio 42-46x at any size | R19 | #49, done in v1.1.0 |
 | `patterns.md` A2: `.Value` rounds currency cells to 4 decimals; `.Value2` is exact | traps | #19, done in v1.0.0 |
 | `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, #51 |
@@ -527,10 +527,10 @@ or carry a risk larger than the gain.
 | New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | v1.1.0, #50 |
 | `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | v1.1.0, #51 |
 | `Application.Run` target must be a `Public Sub` | | #13 |
-| `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention a clock-based variant in the hint | R3 | v1.1.0, #49 (severity and hint done, the rest pending) |
-| `PERF007` to cover any `WorksheetFunction.*` in a loop (MEDIUM) | R5 | v1.1.0, #49 |
+| `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention a clock-based variant in the hint | R3 | #49, done in v1.1.0 |
+| `PERF007` to cover any `WorksheetFunction.*` in a loop (MEDIUM) | R5 | #49, done in v1.1.0 |
 | New LOW rule: `DateDiff`, `DatePart`, `Format$` inside a loop, with the direct forms as the hint | R8 | v1.1.0, #50 |
-| `PERF018` to cover `Choose` and `Switch` | R10, traps | v1.1.0, #49 |
+| `PERF018` to cover `Choose` and `Switch` | R10, traps | #49, done in v1.1.0 |
 | New rule: `End` in a procedure that turns Excel state off | traps | v1.1.0, #50 |
 | New rule: module without `Option Explicit`; `PERF014` to cover untyped parameters and `Function` results, and to honour `DefXxx` | | v1.1.0, #50 |
 | `patterns.md` B6: the measured figures for R1, R6, R9, R13 | R1-R13 | #11 for R1; the rest in v1.1.0, #51 |
@@ -544,11 +544,11 @@ or carry a risk larger than the gain.
 | `PERF021` hint: calculation manual first (3.9x alone), then `ScreenUpdating` and `EnableEvents` (1.2x each); all three 17.5x; one block write 350x | run J | #49, done in v1.1.0 |
 | Known limit to document: `PERF021` flags a loop whose guards are set by the calling procedure (run J module, groups 5-7), since the checker reads one procedure at a time | run J module | #49, done in v1.1.0 |
 | `patterns.md` A3 and A6: the run J figures for lookups, `Evaluate`, `Calculate` and volatile functions; the traps above | run J, traps | v1.1.0, #51 |
-| `PERF004` to MEDIUM; no finding when `ReDim Preserve` grows a capacity variable by a factor or a fixed chunk under a capacity check (`If n = cap Then cap = cap * 2`, or `cap + 1000`), which the checker flags today (run K module); hint: size to an upper bound and trim once, never a `Collection` as a buffer (4-6.5x) | R31 | v1.1.0, #49 (severity and hint done, the rest pending) |
-| `PERF020` to MEDIUM, HIGH if the cost with the editor closed proves close; no finding inside an `#If` block | R25 | v1.1.0, #49 (severity done, the rest pending) |
+| `PERF004` to MEDIUM; no finding when `ReDim Preserve` grows a capacity variable by a factor or a fixed chunk under a capacity check (`If n = cap Then cap = cap * 2`, or `cap + 1000`), which the checker flags today (run K module); hint: size to an upper bound and trim once, never a `Collection` as a buffer (4-6.5x) | R31 | #49, done in v1.1.0 |
+| `PERF020` to MEDIUM, HIGH if the cost with the editor closed proves close; no finding inside an `#If` block | R25 | #49, done in v1.1.0; HIGH waits for #52 |
 | New MEDIUM rule: `Application.StatusBar` set inside a loop without a `Mod` or clock throttle | R28 | v1.1.0, #50 |
-| `PERF024`: HIGH when the condition reads the sheet (`UsedRange`, `.End(`, `Cells`, `Range`); MEDIUM for `.Count` on a variable `As Object`; no finding for `UBound`, `Len` or `Count` on a typed `Collection`. `PERF002` to cover `UsedRange` in a loop (not flagged in the run K module) | R27, R29 | v1.1.0, #49 |
-| `PERF011`: HIGH for `CreateObject("Scripting.Dictionary")` (0.4 ms per creation), MEDIUM for `Scripting.FileSystemObject` (7-10 us); no finding for `New Collection` (0.25 us); hint: `RemoveAll` keeps `CompareMode` | R26, R30 | v1.1.0, #49 |
+| `PERF024`: HIGH when the condition reads the sheet (`UsedRange`, `.End(`, `Cells`, `Range`); MEDIUM for `.Count` on a variable `As Object`; no finding for `UBound`, `Len` or `Count` on a typed `Collection`. `PERF002` to cover `UsedRange` in a loop (not flagged in the run K module) | R27, R29 | #49, done in v1.1.0 |
+| `PERF011`: HIGH for `CreateObject("Scripting.Dictionary")` (0.4 ms per creation), MEDIUM for `Scripting.FileSystemObject` (7-10 us); no finding for `New Collection` (0.25 us); hint: `RemoveAll` keeps `CompareMode` | R26, R30 | #49, done in v1.1.0 |
 | `PERF018` hint: 3.2-3.7x `If`, about 0.1 us per call; both branches run | R32 | #49, done in v1.1.0 |
 | `patterns.md` B2, B4 and B5: the run K figures and traps (`ReDim Preserve` bounds, hoisted bounds, reused Dictionary settings) | run K, traps | v1.1.0, #51 |
 | `M_BookBench10` G5: time `Debug.Print` with the VBA editor closed; G10: time `New Scripting.Dictionary` with a reference, and creation apart from release | run K | next benchmark change |
