@@ -1,5 +1,7 @@
 * text=auto eol=lf
-*.bas text eol=crlf
-*.cls text eol=crlf
-*.frm text eol=crlf
+# Exported VBA is stored with CRLF in the repository itself and never converted:
+# the bytes in Git are the bytes installed (the plugin directory requires it).
+*.bas -text
+*.cls -text
+*.frm -text
 *.frx binary

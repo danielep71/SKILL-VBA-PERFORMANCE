@@ -58,6 +58,11 @@ Done only when the owner asks. This is an integration, not a release.
 3. **Commit** with a subject line and a body that says what changed, why, and
    what was validated at that commit. Commit messages, code and documentation
    carry no personal or employer data.
+   Exported VBA (`.bas`, `.cls`, `.frm`) is committed with CRLF line endings
+   and marked `-text` in `.gitattributes`: the bytes in Git are the bytes
+   installed, and the plugin directory refuses a repository whose rules
+   convert line endings. `* text=auto eol=lf` is the only converting rule
+   allowed; a test checks both.
 4. **Pull request** against the active release branch, using the template.
    Add a changelog entry under `## [Unreleased]` in the same PR when users of
    the plugin would notice the change.

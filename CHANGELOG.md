@@ -10,6 +10,12 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- Exported VBA is stored with CRLF in the repository: `.gitattributes` marks
+  `*.bas`, `*.cls` and `*.frm` `-text` instead of converting them on checkout
+  with `eol=crlf`, which the claude.ai plugin directory refuses, and the 19
+  tracked modules are committed with CRLF (#57). A test fails if a VBA file is
+  stored without CRLF or if a rule other than `* text=auto eol=lf` converts
+  line endings. The plugin ZIP is byte-identical to 1.0.0.
 - The active release branch is `release/1.1.0`: `CONTRIBUTING.md`, the
   current status in `RELEASING.md` and Dependabot's `target-branch` (#56).
   Plugin content unchanged.
