@@ -8,6 +8,40 @@ entry moves out of `[Unreleased]`.
 
 ## [Unreleased]
 
+### Added
+
+- Listing icon for the claude.ai plugin directory: `.claude-plugin/icon.png`
+  (1024 x 1024 PNG), named by `icon` in `plugin.json` and shipped in the
+  plugin ZIP; the build stops if the icon is missing, not square, outside
+  512 to 2048 px or not under 2 MB (#60).
+
+### Changed
+
+- Files brought up to date after 1.0.0 (#62): the README layout, rule table
+  and local install command, the ruleset name and the traffic-history
+  activation note in `CONTRIBUTING.md`, the issue references in
+  `docs/RECOMMENDATIONS.md`, the marketplace description, a timeout and the
+  Node version in `ci.yml`, whose workflow is now named `Repository
+  integrity` as the label workflows' comments say, and more tests for the checker and the release
+  tools. In the skill: the `PERF006` severity in a loop, the `DoEvents`
+  throttle of `patterns.md` (1000, as the hint says), the figures of A2 now
+  matched to the groups they come from, a measured note on the clipboard in
+  A5, the default `--min-severity` and the exit codes in `SKILL.md`, and the
+  order of `M_Perf_Report`'s lines in the timer's header. No rule, severity or
+  detection changes.
+- `RELEASING.md`: the maintenance audit and the post-publication checks look
+  for signatures or footers that a tool appended to issues, PRs, milestones
+  and release notes, and remove them (#60). Plugin content unchanged.
+- Exported VBA is stored with CRLF in the repository: `.gitattributes` marks
+  `*.bas`, `*.cls` and `*.frm` `-text` instead of converting them on checkout
+  with `eol=crlf`, which the claude.ai plugin directory refuses, and the 19
+  tracked modules are committed with CRLF (#57). A test fails if a VBA file is
+  stored without CRLF or if a rule other than `* text=auto eol=lf` converts
+  line endings. The plugin ZIP is byte-identical to 1.0.0.
+- The active release branch is `release/1.1.0`: `CONTRIBUTING.md`, the
+  current status in `RELEASING.md` and Dependabot's `target-branch` (#56).
+  Plugin content unchanged.
+
 ## [1.0.0] - 2026-12-05
 
 First tagged release. Plugin 1.0.0 has been installed from `main` through

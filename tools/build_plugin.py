@@ -7,7 +7,9 @@ Usage:
 Writes dist/vba-performance-plugin-<version>.zip (or DIR/...), where <version> comes from
 .claude-plugin/plugin.json; the build stops when the README plugin badge
 shows another version. The archive holds one top-level folder named after
-the plugin, containing .claude-plugin/plugin.json and skills/. Only files
+the plugin, containing .claude-plugin/plugin.json, the listing icon
+.claude-plugin/icon.png and skills/; the build also stops when the icon
+named in plugin.json is not a square PNG of 512 to 2048 px under 2 MB. Only files
 tracked by Git are included, so local scratch files never ship. Entry paths
 use forward slashes and keep each file's bytes as committed in the working
 tree (the VBA modules stay CRLF). The archive is reproducible: entries are
@@ -21,15 +23,45 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import struct
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-INCLUDE = (".claude-plugin/plugin.json", "skills/")
+INCLUDE = (".claude-plugin/plugin.json", ".claude-plugin/icon.png", "skills/")
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)       # earliest date a ZIP entry can hold
 FILE_MODE = 0o100644                      # regular file, rw-r--r--
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def icon_problems(manifest: dict, root: Path) -> list[str]:
+    """Check the listing icon the plugin directory reads from plugin.json.
+
+    The directory wants a square PNG or JPEG of 512 to 2048 px on each side,
+    under 2 MB; this repository ships a PNG at .claude-plugin/icon.png.
+    """
+    rel = manifest.get("icon")
+    if rel is None:
+        return ["plugin.json: no 'icon' field"]
+    if rel != "./.claude-plugin/icon.png":
+        return [f"plugin.json: icon is '{rel}', expected './.claude-plugin/icon.png'"]
+    path = root / ".claude-plugin" / "icon.png"
+    if not path.is_file():
+        return [f"{rel}: file not found"]
+    data = path.read_bytes()
+    if len(data) < 24 or not data.startswith(PNG_SIGNATURE) or data[12:16] != b"IHDR":
+        return [f"{rel}: not a PNG file"]
+    width, height = struct.unpack(">II", data[16:24])
+    problems = []
+    if width != height:
+        problems.append(f"{rel}: {width} x {height} px, not square")
+    if not 512 <= width <= 2048 or not 512 <= height <= 2048:
+        problems.append(f"{rel}: {width} x {height} px, outside 512 to 2048")
+    if len(data) >= 2 * 1024 * 1024:
+        problems.append(f"{rel}: {len(data)} bytes, not under 2 MB")
+    return problems
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -57,10 +89,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{skill_md}: frontmatter name must be '{name}'", file=sys.stderr)
         return 1
 
+    problems = icon_problems(manifest, ROOT)
+    if problems:
+        print("\n".join(problems), file=sys.stderr)
+        return 1
+
     tracked = subprocess.run(
         ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True
     ).stdout.decode("utf-8").split("\0")
     files = sorted(p for p in tracked if p.startswith(INCLUDE))
+    untracked = [p for p in INCLUDE[:2] if p not in files]
+    if untracked:
+        print("not tracked by Git: " + ", ".join(untracked), file=sys.stderr)
+        return 1
 
     out = args.out_dir.resolve() / f"{name}-plugin-{version}.zip"
     out.parent.mkdir(parents=True, exist_ok=True)

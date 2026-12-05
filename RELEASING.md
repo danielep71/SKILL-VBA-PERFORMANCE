@@ -18,7 +18,7 @@ The branch model and day-to-day changes are in
 | Property | State |
 | --- | --- |
 | Released versions | 1.0.0 (2026-12-05), tag `v1.0.0`, the first tagged release (#5). Plugin 1.0.0 was installed from `main` through the marketplace from 2026-11-23, before the tag |
-| Active branch | `release/1.0.0` ([branch model](CONTRIBUTING.md#branches)) |
+| Active branch | `release/1.1.0` ([branch model](CONTRIBUTING.md#branches)) |
 | Version | `version` in `.claude-plugin/plugin.json`, shown by the **plugin** badge in `README.md` |
 | Checks | `python tools/check_release.py` (changelog and version), `python -m unittest discover -s tests`, the checker on `references/`, the plugin build; all run in **CI** |
 | Excel check | `M_PerfTest_Run` from `tests/modules/` ([step 6](#6-check-in-excel)) |
@@ -117,6 +117,9 @@ every acceptance criterion is met.
    attribution. In text written for the maintainer, prefer direct, impersonal
    wording to "the owner" or "the user", but keep the records of who
    requested, approved or did something.
+6. **Automated signatures.** Issue and PR bodies and comments, milestone
+   descriptions and release notes carry no signature or footer that a tool
+   appended on its own; remove any, without changing the rest of the text.
 
 Apply routine corrections that the evidence supports directly. Leave an item
 unchanged when it is ambiguous or needs a decision, and report it.
@@ -159,7 +162,8 @@ integrated again, and the new merge commit becomes the candidate.
 
 ### 4. Check CI on the candidate
 
-The push to `main` runs **CI** on the candidate. Every job must be green:
+The push to `main` runs the **Repository integrity** workflow (`ci.yml`, the
+CI) on the candidate. Every job must be green:
 unit tests on Python 3.11, 3.12 and 3.13, the checker on `references/`, the
 label self-tests, `tools/check_release.py` and the plugin build. Locally, on a
 clean checkout of the candidate:
@@ -180,7 +184,7 @@ python tools/build_plugin.py
 
 It writes `dist/vba-performance-plugin-X.Y.Z.zip`. The build is reproducible,
 so its SHA-256 must equal that of the artifact `vba-performance-plugin` of the
-**CI** run on the candidate (download it from the run page and unzip the
+**Repository integrity** run on the candidate (download it from the run page and unzip the
 outer archive GitHub adds). Then write the checksum file next to it:
 
 ```powershell
@@ -277,6 +281,9 @@ Sign release assets > Run workflow**, from `main`, with the tag.
 6. The wiki's **Skill-Rules** page lists the same rules and severities as
    `python skills/vba-performance/scripts/check_vba_perf.py --list-rules` on
    a checkout of the tag; if not, correct the wiki and record it.
+7. The texts written during the release (release notes, the release issue,
+   the milestone description, closing comments) carry no signature or footer
+   that a tool appended on its own; remove any.
 
 ## 🧾 Evidence record
 
@@ -312,4 +319,4 @@ evidence; it does not replace it.
 | 8 | Excel check passed and recorded | ☐ |
 | 9 | Annotated tag `vX.Y.Z` on the candidate, message complete with `Deviations:` | ☐ |
 | 10 | Release published from a draft, signing run green, two bundles attached | ☐ |
-| 11 | Published assets verified; claude.ai shows `X.Y.Z`, one copy of the skill, label drift none; the wiki's rule list matches the tag | ☐ |
+| 11 | Published assets verified; claude.ai shows `X.Y.Z`, one copy of the skill, label drift none; the wiki's rule list matches the tag; no tool-appended footer in the release texts | ☐ |

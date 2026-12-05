@@ -8,11 +8,11 @@ How a change reaches the plugin. Releasing a version is in
 
 ## 🌿 Branches
 
-The active release branch is `release/1.0.0`.
+The active release branch is `release/1.1.0`.
 
 | Branch | Purpose and allowed work |
 | --- | --- |
-| `release/1.0.0` | Active integration branch for all development. Kept after each integration and brought level with `main` through a pull request |
+| `release/1.1.0` | Active integration branch for all development. Kept after each integration and brought level with `main` through a pull request |
 | `main` | Default branch, read by the claude.ai marketplace. Receives the active release branch only through an owner-requested PR merged with a merge commit. Nothing is committed to `main` directly |
 | Task branches | Every change: branch from the active release branch, open the PR against it, squash-merge it. Names: `fix/<issue>-<slug>`, `docs/<slug>`, `chore/<slug>` |
 | `traffic-history` | Orphan branch written only by `daily-traffic.yml` ([traffic history](#traffic-history)). Never merged, never edited by hand |
@@ -58,6 +58,11 @@ Done only when the owner asks. This is an integration, not a release.
 3. **Commit** with a subject line and a body that says what changed, why, and
    what was validated at that commit. Commit messages, code and documentation
    carry no personal or employer data.
+   Exported VBA (`.bas`, `.cls`, `.frm`) is committed with CRLF line endings
+   and marked `-text` in `.gitattributes`: the bytes in Git are the bytes
+   installed, and the plugin directory refuses a repository whose rules
+   convert line endings. `* text=auto eol=lf` is the only converting rule
+   allowed; a test checks both.
 4. **Pull request** against the active release branch, using the template.
    Add a changelog entry under `## [Unreleased]` in the same PR when users of
    the plugin would notice the change.
@@ -143,9 +148,11 @@ five views. The first run creates the branch.
   fallback.
 - **Activation:** the schedule runs from `main`, so a change to the workflow
   on the release branch is not active until it is integrated. After the
-  integration, the owner runs **Actions > Daily traffic export > Run workflow**
-  on `main` once and checks for a new commit on `traffic-history` with the
-  four CSV files and `data/badges/`. The badges read as invalid until then.
+  integration of a change to the workflow, and after a first setup, the owner
+  runs **Actions > Daily traffic export > Run workflow** on `main` once and
+  checks for a new commit on `traffic-history` with the four CSV files and
+  `data/badges/`. Until the first run the badges read as invalid; the first
+  run was made on 2026-12-02 and the scheduled runs follow.
 - **Key rotation:** every 90 days, at once if the key may be exposed, and when
   anyone other than the owner changes the workflow: generate a new key,
   replace the secret in `analytics`, run the workflow on `main`, then delete
@@ -162,4 +169,4 @@ and are not checked by CI:
 | --- | --- | --- |
 | Protect `main` | `main` | Require a pull request; require CI; block force pushes and deletion |
 | Protect release branches | `release/*` | Require a pull request; require CI; block force pushes and deletion |
-| Protect tags | `v*` | Block updates and deletion |
+| Protect release tags | `v*` | Block updates and deletion |

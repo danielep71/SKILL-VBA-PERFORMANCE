@@ -503,54 +503,54 @@ or carry a risk larger than the gain.
 | --- | --- | --- |
 | `PERF025`: `ByVal` Variant indexed as an array; HIGH when called in a loop and walked or indexed in 2-D, LOW otherwise | R1, field evidence | #11 |
 | Lower the severity of in-loop findings in small fixed loops, unless nested in a large loop | R12 | #11 |
-| `PERF003`: no finding for capacity growth such as `buf = buf & Space$(cap)` inside a doubling loop (runs about log2(n) times); hint to name `Join` and the `Mid$` buffer with the measured ratios | R2 | v1.1.0, no issue yet |
-| `PERF011` to MEDIUM when the object is `VBScript.RegExp` (3.6 us per creation) | R4 | v1.1.0, no issue yet |
-| `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | v1.1.0, no issue yet |
-| `PERF019` to HIGH: `col(i)` in a counted loop measured 520x `For Each` at 20,000 items | S2 | v1.1.0, no issue yet |
-| New rule: method or property access on a variable declared `As Object` inside a loop (MEDIUM), hint to declare the class or library type | R14 | v1.1.0, no issue yet |
-| New rule: a call to a `Declare`d function inside a loop (LOW; MEDIUM for `Sleep` or `DoEvents` polling), hint to call once outside the loop | R15 | v1.1.0, no issue yet |
-| New rule: `Declare` without `PtrSafe`, or a handle or pointer parameter typed `Long` under `#If VBA7` | traps | v1.1.0, no issue yet |
-| `patterns.md`: `CopyMemory` for large repeated block moves in numeric arrays, with the 64-bit rules and the 100-element break-even | `CopyMemory` section | v1.1.0, no issue yet |
-| `PERF017` hint: the cost of `As New` is correctness, not speed (no measurable cost per call) | traps | v1.1.0, no issue yet |
-| Known limit to document: `PERF002` flags `.Value` on a variable of a user class, since the checker cannot see types | run F module | v1.1.0, no issue yet |
-| `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `MultiByteToWideChar` (not `ADODB.Stream` for large reads); `Public` fields passed `ByRef` | traps, run H | v1.1.0, no issue yet |
+| `PERF003`: no finding for capacity growth such as `buf = buf & Space$(cap)` inside a doubling loop (runs about log2(n) times); hint to name `Join` and the `Mid$` buffer with the measured ratios | R2 | v1.1.0, #49 |
+| `PERF011` to MEDIUM when the object is `VBScript.RegExp` (3.6 us per creation) | R4 | v1.1.0, #49 |
+| `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | v1.1.0, #51 |
+| `PERF019` to HIGH: `col(i)` in a counted loop measured 520x `For Each` at 20,000 items | S2 | v1.1.0, #49 |
+| New rule: method or property access on a variable declared `As Object` inside a loop (MEDIUM), hint to declare the class or library type | R14 | v1.1.0, #50 |
+| New rule: a call to a `Declare`d function inside a loop (LOW; MEDIUM for `Sleep` or `DoEvents` polling), hint to call once outside the loop | R15 | v1.1.0, #50 |
+| New rule: `Declare` without `PtrSafe`, or a handle or pointer parameter typed `Long` under `#If VBA7` | traps | v1.1.0, #50 |
+| `patterns.md`: `CopyMemory` for large repeated block moves in numeric arrays, with the 64-bit rules and the 100-element break-even | `CopyMemory` section | v1.1.0, #51 |
+| `PERF017` hint: the cost of `As New` is correctness, not speed (no measurable cost per call) | traps | v1.1.0, #49 |
+| Known limit to document: `PERF002` flags `.Value` on a variable of a user class, since the checker cannot see types | run F module | v1.1.0, #49 |
+| `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `MultiByteToWideChar` (not `ADODB.Stream` for large reads); `Public` fields passed `ByRef` | traps, run H | v1.1.0, #51 |
 | `patterns.md` A4 and the `PERF005` hint: the array rebuild first for an isolated block of values, sort and delete one block otherwise; `Union` or `AutoFilter` only when the rows form a few blocks; state the measured 3.5x against the loop for 2,500 scattered rows | run I | #19, done in v1.0.0 |
 | `patterns.md` A2: format the whole block or whole columns in one call; drop `Union` of many cells, measured 2.1x slower than per row at 1,000 areas | run I | #19, done in v1.0.0 |
-| `PERF006` to LOW outside loops; hint: no speed cost measured, avoid the clipboard for its side effects (user's clipboard, `CutCopyMode`, failures when another program holds it); `Copy Destination:=` is fine | run I | v1.1.0, no issue yet |
-| `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x, read and scan together) | run I | v1.1.0, no issue yet |
-| `PERF002` hint: the measured cost, about 30 us per row read and written (27 us per write), ratio 42-46x at any size | R19 | v1.1.0, no issue yet |
+| `PERF006` to LOW outside loops; hint: no speed cost measured, avoid the clipboard for its side effects (user's clipboard, `CutCopyMode`, failures when another program holds it); `Copy Destination:=` is fine | run I | v1.1.0, #49 |
+| `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x, read and scan together) | run I | v1.1.0, #49 |
+| `PERF002` hint: the measured cost, about 30 us per row read and written (27 us per write), ratio 42-46x at any size | R19 | v1.1.0, #49 |
 | `patterns.md` A2: `.Value` rounds currency cells to 4 decimals; `.Value2` is exact | traps | #19, done in v1.0.0 |
-| `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, no issue yet |
-| New LOW rule: `ReadText` of an `ADODB.Stream` opened with a UTF-8 charset, hint to read the bytes and call `MultiByteToWideChar` for files above a few MB | run H | v1.1.0, no issue yet |
-| New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, no issue yet |
-| New rule: `Join(` inside a loop | traps, R2 | v1.1.0, no issue yet |
-| New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | v1.1.0, no issue yet |
-| `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | v1.1.0, no issue yet |
+| `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, #51 |
+| New LOW rule: `ReadText` of an `ADODB.Stream` opened with a UTF-8 charset, hint to read the bytes and call `MultiByteToWideChar` for files above a few MB | run H | v1.1.0, #50 |
+| New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, #50 |
+| New rule: `Join(` inside a loop | traps, R2 | v1.1.0, #50 |
+| New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | v1.1.0, #50 |
+| `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | v1.1.0, #51 |
 | `Application.Run` target must be a `Public Sub` | | #13 |
-| `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention a clock-based variant in the hint | R3 | v1.1.0, no issue yet |
-| `PERF007` to cover any `WorksheetFunction.*` in a loop (MEDIUM) | R5 | v1.1.0, no issue yet |
-| New LOW rule: `DateDiff`, `DatePart`, `Format$` inside a loop, with the direct forms as the hint | R8 | v1.1.0, no issue yet |
-| `PERF018` to cover `Choose` and `Switch` | R10, traps | v1.1.0, no issue yet |
-| New rule: `End` in a procedure that turns Excel state off | traps | v1.1.0, no issue yet |
-| New rule: module without `Option Explicit`; `PERF014` to cover untyped parameters and `Function` results, and to honour `DefXxx` | | v1.1.0, no issue yet |
-| `patterns.md` B6: the measured figures for R1, R6, R9, R13 | R1-R13 | #11 for R1; the rest in v1.1.0 |
-| `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | v1.1.0, no issue yet |
-| `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, no issue yet |
-| `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | v1.1.0, no issue yet |
-| `PERF007` hint: `Find` 50-100x `VLookup` and never in a loop; Dictionary only above about 250 lookups (build 1.4 us per row); on sorted keys `Match(k, keys, 1)` with a check of the key found, or a binary search | run J | v1.1.0, no issue yet |
-| `PERF008` to HIGH: 30 us per call, as much as a cell write; hint: `[A1]` evaluates on the active sheet | run J | v1.1.0, no issue yet |
-| `PERF010` hint: 11x per write against once on 2,000 formulas, 13.5x more with volatile cells; `Range.Calculate` leaves dependants stale, `Worksheet.Calculate` leaves other sheets stale | run J | v1.1.0, no issue yet |
-| `PERF013` to HIGH: every change anywhere recalculates every cell of a volatile UDF, about 10 us each (5 ms per write for 500 cells) | run J | v1.1.0, no issue yet |
-| `PERF021` hint: calculation manual first (3.9x alone), then `ScreenUpdating` and `EnableEvents` (1.2x each); all three 17.5x; one block write 350x | run J | v1.1.0, no issue yet |
-| Known limit to document: `PERF021` flags a loop whose guards are set by the calling procedure (run J module, groups 5-7), since the checker reads one procedure at a time | run J module | v1.1.0, no issue yet |
-| `patterns.md` A3 and A6: the run J figures for lookups, `Evaluate`, `Calculate` and volatile functions; the traps above | run J, traps | v1.1.0, no issue yet |
-| `PERF004` to MEDIUM; no finding when `ReDim Preserve` grows a capacity variable by a factor or a fixed chunk under a capacity check (`If n = cap Then cap = cap * 2`, or `cap + 1000`), which the checker flags today (run K module); hint: size to an upper bound and trim once, never a `Collection` as a buffer (4-6.5x) | R31 | v1.1.0, no issue yet |
-| `PERF020` to MEDIUM, HIGH if the cost with the editor closed proves close; no finding inside an `#If` block | R25 | v1.1.0, no issue yet |
-| New MEDIUM rule: `Application.StatusBar` set inside a loop without a `Mod` or clock throttle | R28 | v1.1.0, no issue yet |
-| `PERF024`: HIGH when the condition reads the sheet (`UsedRange`, `.End(`, `Cells`, `Range`); MEDIUM for `.Count` on a variable `As Object`; no finding for `UBound`, `Len` or `Count` on a typed `Collection`. `PERF002` to cover `UsedRange` in a loop (not flagged in the run K module) | R27, R29 | v1.1.0, no issue yet |
-| `PERF011`: HIGH for `CreateObject("Scripting.Dictionary")` (0.4 ms per creation), MEDIUM for `Scripting.FileSystemObject` (7-10 us); no finding for `New Collection` (0.25 us); hint: `RemoveAll` keeps `CompareMode` | R26, R30 | v1.1.0, no issue yet |
-| `PERF018` hint: 3.2-3.7x `If`, about 0.1 us per call; both branches run | R32 | v1.1.0, no issue yet |
-| `patterns.md` B2, B4 and B5: the run K figures and traps (`ReDim Preserve` bounds, hoisted bounds, reused Dictionary settings) | run K, traps | v1.1.0, no issue yet |
+| `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention a clock-based variant in the hint | R3 | v1.1.0, #49 |
+| `PERF007` to cover any `WorksheetFunction.*` in a loop (MEDIUM) | R5 | v1.1.0, #49 |
+| New LOW rule: `DateDiff`, `DatePart`, `Format$` inside a loop, with the direct forms as the hint | R8 | v1.1.0, #50 |
+| `PERF018` to cover `Choose` and `Switch` | R10, traps | v1.1.0, #49 |
+| New rule: `End` in a procedure that turns Excel state off | traps | v1.1.0, #50 |
+| New rule: module without `Option Explicit`; `PERF014` to cover untyped parameters and `Function` results, and to honour `DefXxx` | | v1.1.0, #50 |
+| `patterns.md` B6: the measured figures for R1, R6, R9, R13 | R1-R13 | #11 for R1; the rest in v1.1.0, #51 |
+| `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | v1.1.0, #51 |
+| `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, #51 |
+| `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | v1.1.0, #51 |
+| `PERF007` hint: `Find` 50-100x `VLookup` and never in a loop; Dictionary only above about 250 lookups (build 1.4 us per row); on sorted keys `Match(k, keys, 1)` with a check of the key found, or a binary search | run J | v1.1.0, #49 |
+| `PERF008` to HIGH: 30 us per call, as much as a cell write; hint: `[A1]` evaluates on the active sheet | run J | v1.1.0, #49 |
+| `PERF010` hint: 11x per write against once on 2,000 formulas, 13.5x more with volatile cells; `Range.Calculate` leaves dependants stale, `Worksheet.Calculate` leaves other sheets stale | run J | v1.1.0, #49 |
+| `PERF013` to HIGH: every change anywhere recalculates every cell of a volatile UDF, about 10 us each (5 ms per write for 500 cells) | run J | v1.1.0, #49 |
+| `PERF021` hint: calculation manual first (3.9x alone), then `ScreenUpdating` and `EnableEvents` (1.2x each); all three 17.5x; one block write 350x | run J | v1.1.0, #49 |
+| Known limit to document: `PERF021` flags a loop whose guards are set by the calling procedure (run J module, groups 5-7), since the checker reads one procedure at a time | run J module | v1.1.0, #49 |
+| `patterns.md` A3 and A6: the run J figures for lookups, `Evaluate`, `Calculate` and volatile functions; the traps above | run J, traps | v1.1.0, #51 |
+| `PERF004` to MEDIUM; no finding when `ReDim Preserve` grows a capacity variable by a factor or a fixed chunk under a capacity check (`If n = cap Then cap = cap * 2`, or `cap + 1000`), which the checker flags today (run K module); hint: size to an upper bound and trim once, never a `Collection` as a buffer (4-6.5x) | R31 | v1.1.0, #49 |
+| `PERF020` to MEDIUM, HIGH if the cost with the editor closed proves close; no finding inside an `#If` block | R25 | v1.1.0, #49 |
+| New MEDIUM rule: `Application.StatusBar` set inside a loop without a `Mod` or clock throttle | R28 | v1.1.0, #50 |
+| `PERF024`: HIGH when the condition reads the sheet (`UsedRange`, `.End(`, `Cells`, `Range`); MEDIUM for `.Count` on a variable `As Object`; no finding for `UBound`, `Len` or `Count` on a typed `Collection`. `PERF002` to cover `UsedRange` in a loop (not flagged in the run K module) | R27, R29 | v1.1.0, #49 |
+| `PERF011`: HIGH for `CreateObject("Scripting.Dictionary")` (0.4 ms per creation), MEDIUM for `Scripting.FileSystemObject` (7-10 us); no finding for `New Collection` (0.25 us); hint: `RemoveAll` keeps `CompareMode` | R26, R30 | v1.1.0, #49 |
+| `PERF018` hint: 3.2-3.7x `If`, about 0.1 us per call; both branches run | R32 | v1.1.0, #49 |
+| `patterns.md` B2, B4 and B5: the run K figures and traps (`ReDim Preserve` bounds, hoisted bounds, reused Dictionary settings) | run K, traps | v1.1.0, #51 |
 | `M_BookBench10` G5: time `Debug.Print` with the VBA editor closed; G10: time `New Scripting.Dictionary` with a reference, and creation apart from release | run K | next benchmark change |
 | `M_BookBench8` G10: time the `Range("A:A").Value2` read apart from the scan, so the whole-column cost of the read alone is known | run I review | next benchmark change |
 | `M_BookBench` to `M_BookBench7` and `M_BookBench5_Early`: compare every run with the first variant and keep the first difference, as `M_BookBench8` does | result checks | next benchmark change |

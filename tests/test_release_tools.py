@@ -6,6 +6,7 @@ import datetime as dt
 import hashlib
 import importlib.util
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,7 @@ def load(name: str):
 
 
 cr = load("check_release")
+build_plugin = load("build_plugin")
 TODAY = dt.date(2026, 11, 29)
 URL = "https://github.com/o/r"
 PLUGIN = json.dumps({"name": "p", "version": "1.1.0"})
@@ -99,6 +101,18 @@ class CheckRelease(unittest.TestCase):
         found = self.problems(GOOD, readme=README.replace("1.1.0", "1.0.0"))
         self.assertTrue(any("plugin badge" in p for p in found))
 
+    def test_link_reference_must_be_https(self):
+        found = self.problems(GOOD.replace("https://", "http://", 1))
+        self.assertTrue(any("not an https URL" in p for p in found))
+
+    def test_heading_must_be_semver(self):
+        text = changelog("## [Unreleased]", "## [1.x] - 2026-11-28")
+        self.assertTrue(any("not MAJOR.MINOR.PATCH" in p for p in self.problems(text)))
+
+    def test_plugin_without_version(self):
+        found = self.problems(GOOD, plugin=json.dumps({"name": "p"}))
+        self.assertTrue(any("no 'version' field" in p for p in found))
+
     def test_only_unreleased_accepts_any_plugin_version(self):
         self.assertEqual(self.problems(changelog("## [Unreleased]")), [])
 
@@ -125,6 +139,61 @@ class BuildPlugin(unittest.TestCase):
                     self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
                     self.assertEqual(info.external_attr >> 16, 0o100644)
                     self.assertEqual(info.compress_type, zipfile.ZIP_STORED)
+
+    def test_zip_holds_the_icon(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with zipfile.ZipFile(self.build(folder)) as zf:
+                self.assertEqual(zf.read("vba-performance/.claude-plugin/icon.png"),
+                                 (ROOT / ".claude-plugin" / "icon.png").read_bytes())
+
+
+def png(width: int, height: int) -> bytes:
+    """Smallest bytes the icon check reads: signature and IHDR size."""
+    return (build_plugin.PNG_SIGNATURE + struct.pack(">I", 13) + b"IHDR"
+            + struct.pack(">II", width, height) + bytes(5))
+
+
+class PluginIcon(unittest.TestCase):
+    MANIFEST = {"icon": "./.claude-plugin/icon.png"}
+
+    def problems(self, data: bytes | None, manifest: dict | None = None) -> list[str]:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            if data is not None:
+                (root / ".claude-plugin").mkdir()
+                (root / ".claude-plugin" / "icon.png").write_bytes(data)
+            return build_plugin.icon_problems(manifest or self.MANIFEST, root)
+
+    def test_repository_icon_passes(self):
+        manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(build_plugin.icon_problems(manifest, ROOT), [])
+
+    def test_square_png_in_range_passes(self):
+        self.assertEqual(self.problems(png(512, 512)), [])
+        self.assertEqual(self.problems(png(2048, 2048)), [])
+
+    def test_missing_field(self):
+        self.assertIn("no 'icon' field", self.problems(png(1024, 1024), {"name": "x"})[0])
+
+    def test_missing_file(self):
+        self.assertIn("not found", self.problems(None)[0])
+
+    def test_not_png(self):
+        self.assertIn("not a PNG", self.problems(b"\xff\xd8\xff" + bytes(40))[0])
+
+    def test_truncated_png(self):
+        self.assertIn("not a PNG", self.problems(build_plugin.PNG_SIGNATURE + b"\x00\x00")[0])
+
+    def test_not_square(self):
+        self.assertTrue(any("not square" in p for p in self.problems(png(1024, 768))))
+
+    def test_too_small_and_too_large(self):
+        self.assertTrue(any("outside" in p for p in self.problems(png(256, 256))))
+        self.assertTrue(any("outside" in p for p in self.problems(png(4096, 4096))))
+
+    def test_two_megabytes_or_more(self):
+        data = png(1024, 1024) + bytes(2 * 1024 * 1024)
+        self.assertTrue(any("under 2 MB" in p for p in self.problems(data)))
 
 
 if __name__ == "__main__":

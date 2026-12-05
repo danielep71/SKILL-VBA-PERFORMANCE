@@ -1,4 +1,4 @@
-name: CI
+name: Repository integrity
 
 on:
   push:
@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   tests:
-    # 3.11 and 3.13 are the versions on the target Windows PC
+    # the supported Python versions
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -34,6 +35,7 @@ jobs:
 
   check:
     needs: tests
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,7 +48,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          node-version: "24.22.2"
 
       - name: Self-test the label scripts
         run: |

@@ -40,8 +40,9 @@
 ```text
 vba-performance/
 ├── .claude-plugin/
+│   ├── icon.png                    🖼️ listing icon (1024 px), named in plugin.json
 │   ├── marketplace.json            🛒 lets claude.ai sync the plugin from this repo
-│   └── plugin.json                 📦 name, version, description
+│   └── plugin.json                 📦 name, version, description, icon
 ├── .github/
 │   ├── workflows/                  ⚙️ CI, label sync and drift, release signing, daily traffic export
 │   ├── scripts/                    🏷️ label sync and drift scripts
@@ -67,7 +68,8 @@ vba-performance/
 │   │   ├── M_PerfTimer.bas         ⏱️ copy of the skill's timer (a test keeps it identical)
 │   │   └── M_PerfTimer_Test.bas    🧪 Excel benchmark: per-cell vs array write
 │   ├── test_check_vba_perf.py      🧪 checker tests
-│   └── test_release_tools.py       🧪 release check and reproducible build tests
+│   ├── test_line_endings.py        🧪 VBA stored with CRLF, no converting rule in .gitattributes
+│   └── test_release_tools.py       🧪 release check, reproducible build and icon tests
 ├── tools/
 │   ├── build_plugin.py             🛠️ builds the uploadable ZIP, reproducibly
 │   └── check_release.py            🏷️ changelog and version agree
@@ -76,7 +78,9 @@ vba-performance/
 ├── RELEASING.md                    🚀 how a version is released
 ├── SECURITY.md                     🔒 how to report a vulnerability
 ├── CODE_OF_CONDUCT.md              🤝 conduct and how to report it
-└── .editorconfig                   ✏️ editing baseline (.gitattributes fixes line endings)
+├── LICENSE                         ⚖️ MIT
+├── .gitattributes                  🧷 line endings: LF, exported VBA stored CRLF and never converted
+└── .editorconfig                   ✏️ editing baseline for editors
 ```
 
 ## 🔍 The checker
@@ -99,7 +103,7 @@ groups each file's findings by category, workbook first, then by severity;
 |---|---|---|
 | 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font`... inside a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Calculate` in a loop · `Select` / `Activate` or clipboard in a loop | `S = S & X` in a loop · `ReDim Preserve` in a loop |
 | 🟠 **MEDIUM** | `.Select` / `.Activate` · `.Copy` / `.Paste` / `.PasteSpecial` · `Evaluate` / `[A1]` in a loop · whole column / row (`"A:A"`) · `Application.Volatile` · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored | `DoEvents` every iteration · `Collection(i)` by index in a loop |
-| 🟡 **LOW** | `Selection` / `ActiveCell` reads | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Debug.Print` / `CreateObject` in a loop · `Do While` condition with `.Count` / `UBound` |
+| 🟡 **LOW** | `Selection` / `ActiveCell` reads | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Debug.Print` / `CreateObject` in a loop · `Do While` condition with `.Count` / `UBound` / `Len` · a `ByVal X As Variant` that the body indexes as an array (HIGH if it is walked or 2-D and called in a loop) |
 | ⚪ **INFO** | | three or more nested loops |
 
 The checker reads text, not a compiled project: it does not know types or data
@@ -132,8 +136,8 @@ To check the timing module itself, import `tests\modules\M_PerfTimer.bas`
 and `tests\modules\M_PerfTimer_Test.bas` into an empty `.xlsm` and run
 `M_PerfTest_Run` in the Immediate window. It writes 5,000 values to its own
 `PerfTest` sheet, one cell at a time and then from one array; the array
-write should be tens of times faster (x147.6 on the first check,
-2026-11-24). Edit the timer in `skills\vba-performance\references\` and copy
+write should be more than 50 times faster (x147.6 on the first check,
+2026-11-24; x156.0 on the v1.0.0 candidate, 2026-12-04). Edit the timer in `skills\vba-performance\references\` and copy
 it to `tests\modules\`: a unit test fails while the two differ.
 
 ## 🚀 Release a new version
@@ -164,7 +168,7 @@ updates** pulls the new version.
 python tools\build_plugin.py
 ```
 
-It writes `dist\vba-performance-plugin-<version>.zip`; the **CI** run of the
+It writes `dist\vba-performance-plugin-<version>.zip`; the **Repository integrity** run of the
 same commit has the same ZIP, byte for byte, as the artifact
 `vba-performance-plugin`, and each release carries it as an asset with its
 checksum and signature. Upload it under **Plugins > Add > Upload plugin**.
@@ -175,8 +179,10 @@ Without claude.ai, copy the skill folder into your user skills:
 
 ```powershell
 $dest = Join-Path $HOME '.claude\skills'
+New-Item -ItemType Directory -Force $dest | Out-Null
 git clone https://github.com/danielep71/SKILL-VBA-PERFORMANCE.git "$env:TEMP\vba-performance"
 Copy-Item "$env:TEMP\vba-performance\skills\vba-performance" $dest -Recurse -Force
+Remove-Item "$env:TEMP\vba-performance" -Recurse -Force
 ```
 
 > [!WARNING]
