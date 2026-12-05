@@ -64,6 +64,9 @@ Done only when the owner asks. This is an integration, not a release.
    convert line endings. `* text=auto eol=lf` is the only converting rule
    allowed; a test checks both.
 4. **Pull request** against the active release branch, using the template.
+   A change that adds or alters behavior adds or updates its tests in the
+   same pull request; the CI runs them with every warning raised as an error
+   (`python -X dev -W error -m unittest discover -s tests`).
    Add a changelog entry under `## [Unreleased]` in the same PR when users of
    the plugin would notice the change.
 5. **Review.** CI must be green and the automated review must have covered
