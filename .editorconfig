@@ -1,6 +1,7 @@
-# Editing baseline. .gitattributes stays authoritative for Git line-ending
-# normalization; this file tells editors to create and save files the same
-# way. Exported VBA uses CRLF; everything else uses LF.
+# Editing baseline. .gitattributes stays authoritative for Git line endings:
+# exported VBA is stored with CRLF and never converted (-text), everything else
+# is normalized to LF. This file tells editors to create and save files the
+# same way.
 root = true
 
 [*]
