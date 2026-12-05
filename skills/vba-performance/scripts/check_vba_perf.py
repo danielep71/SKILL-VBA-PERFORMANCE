@@ -59,13 +59,17 @@ RULES: dict[str, tuple[str, str]] = {
                 "Collect parts in a String array and VBA.Join them "
                 "(simplest, 1.8x the buffer; 5.3x faster than S = S & X "
                 "on a 10,000-line export, run H), or fill a buffer that "
-                "doubles with the Mid$ statement."),
+                "doubles with the Mid$ statement. Growing such a buffer "
+                "(S = S & Space$(Len(S)), or by a size the loop doubles) "
+                "is not flagged."),
     "PERF004": ("ReDim Preserve inside a loop",
                 "Each ReDim Preserve copies the array: 80-420 ns per input "
                 "item, 2.4-6.7x sizing once (run K, 1-D, 64-bit). Size it "
                 "to an upper bound (the rows of the source) and trim once "
                 "at the end; when there is none, double the capacity. A "
-                "Collection filled then copied is no fix (4-6.5x, run K)."),
+                "Collection filled then copied is no fix (4-6.5x, run K). "
+                "Growth by a factor or a chunk under a capacity check "
+                "(If N > Cap Then Cap = Cap * 2) is not flagged."),
     "PERF005": ("Rows/cells deleted or inserted inside a loop",
                 "Each Delete/Insert shifts the sheet and recalculates. For "
                 "an isolated block of values, rebuild the kept rows in an "
@@ -80,7 +84,7 @@ RULES: dict[str, tuple[str, str]] = {
                 "and fails when another program holds the clipboard. For "
                 "values use Dest.Value2 = Src.Value2 (same size); for "
                 "formats Src.Copy Destination:=Dest, the fastest form."),
-    "PERF007": ("Lookup repeated inside a loop",
+    "PERF007": ("Lookup or worksheet function inside a loop",
                 "An exact VLookup/Match scans the table on every call: "
                 "about 5.5 ns per table row (12 us at 1,000 rows), and "
                 ".Find 50-100x that (run J); never Find in a loop. Above "
@@ -88,7 +92,9 @@ RULES: dict[str, tuple[str, str]] = {
                 "Scripting.Dictionary (build 1.4 us per row) or a sorted "
                 "array with a binary search; on sorted keys, "
                 "Match(k, keys, 1) and check the key found (15 us at any "
-                "size, run J)."),
+                "size, run J). Any other WorksheetFunction call costs "
+                "about 2.2 us, 25-32x the VBA equivalent (runs A-C): "
+                "MEDIUM, compute it in VBA."),
     "PERF008": ("Evaluate / [A1] shorthand inside a loop",
                 "Evaluate and [A1] parse a formula on every call: about "
                 "30 us, as much as a cell write, 260-290x the same "
@@ -100,7 +106,9 @@ RULES: dict[str, tuple[str, str]] = {
                 "DoEvents yields to Windows on every pass: 46 us a call, "
                 "1,700x the loop without it (run A). Throttle it: "
                 "If Counter Mod 1000 = 0 Then DoEvents, or every 0.1 s by "
-                "a clock (Timer resets to 0 at midnight: handle the wrap)."),
+                "a clock (Timer resets to 0 at midnight: handle the wrap). "
+                "A DoEvents under a Mod, GetInputState or clock test is "
+                "not flagged."),
     "PERF010": ("Calculate inside a loop",
                 "Application.Calculate per write cost 11x one Calculate "
                 "after the loop on 2,000 formulas, and 13.5x more with 500 "
@@ -109,14 +117,21 @@ RULES: dict[str, tuple[str, str]] = {
                 "the range stale, Worksheet.Calculate leaves other sheets "
                 "stale (run J)."),
     "PERF011": ("Object created inside a loop",
-                "CreateObject/New per iteration allocates each pass. Create "
-                "once before the loop and reset (e.g. Dict.RemoveAll) if "
-                "possible."),
+                "CreateObject(\"Scripting.Dictionary\") costs about 0.4 ms "
+                "per pass, 130-220x one Dictionary emptied with RemoveAll "
+                "(run K): HIGH. VBScript.RegExp (3.6 us, run D) and "
+                "Scripting.FileSystemObject (7-10 us, run K): MEDIUM. New "
+                "Collection (about 0.25 us, run K) is not flagged. Create "
+                "the object once before the loop; RemoveAll keeps "
+                "CompareMode, so set it once to what every pass needs."),
     "PERF012": ("Whole-column or whole-row reference",
-                "\"A:A\" / \"1:1\" spans 1,048,576 cells or 16,384 columns. "
-                "Bound the range to the used block (End(xlUp), "
-                "CurrentRegion, a ListObject). Formatting a whole column "
-                "(.ColumnWidth, .AutoFit, ...) is one call and not flagged."),
+                "\"A:A\" / \"1:1\" spans 1,048,576 cells or 16,384 columns: "
+                "reading A:A into VBA and scanning it cost 43x the used "
+                "block (run I). Bound the range to the used block "
+                "(End(xlUp), CurrentRegion, a ListObject). Not flagged: "
+                "a whole column passed to a worksheet function (Match, "
+                "CountIf: same time as the used block, run I), and "
+                "formatting (.ColumnWidth, .AutoFit, ...), one call."),
     "PERF013": ("Volatile UDF",
                 "Application.Volatile recalculates every cell of the "
                 "function on every change anywhere in the workbook: about "
@@ -141,12 +156,12 @@ RULES: dict[str, tuple[str, str]] = {
                 "correctness. Every reference recreates the object, so "
                 "after Set X = Nothing, X Is Nothing is False. Dim X As T, "
                 "then Set X = New T once."),
-    "PERF018": ("IIf inside a loop",
+    "PERF018": ("IIf / Choose / Switch inside a loop",
                 "IIf costs 3.2-3.7x If, about 0.1 us per call, and returns "
-                "a Variant (run K). The stronger reason: both branches "
-                "run, side effects and errors included (IIf(Y = 0, 0, "
-                "1 / Y) raised error 11 with Y = 0, run K). Use "
-                "If ... Then ... Else."),
+                "a Variant (run K); Switch 5.5x If/ElseIf (run A). The "
+                "stronger reason: every argument runs, side effects and "
+                "errors included (IIf(Y = 0, 0, 1 / Y) raised error 11 with "
+                "Y = 0, run K). Use If ... Then ... Else or Select Case."),
     "PERF019": ("Collection read by index inside a For loop",
                 "Col(i) / Col.Item(i) walks the linked list from the start "
                 "(O(n) per read, O(n^2) per loop): 27 us per read at "
@@ -157,7 +172,8 @@ RULES: dict[str, tuple[str, str]] = {
                 "ms with the VBA editor open, 10,700-24,000x the loop "
                 "without it (run K; not measured with the editor closed). "
                 "Remove it, keep it behind a Const or #Const debug flag "
-                "(no measured cost, run K), or print every 1,000 passes."),
+                "(no measured cost, run K), or print every 1,000 passes. "
+                "Inside an #If block it is not flagged."),
     "PERF021": ("Sheet writes in a loop without an application-state guard",
                 "Set Calculation = xlCalculationManual first (3.9x alone), "
                 "then ScreenUpdating = False and EnableEvents = False "
@@ -173,9 +189,13 @@ RULES: dict[str, tuple[str, str]] = {
                 "complexity. A Dictionary index or a sort+single pass often "
                 "removes a whole loop level."),
     "PERF024": ("Loop condition re-evaluated each pass",
-                "A Do/While condition is evaluated every iteration (unlike "
-                "For bounds). Cache Count/UBound/Range reads in a variable "
-                "before the loop."),
+                "A Do/While condition runs every pass (For bounds are read "
+                "once). A bound read from the sheet costs most: "
+                "UsedRange.Rows.Count 0.2 ms per pass, End(xlUp) 7 us, "
+                "7,200-10,600x and 230-360x a local copy (run K): HIGH. "
+                "Count on a variable As Object about 0.5 us: MEDIUM. Read "
+                "the bound once before the loop. UBound, Len and Count on "
+                "a Collection cost nanoseconds and are not flagged."),
     "PERF025": ("Array passed ByVal as Variant",
                 "A ByVal Variant holding an array is copied in full on every "
                 "call. Pass it ByRef (the default) when the callee only "
@@ -247,6 +267,9 @@ class Loop:
     block_depth: int = 0       # If / Select blocks open when the loop began
     reset: set = field(default_factory=set)      # assigned afresh this pass
     small: bool = False        # literal bounds, at most SMALL_LOOP_PASSES
+    doubled: set = field(default_factory=set)    # X = X * 2 in this loop
+    grown: set = field(default_factory=set)      # capacity grown under an If
+    padding: list = field(default_factory=list)  # PERF003 Space$ appends
 
 
 @dataclass
@@ -369,7 +392,7 @@ SELECT_ACTIVATE = re.compile(r"\.(Select|Activate)\b(?!\s*=)", I)
 SELECTION_READ = re.compile(r"\bSelection\b|\bActiveCell\b", I)
 OBJECT_MODEL = re.compile(
     r"\b(Cells|Range)\s*\(|\.(Value2?|Formula\w*|Offset|Resize|Interior|"
-    r"Font|NumberFormat\w*|HasFormula)\b", I)
+    r"Font|NumberFormat\w*|HasFormula|UsedRange)\b", I)
 SHEET_WRITE = re.compile(
     r"^(?!(?:If|ElseIf|Do|Loop|While|Case|Select|For|Debug)\b)"
     r"[\w.()\s,]*?(?:\b(?:Cells|Range)\s*\([^=]*\)[\w.]*|"
@@ -399,6 +422,49 @@ LOOKUP = re.compile(
     r"AverageIfs?|Lookup)\b|\.(Find|FindNext)\s*\(", I)
 EVALUATE = re.compile(r"\bEvaluate\s*\(|\[[A-Za-z]{1,3}\$?\d+\]", I)
 DOEVENTS = re.compile(r"\bDoEvents\b", I)
+# A DoEvents under a counter or clock test runs only now and then.
+THROTTLE = re.compile(
+    r"\bMod\b|\bGetInputState\s*\(|\bTimer\b|\bGetTickCount\w*\s*\(|"
+    r"\btimeGetTime\s*\(", I)
+INLINE_IF = re.compile(r"^If\b.*?\bThen\s+(?=\S)", I)
+COND_IF = re.compile(r"^#If\b", I)
+COND_END = re.compile(r"^#End\s*If\b", I)
+# Any other WorksheetFunction call in a loop (PERF007 MEDIUM, R5).
+WORKSHEET_FUNCTION = re.compile(r"\bWorksheetFunction\s*\.\s*\w+", I)
+# Worksheet functions take a whole column at no extra cost (run I); these
+# Application members do not compute over their arguments.
+APP_CALL = re.compile(r"\b(?:WorksheetFunction|Application)\s*\.\s*(\w+)\s*\(", I)
+NOT_WORKSHEET_FUNCTION = {
+    "caller", "evaluate", "goto", "inputbox", "intersect", "onkey", "ontime",
+    "run", "union", "volatile"}
+# A capacity variable grown by a factor (X = X * 2) or by a fixed chunk
+# (X = X + 1000), not by one.
+DOUBLED = re.compile(
+    r"^(?:Let\s+)?(\w+)\s*=\s*(?:\1\s*\*\s*\d|\d[\d.]*\s*\*\s*\1\b|"
+    r"\1\s*\+\s*\1\b)", I)
+CHUNK = re.compile(
+    r"^(?:Let\s+)?(\w+)\s*=\s*(?:\1\s*\+\s*(\d+)|(\d+)\s*\+\s*\1)\s*$",
+    I)
+PADDING = re.compile(
+    r"^(?:Let\s+)?([\w.]+)\s*=\s*\1\s*&\s*(?:VBA\.)?(?:Space|String)\$?\s*"
+    r"\((.*)\)\s*$", I)
+# PERF011: cost of creating the object, per pass (runs D and K).
+NEW_COLLECTION = re.compile(r"=\s*New\s+(?:VBA\.)?Collection\b", I)
+CREATE_DICTIONARY = re.compile(
+    r'\bCreateObject\s*\(\s*"Scripting\.Dictionary"', I)
+CREATE_MEDIUM = re.compile(
+    r'\bCreateObject\s*\(\s*"(?:VBScript\.RegExp|Scripting\.FileSystemObject)"|'
+    r"=\s*New\s+(?:VBScript_RegExp_55\.)?RegExp\b|"
+    r"=\s*New\s+(?:Scripting\.)?FileSystemObject\b", I)
+# PERF024: a loop bound read from the sheet, or Count on a typed variable.
+SHEET_BOUND = re.compile(
+    r"\.UsedRange\b|\.End\s*\(|\.CurrentRegion\b|"
+    r"\b(?:Cells|Range)\s*\(.*(?:\.Count|\.Row)\b", I)
+COUNT_ON = re.compile(r"(?<![\w.])(\w+)\.Count\b", I)
+DOTTED_COUNT = re.compile(r"\w\.\w+\.Count\b|\)\.Count\b", I)
+TYPED_NAME = re.compile(
+    r"^(?:(?:Optional|ByVal|ByRef|ParamArray|WithEvents)\s+)*"
+    r"(\w+)[%&!#@$]?\s*(?:\([^)]*\))?\s*As\s+(?:New\s+)?([\w.]+)", I)
 CALCULATE = re.compile(r"\.Calculate(Full)?\b|^Calculate\b", I)
 CREATE_OBJECT = re.compile(r"\bCreateObject\s*\(|=\s*New\s+\w", I)
 RANGE_LITERAL = re.compile(
@@ -412,7 +478,7 @@ FORMAT_ONLY = {
     "wraptext"}
 # In a UserForm, .Value / .Font ... are form controls: only an explicit
 # Range( / Cells( call reaches the workbook.
-FORM_OBJECT_MODEL = re.compile(r"\b(Cells|Range)\s*\(", I)
+FORM_OBJECT_MODEL = re.compile(r"\b(Cells|Range)\s*\(|\.UsedRange\b", I)
 FORM_SHEET_WRITE = re.compile(
     r"^(?!(?:If|ElseIf|Do|Loop|While|Case|Select|For|Debug)\b)"
     r"[\w.()\s,]*?\b(?:Cells|Range)\s*\([^=]*\)[\w.]*\s*=", I)
@@ -431,7 +497,7 @@ AS_NEW = re.compile(r"\bAs\s+New\b", I)
 VARIANT_STRFUNC = re.compile(
     r"(?<![\w.$])(?:VBA\.)?(Left|Right|Mid|Trim|LTrim|RTrim|UCase|LCase|"
     r"Space|Chr|ChrW|Format|Hex|Oct)\s*\(", I)
-IIF = re.compile(r"\bIIf\s*\(", I)
+IIF = re.compile(r"\b(?:IIf|Choose|Switch)\s*\(", I)
 DEBUG_PRINT = re.compile(r"^Debug\.Print\b", I)
 STATE_OFF = re.compile(
     r"\b(ScreenUpdating|EnableEvents)\s*=\s*False\b|"
@@ -569,6 +635,42 @@ def declared_names_without_type(declaration: str) -> list[str]:
     return untyped
 
 
+def declared_types(items: str) -> dict[str, str]:
+    """Lower-case name -> lower-case type for each 'Name As Type' in a
+    declaration or parameter list."""
+    types = {}
+    for item in split_top_level(items):
+        match = TYPED_NAME.match(item.strip())
+        if match:
+            types[match.group(1).lower()] = match.group(2).lower()
+    return types
+
+
+def redim_upper_bound(redim_tail: str) -> str:
+    """Upper bound of the last dimension of the first array in the text
+    after 'ReDim Preserve' (lower case), or ''."""
+    open_index = redim_tail.find("(")
+    inside = parenthesized(redim_tail, open_index) if open_index >= 0 else None
+    if not inside:
+        return ""
+    last = split_top_level(inside)[-1]
+    return re.split(r"\bTo\b", last, flags=I)[-1].strip().lower()
+
+
+def whole_column_in_worksheet_function(raw: str, start: int) -> bool:
+    """True when the text at start is an argument of a worksheet function
+    (WorksheetFunction.X(...) or Application.X(...))."""
+    for call in APP_CALL.finditer(raw):
+        if call.group(1).lower() in NOT_WORKSHEET_FUNCTION:
+            continue
+        open_index = call.end() - 1
+        inside = parenthesized(raw, open_index)
+        if inside is not None and open_index < start <= open_index + len(
+                inside):
+            return True
+    return False
+
+
 def check_file(path: Path) -> list[Finding]:
     findings: list[Finding] = []
     statements = read_statements(path)
@@ -584,6 +686,10 @@ def check_file(path: Path) -> list[Finding]:
     proc_state_on: set[str] = set()
     reported_depth = False
     blocks: list[str] = []     # conditions of the open If / Select blocks
+    cond_depth = 0             # open #If blocks
+    inline_if_line = 0         # line of the last single-line If ... Then x
+    module_types: dict[str, str] = {}
+    proc_types: dict[str, str] = {}
     is_form = path.suffix.lower() == ".frm"
     object_model = FORM_OBJECT_MODEL if is_form else OBJECT_MODEL
     sheet_write = FORM_SHEET_WRITE if is_form else SHEET_WRITE
@@ -603,7 +709,17 @@ def check_file(path: Path) -> list[Finding]:
     state_off: list[tuple[str, Statement, str]] = []
     state_on: set[str] = set()
 
+    def close_loop(loop: Loop) -> None:
+        # PERF003: a Space$ append that grows a buffer by a size the loop
+        # doubles runs about log2(n) times; any other one is reported.
+        for name, size, stmt, severity in loop.padding:
+            if size not in loop.doubled and name not in loop.appended:
+                add("PERF003", stmt, severity)
+                loop.appended.add(name)
+
     def close_procedure(stmt: Statement) -> None:
+        while loops:
+            close_loop(loops.pop())
         if proc_has_write_in_loop is not None and not proc_has_guard:
             add("PERF021", proc_has_write_in_loop,
                 lowered(DEFAULT_SEVERITY["PERF021"])
@@ -627,6 +743,10 @@ def check_file(path: Path) -> list[Finding]:
             write_in_small_loop = False
             proc_has_guard = False
             params = byval_variant_params(code)
+            open_index = code.find("(", start.end())
+            proc_types = declared_types(
+                parenthesized(code, open_index) or "") \
+                if open_index >= 0 else {}
             byval = ByValProcedure(procedure, stmt, params) if params else None
             proc_state_off, proc_state_on = {}, set()
             reported_depth = False
@@ -641,10 +761,20 @@ def check_file(path: Path) -> list[Finding]:
             byval = None
             continue
 
+        # Conditional compilation (#If ... #End If)
+        if COND_IF.match(code):
+            cond_depth += 1
+            continue
+        if COND_END.match(code):
+            cond_depth = max(0, cond_depth - 1)
+            continue
+
         # Declarations (module level and inside procedures)
         declaration = DECLARATION.match(code)
         if declaration and not PROC_START.match(code):
             body = declaration.group(1)
+            (proc_types if procedure else module_types).update(
+                declared_types(body))
             if declared_names_without_type(body):
                 add("PERF014", stmt)
             if AS_INTEGER.search(body):
@@ -742,11 +872,16 @@ def check_file(path: Path) -> list[Finding]:
             add("PERF001", stmt, "MEDIUM" if in_loop else "LOW")
         if CLIPBOARD.search(code):
             add("PERF006", stmt, "HIGH" if in_loop else None)
+        # A whole column read into VBA costs time; formatting it, or passing
+        # it to a worksheet function, does not (run I).
         if WHOLE_COL_ROW.search(code) or any(
                 any(WHOLE_COL_ROW_LITERAL.fullmatch(literal)
-                    for literal in (first, second))
-                and member.lower() not in FORMAT_ONLY
-                for first, second, member in RANGE_LITERAL.findall(stmt.raw)):
+                    for literal in literal_match.group(1, 2) if literal)
+                and (literal_match.group(3) or "").lower() not in FORMAT_ONLY
+                and not (literal_match.group(3) is None
+                         and whole_column_in_worksheet_function(
+                             stmt.raw, literal_match.start()))
+                for literal_match in RANGE_LITERAL.finditer(stmt.raw)):
             add("PERF012", stmt)
         if VOLATILE.search(code):
             add("PERF013", stmt)
@@ -761,8 +896,23 @@ def check_file(path: Path) -> list[Finding]:
                 if pattern.search(code) and not STATE_OFF.search(code):
                     proc_state_on.add(key)
 
+        if INLINE_IF.match(code):
+            inline_if_line = stmt.line
+
         # Rules that apply inside loops (including Do/While conditions)
         if in_loop:
+            inner = loops[-1]
+            in_loop_block = len(blocks) > inner.block_depth
+            conditional = in_loop_block or stmt.line == inline_if_line
+            body = INLINE_IF.sub("", code)
+            doubled = DOUBLED.match(body)
+            if doubled:
+                for loop in loops:
+                    loop.doubled.add(doubled.group(1).lower())
+            chunk = CHUNK.match(body)
+            if conditional and (doubled or (
+                    chunk and int(chunk.group(2) or chunk.group(3)) > 1)):
+                inner.grown.add((doubled or chunk).group(1).lower())
             if object_model.search(code):
                 add_in_loop("PERF002", stmt)
             small = all(loop.small for loop in loops)
@@ -773,8 +923,26 @@ def check_file(path: Path) -> list[Finding]:
                 write_in_small_loop = small
             concat = CONCAT.search(code)
             assign = ASSIGN.match(code)
-            inner = loops[-1]
-            if concat:
+            padding = PADDING.match(code)
+            if padding:
+                # Buffer growth: no finding when the size is the buffer's
+                # own length; decided when the loop closes when the size
+                # is a variable the loop may double.
+                name = padding.group(1).lower()
+                size = split_top_level(padding.group(2))[0].strip().lower()
+                severity = "LOW" if name in inner.reset \
+                    else DEFAULT_SEVERITY["PERF003"]
+                if all(loop.small for loop in loops):
+                    severity = lowered(severity)
+                if re.search(rf"\bLen\w?\$?\s*\(\s*{re.escape(name)}\s*\)",
+                             size, I):
+                    pass
+                elif re.fullmatch(r"\w+", size) and not (
+                        "*" in stmt.suppress or "PERF003" in stmt.suppress):
+                    inner.padding.append((name, size, stmt, severity))
+                else:
+                    add("PERF003", stmt, severity)
+            elif concat:
                 # One finding per variable per loop; a string reset earlier
                 # in the same pass does not grow across passes.
                 name = concat.group(1).lower()
@@ -796,25 +964,40 @@ def check_file(path: Path) -> list[Finding]:
             geometric = redim and (
                 UBOUND_TIMES.search(redim.group(1))
                 or (guarded and MULTIPLIED.search(redim.group(1))))
-            if redim and not geometric:
+            # A ReDim under a capacity check to a variable grown by a factor
+            # or a chunk (If N > Cap Then Cap = Cap * 2: ReDim ... (Cap)).
+            capacity = redim and conditional and any(
+                redim_upper_bound(redim.group(1)) in loop.grown
+                for loop in loops)
+            if redim and not geometric and not capacity:
                 add_in_loop("PERF004", stmt)
             if DELETE_INSERT.search(code):
                 add_in_loop("PERF005", stmt)
             if LOOKUP.search(code):
                 add_in_loop("PERF007", stmt)
+            elif WORKSHEET_FUNCTION.search(code):
+                add_in_loop("PERF007", stmt, "MEDIUM")
             if EVALUATE.search(code):
                 add_in_loop("PERF008", stmt)
-            if DOEVENTS.search(code) and not re.search(r"\bMod\b", code, I):
+            if DOEVENTS.search(code) and not (
+                    THROTTLE.search(code)
+                    or any(THROTTLE.search(condition)
+                           for condition in blocks[inner.block_depth:])):
                 add_in_loop("PERF009", stmt)
             if CALCULATE.search(code):
                 add_in_loop("PERF010", stmt)
-            if CREATE_OBJECT.search(code):
-                add_in_loop("PERF011", stmt)
+            if CREATE_OBJECT.search(code) and not (
+                    NEW_COLLECTION.search(code)
+                    and not re.search(r"\bCreateObject\b", code, I)):
+                add_in_loop("PERF011", stmt,
+                            "HIGH" if CREATE_DICTIONARY.search(stmt.raw)
+                            else "MEDIUM" if CREATE_MEDIUM.search(stmt.raw)
+                            else None)
             if VARIANT_STRFUNC.search(code):
                 add_in_loop("PERF016", stmt)
             if IIF.search(code):
                 add_in_loop("PERF018", stmt)
-            if DEBUG_PRINT.search(code):
+            if DEBUG_PRINT.search(code) and not cond_depth:
                 add_in_loop("PERF020", stmt)
             for loop in loops:
                 if loop.kind == "FOR" and loop.count_source and loop.counter:
@@ -823,13 +1006,33 @@ def check_file(path: Path) -> list[Finding]:
                     if re.search(rf"\b{source}(?:\.Item)?\s*\(\s*{counter}"
                                  rf"\s*\)", code, I):
                         add_in_loop("PERF019", stmt)
-            if condition_each_pass and re.search(
-                    r"\.Count\b|\bUBound\s*\(|\bLen\s*\(", code, I):
-                add_in_loop("PERF024", stmt)
+            if condition_each_pass:
+                # A bound read from the sheet costs microseconds to
+                # milliseconds per pass; Count on a late-bound object about
+                # 0.5 us; UBound, Len and a Collection's Count nanoseconds
+                # (run K).
+                severity = None
+                if SHEET_BOUND.search(code):
+                    severity = "HIGH"
+                else:
+                    levels = []
+                    if DOTTED_COUNT.search(code):
+                        levels.append("LOW")
+                    for count in COUNT_ON.finditer(code):
+                        kind = proc_types.get(count.group(1).lower()) or \
+                            module_types.get(count.group(1).lower(), "")
+                        if kind == "object":
+                            levels.append("MEDIUM")
+                        elif kind != "collection":
+                            levels.append("LOW")
+                    if levels:
+                        severity = max(levels, key=SEVERITIES.index)
+                if severity:
+                    add_in_loop("PERF024", stmt, severity)
 
         for _ in range(closing):
             if loops:
-                loops.pop()
+                close_loop(loops.pop())
 
     # A restore may live in a shared cleanup helper, so look module-wide.
     for key, off_stmt, procedure in state_off:

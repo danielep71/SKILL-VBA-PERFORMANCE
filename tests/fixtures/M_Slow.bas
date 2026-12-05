@@ -20,7 +20,7 @@ Public Sub SlowReport()
     For i = 1 To Col.Count
         Debug.Print Col(i)
     Next
-    Do While i < UBound(Items)
+    Do While i < ActiveSheet.UsedRange.Rows.Count
         i = i + 1
     Loop
     Range("A1:A10").Copy

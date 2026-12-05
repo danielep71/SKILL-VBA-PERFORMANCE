@@ -178,13 +178,13 @@ outside Excel, use `--category vba`.
 | Rule | Severity | Pattern |
 |---|---|---|
 | PERF001 | MEDIUM (HIGH in loop) | `.Select` / `.Activate`; `Selection` / `ActiveCell` reads are LOW |
-| PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` ... inside a loop (in a `.frm`, only `Range(` / `Cells(`) |
+| PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` / `.UsedRange` ... inside a loop (in a `.frm`, only `Range(` / `Cells(` / `.UsedRange`) |
 | PERF005 | HIGH | rows / cells `Delete` or `Insert` inside a loop |
 | PERF006 | LOW (HIGH in a loop) | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard; no speed cost measured outside loops, only side effects) |
-| PERF007 | HIGH | `VLookup` / `Match` / `CountIf` / `.Find` inside a loop |
+| PERF007 | HIGH (MEDIUM for any other `WorksheetFunction.*`) | `VLookup` / `Match` / `CountIf` / `.Find`, or any `WorksheetFunction` call, inside a loop |
 | PERF008 | HIGH | `Evaluate` / `[A1]` inside a loop |
 | PERF010 | HIGH | `Calculate` inside a loop |
-| PERF012 | MEDIUM | whole column / row (`Range("A:A")`, `Rows("1:1")`, `.EntireColumn.Value`); formatting only (`.ColumnWidth`, `.AutoFit`, ...) is not flagged |
+| PERF012 | MEDIUM | whole column / row (`Range("A:A")`, `Rows("1:1")`, `.EntireColumn.Value`); not flagged: formatting only (`.ColumnWidth`, `.AutoFit`, ...), or a whole column passed to a worksheet function (`Match`, `CountIf`, ...) |
 | PERF013 | HIGH | `Application.Volatile` |
 | PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
 | PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |
@@ -193,19 +193,19 @@ outside Excel, use `--category vba`.
 
 | Rule | Severity | Pattern |
 |---|---|---|
-| PERF003 | HIGH (LOW if `S` is reset on every pass before the append) | `S = S & X` inside a loop; one finding per variable per loop |
-| PERF004 | MEDIUM | `ReDim Preserve` inside a loop, unless it grows capacity by a factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound` check) |
-| PERF009 | HIGH | `DoEvents` on every iteration |
-| PERF011 | LOW | `CreateObject` / `New` inside a loop |
+| PERF003 | HIGH (LOW if `S` is reset on every pass before the append) | `S = S & X` inside a loop; one finding per variable per loop; not flagged: buffer growth `S = S & Space$(Len(S))`, or by a size the loop doubles |
+| PERF004 | MEDIUM | `ReDim Preserve` inside a loop, unless it grows capacity by a factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound` check) or grows a capacity variable by a factor or a chunk under a capacity check (`If K > Cap Then Cap = Cap * 2: ReDim Preserve A(Cap)`) |
+| PERF009 | HIGH | `DoEvents` on every iteration; not flagged under a `Mod`, `GetInputState` or clock (`Timer`, `GetTickCount`) test |
+| PERF011 | LOW (HIGH for `CreateObject("Scripting.Dictionary")`; MEDIUM for `RegExp` and `FileSystemObject`) | `CreateObject` / `New` inside a loop; `New Collection` is not flagged |
 | PERF014 | LOW | implicit Variant (`Dim A, B As Long`) |
 | PERF015 | LOW | `As Integer` |
 | PERF016 | LOW | `Left` / `Mid` / `Trim` ... without `$` in a loop |
 | PERF017 | LOW | `Dim X As New T` |
-| PERF018 | LOW | `IIf` in a loop |
+| PERF018 | LOW | `IIf` / `Choose` / `Switch` in a loop |
 | PERF019 | HIGH | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
-| PERF020 | MEDIUM | `Debug.Print` in a loop |
+| PERF020 | MEDIUM | `Debug.Print` in a loop, outside `#If` blocks |
 | PERF023 | INFO | three or more nested loops |
-| PERF024 | LOW | `Do While` / `While` condition with `.Count` / `UBound` / `Len` |
+| PERF024 | LOW (HIGH for a bound read from the sheet: `UsedRange`, `.End(`, `CurrentRegion`; MEDIUM for `.Count` on a variable `As Object`) | `Do While` / `While` / `Loop Until` condition with `.Count`; `UBound`, `Len` and `.Count` on a variable `As Collection` are not flagged |
 | PERF025 | LOW (HIGH when the procedure walks the array or indexes it in 2-D and is called inside a loop in the same file) | `ByVal X As Variant` (or untyped `ByVal X`) that the body indexes: `X(...)`, `UBound(X)`, `LBound(X)` |
 
 Severities are the defaults. Rules that report a statement inside a loop

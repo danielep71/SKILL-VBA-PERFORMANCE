@@ -33,13 +33,15 @@ class SlowFixture(unittest.TestCase):
         found = {(f.line, f.rule) for f in
                  cvp.check_file(HERE / "fixtures" / "M_Slow.bas")}
         for expected in [(12, "PERF002"), (13, "PERF003"), (14, "PERF004"),
-                         (15, "PERF005"), (16, "PERF007"), (16, "PERF012"),
+                         (15, "PERF005"), (16, "PERF007"),
                          (17, "PERF009"), (21, "PERF019"), (26, "PERF006"),
                          (28, "PERF022"), (32, "PERF013"), (5, "PERF014"),
                          (5, "PERF015"), (9, "PERF017"), (10, "PERF001"),
                          (12, "PERF021"), (18, "PERF016"), (18, "PERF020"),
-                         (23, "PERF024")]:
+                         (23, "PERF024"), (23, "PERF002")]:
             self.assertIn(expected, found)
+        # A whole column passed to VLookup costs nothing extra (run I).
+        self.assertNotIn((16, "PERF012"), found)
 
     def test_fast_procedure_is_clean(self):
         findings = cvp.check_file(HERE / "fixtures" / "M_Slow.bas")
@@ -379,6 +381,124 @@ class MeasuredSeverities(unittest.TestCase):
                      "PERF008", "PERF009", "PERF010", "PERF013", "PERF017",
                      "PERF018", "PERF019", "PERF020", "PERF021"):
             self.assertRegex(cvp.RULES[rule][1], r"\brun [A-K]\b", rule)
+
+
+class NoFindingCases(unittest.TestCase):
+    """No-finding cases and wider coverage from the measurement runs (#49)."""
+
+    @staticmethod
+    def loop(body: str, header: str = "For I = 1 To N",
+             footer: str = "Next I", head: str = "") -> str:
+        return f"Sub A()\n{head}{header}\n{body}\n{footer}\nEnd Sub\n"
+
+    def test_perf003_buffer_growth(self):
+        self.assertNotIn("PERF003", rules(self.loop(
+            "Buf = Buf & Space$(Len(Buf))", "Do While Len(Buf) < Need",
+            "Loop")))
+        self.assertNotIn("PERF003", rules(self.loop(
+            "Buf = Buf & Space$(Cap)\nCap = Cap * 2", "Do While Cap < Need",
+            "Loop")))
+        self.assertEqual({"HIGH"}, severity_of(self.loop(
+            "Buf = Buf & Space$(Cap)"), "PERF003"))
+        self.assertEqual({"HIGH"}, severity_of(self.loop(
+            "Buf = Buf & Space$(Cap)\nCap = Cap + 1"), "PERF003"))
+        self.assertEqual({"HIGH"}, severity_of(self.loop(
+            'S = S & "x"'), "PERF003"))
+
+    def test_perf004_capacity_check(self):
+        for body in ("If K > Cap Then\nCap = Cap * 2\n"
+                     "ReDim Preserve A(1 To Cap)\nEnd If\nA(K) = I",
+                     "If K = Cap Then Cap = Cap + 1000: ReDim Preserve A(Cap)",
+                     "If K = Cap Then Cap = 2 * Cap: ReDim Preserve A(Cap)"):
+            self.assertNotIn("PERF004", rules(self.loop(body)), body)
+        for body in ("If K = Cap Then Cap = Cap + 1: ReDim Preserve A(Cap)",
+                     "If K > Cap Then Cap = Cap * 2\nReDim Preserve A(Cap)",
+                     "ReDim Preserve A(I)"):
+            self.assertEqual({"MEDIUM"}, severity_of(self.loop(body),
+                                                     "PERF004"), body)
+
+    def test_perf009_throttled_blocks(self):
+        for body in ("If I Mod 1000 = 0 Then\nDoEvents\nEnd If",
+                     "If GetInputState() Then DoEvents",
+                     "If Timer - Last > 0.1 Then\nDoEvents\nLast = Timer\n"
+                     "End If"):
+            self.assertNotIn("PERF009", rules(self.loop(body)), body)
+        for body in ("If I Mod 1000 = 0 Then\nX = 1\nElse\nDoEvents\n"
+                     "End If", "DoEvents"):
+            self.assertEqual({"HIGH"}, severity_of(self.loop(body),
+                                                   "PERF009"), body)
+
+    def test_perf012_worksheet_function_argument(self):
+        for line in ('X = Application.Match(K, Range("A:A"), 0)',
+                     'X = WorksheetFunction.CountIf(Ws.Range("A:A"), K)',
+                     'X = Application.WorksheetFunction.Sum(Columns("B:B"))'):
+            self.assertNotIn("PERF012", rules(
+                f"Sub A()\n{line}\nEnd Sub\n"), line)
+        for line in ('Data = Range("A:A").Value2',
+                     'Set C = Range("A:A").Find(K)',
+                     'X = Application.Match(K, Range("A:A").Value2, 0)'):
+            self.assertIn("PERF012", rules(f"Sub A()\n{line}\nEnd Sub\n"),
+                          line)
+
+    def test_perf020_inside_conditional_compilation(self):
+        self.assertNotIn("PERF020", rules(self.loop(
+            "#If DEBUG_MODE Then\nDebug.Print I\n#End If")))
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            "#If DEBUG_MODE Then\nX = 1\n#End If\nDebug.Print I"),
+            "PERF020"))
+
+    def test_perf007_any_worksheet_function(self):
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            "X = WorksheetFunction.Min(A, B)"), "PERF007"))
+        self.assertEqual({"HIGH"}, severity_of(self.loop(
+            "X = WorksheetFunction.VLookup(K, T, 2, False)"), "PERF007"))
+        self.assertNotIn("PERF007", rules(
+            "Sub A()\nX = WorksheetFunction.Min(A, B)\nEnd Sub\n"))
+
+    def test_perf018_choose_and_switch(self):
+        for line in ("X = Choose(I, 1, 2)", "X = Switch(I = 1, 1, True, 2)"):
+            self.assertEqual({"LOW"}, severity_of(self.loop(line),
+                                                  "PERF018"), line)
+        self.assertNotIn("PERF018", rules(self.loop("X = MySwitch(I)")))
+
+    def test_perf011_by_object(self):
+        for line, severity in (
+                ('Set D = CreateObject("Scripting.Dictionary")', "HIGH"),
+                ('Set R = CreateObject("VBScript.RegExp")', "MEDIUM"),
+                ("Set F = New FileSystemObject", "MEDIUM"),
+                ("Set C = New cItem", "LOW")):
+            self.assertEqual({severity}, severity_of(self.loop(line),
+                                                     "PERF011"), line)
+        self.assertNotIn("PERF011", rules(self.loop(
+            "Set Col = New Collection")))
+
+    def test_perf024_by_condition(self):
+        for header, severity in (
+                ("Do While I <= Ws.UsedRange.Rows.Count", "HIGH"),
+                ("Do While I < Ws.Cells(Ws.Rows.Count, 1).End(xlUp).Row",
+                 "HIGH"),
+                ("Do While I < D.Count", "MEDIUM"),
+                ("Do While I < X.Count", "LOW")):
+            body = self.loop("I = I + 1", header, "Loop",
+                             "Dim D As Object\n")
+            self.assertEqual({severity}, severity_of(body, "PERF024"),
+                             header)
+        for header in ("Do While I < C.Count", "Do While I < UBound(A)",
+                       "Do While I <= Len(S)",
+                       'Do While Cells(I, 1).Value <> ""'):
+            body = self.loop("I = I + 1", header, "Loop",
+                             "Dim C As Collection\n")
+            self.assertNotIn("PERF024", rules(body), header)
+        self.assertIn("PERF002", rules(self.loop(
+            "I = I + 1", 'Do While Cells(I, 1).Value <> ""', "Loop")))
+
+    def test_perf002_used_range(self):
+        self.assertEqual({"HIGH"}, severity_of(self.loop(
+            "X = Ws.UsedRange.Rows.Count"), "PERF002"))
+        self.assertIn("PERF002", {f.rule for f in scan(self.loop(
+            "X = Ws.UsedRange.Rows.Count"), ".frm")})
+        self.assertNotIn("PERF002", rules(
+            "Sub A()\nX = Ws.UsedRange.Rows.Count\nEnd Sub\n"))
 
 
 class ExcelBenchmarkModules(unittest.TestCase):

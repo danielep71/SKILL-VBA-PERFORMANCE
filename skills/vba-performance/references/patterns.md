@@ -173,6 +173,11 @@ check that the key found equals the one sought costs 15 us at any size, the
 fastest form for few lookups in a large table; one read and a binary search
 in VBA was the fastest everywhere else.
 
+`PERF007` also reports any other `WorksheetFunction` call in a loop at
+MEDIUM: `Min`, `Round` and the like cost about 2.2 us each, 25-32x the VBA
+equivalent (runs A-C). Compute in VBA; for Excel-identical rounding, mind
+the half-to-even trap.
+
 Traps
 - Keep first-match semantics (`If Not .Exists`), case sensitivity
   (`CompareMode` before the first `Add`), and the not-found result
@@ -236,7 +241,10 @@ selection.
 
 - Bound ranges to the data: `Ws.Cells(Ws.Rows.Count, 1).End(xlUp).Row`,
   `CurrentRegion`, `ListObject.DataBodyRange`. `Range("A:A").Value` reads
-  1,048,576 cells.
+  1,048,576 cells: reading it and scanning to `UBound` cost 43x the used
+  block (run I). A whole column passed to a worksheet function (`Match`,
+  `CountIf`) cost the same as the used block, since Excel stops at the used
+  range: `PERF012` does not flag it.
 - `Evaluate` and `[A1]` parse a formula each call: about 30 us, as much as
   a cell write, 260-290x the same calculation in VBA (run J). Read the
   inputs once; one `Evaluate` over a whole block (an array formula) can
@@ -291,7 +299,9 @@ used length. Matters from a few thousand concatenations upward; below that,
 leave it. Measured (run D): `S = S & X` cost 11x a buffer at 10,000
 appends and 35x at 30,000; `Join` was 1.8x the buffer and the simplest fix.
 On a 10,000-line CSV export, `Join` was 5.3x faster than `S = S & X`
-(run H).
+(run H). Growing the buffer itself, `Buf = Buf & Space$(Len(Buf))` or
+`Buf = Buf & Space$(Cap)` where the loop doubles `Cap`, runs about log2(n)
+times and is not flagged.
 
 ## B2. Growing arrays
 
@@ -301,7 +311,13 @@ the capacity when full:
 
 ```vba
 If Used > UBound(Buffer) Then ReDim Preserve Buffer(1 To 2 * UBound(Buffer))
+
+'or with a capacity variable, grown by a factor or a fixed chunk
+If Used > Capacity Then Capacity = Capacity * 2: ReDim Preserve Buffer(1 To Capacity)
 ```
+
+`PERF004` does not flag either form: the `ReDim` runs under the capacity
+check, and the capacity grows by a factor or a chunk larger than one.
 
 Measured on a 1-D array, 64-bit Excel (run K): `ReDim Preserve` per item
 costs 80-420 ns per input item, 2.4-6.7x sizing once, so `PERF004` is
@@ -325,10 +341,16 @@ coordinates of a point, the 12 months of a year) are fine.
 - `DoEvents` keeps Excel responsive but costs 46 us per call, 1,700x the
   loop without it (run A): throttle with
   `If Counter Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock
-  (`Timer` resets to 0 at midnight: handle the wrap). A status-bar update
+  (`Timer` resets to 0 at midnight: handle the wrap). The checker does not
+  flag a `DoEvents` under a `Mod`, `GetInputState` or clock test, on one line
+  or as an `If` block. A status-bar update
   (`Application.StatusBar`) per row is the same problem: throttle it too.
-- `Do While Counter <= Col.Count` re-reads `Count` every pass; `For` bounds
-  are read once.
+- A `Do While` / `While` condition runs every pass; `For` bounds are read
+  once. What it costs depends on what it reads (run K): `UsedRange.Rows.Count`
+  about 0.2 ms per pass and `End(xlUp)` about 7 us (`PERF024` HIGH), `Count`
+  on a variable `As Object` about 0.5 us (MEDIUM), `UBound`, `Len` and
+  `Count` on a `Collection` a few nanoseconds (not flagged). Read a sheet
+  bound once before the loop, unless the loop changes it.
 
 ## B5. Collections and small costs
 
@@ -337,14 +359,21 @@ coordinates of a point, the 12 months of a year) are fine.
   an array once. Keyed access `Col(Key)` is fine.
 - `Dim X As Long` not `Integer`; declare every variable's type (`Dim A As
   Long, B As Long`, not `Dim A, B As Long`).
-- In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`) and
-  hoist `CreateObject` out of the loop.
+- In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`).
+- Objects created in a loop (`PERF011`): `CreateObject("Scripting.Dictionary")`
+  costs about 0.4 ms per pass, 130-220x one Dictionary emptied with
+  `RemoveAll` (run K, HIGH); `VBScript.RegExp` 3.6 us (run D) and
+  `Scripting.FileSystemObject` 7-10 us (run K, MEDIUM); `New Collection`
+  about 0.25 us (not flagged). Create the object once before the loop.
+  `RemoveAll` keeps `CompareMode`: set it once, to what every pass needs.
 - `Debug.Print` costs 0.45-1.8 ms per line with the VBA editor open,
   10,700-24,000x the loop without it (run K; not measured with the editor
   closed). Behind a `Const` or `#Const` debug flag it costs nothing
   measurable: keep debug output behind a flag, or print every 1,000 passes.
-- `IIf` costs 3.2-3.7x `If`, about 0.1 us per call (run K); replace it
-  because both branches run, side effects and errors included.
+  The checker does not flag a `Debug.Print` inside an `#If` block.
+- `IIf` costs 3.2-3.7x `If`, about 0.1 us per call (run K), and `Switch`
+  5.5x `If`/`ElseIf` (run A); replace them, and `Choose`, because every
+  argument runs, side effects and errors included.
 - `Dim X As New T` has no measurable cost per call (run F); the problem is
   correctness: every reference recreates the object, so after
   `Set X = Nothing`, `X Is Nothing` is still `False`. Use `Dim X As T` and `Set X = New T` once.

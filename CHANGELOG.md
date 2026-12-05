@@ -80,6 +80,21 @@ entry moves out of `[Unreleased]`.
   `'perf-ignore: PERF020`: printing is what those loops do, and the timed
   span excludes it, so the CI gate `--fail-on MEDIUM` on `references` keeps
   passing.
+- Checker detection set from the measurement runs (#49, second part).
+  No longer reported: a buffer grown by its own length or by a size the
+  loop doubles (`PERF003`); `ReDim Preserve` under a capacity check to a
+  variable grown by a factor or a chunk (`PERF004`); `DoEvents` under a
+  `Mod`, `GetInputState` or clock test, also as an `If` block (`PERF009`);
+  a whole column passed to a worksheet function (`PERF012`); `Debug.Print`
+  inside `#If` (`PERF020`); `New Collection` in a loop (`PERF011`);
+  `UBound`, `Len` and `Count` on a `Collection` in a loop condition
+  (`PERF024`). Now reported: `.UsedRange` in a loop (`PERF002`); any other
+  `WorksheetFunction` call in a loop (`PERF007`, MEDIUM); `Choose` and
+  `Switch` in a loop (`PERF018`). New levels: `PERF011` HIGH for
+  `CreateObject("Scripting.Dictionary")`, MEDIUM for `RegExp` and
+  `FileSystemObject`; `PERF024` HIGH for a bound read from the sheet,
+  MEDIUM for `Count` on a variable `As Object`. The slow fixture's loop
+  condition reads `UsedRange`, so the README example lists 13 findings.
 
 ### Fixed
 
