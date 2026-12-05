@@ -58,6 +58,8 @@ entry moves out of `[Unreleased]`.
 - The active release branch is `release/1.1.0`: `CONTRIBUTING.md`, the
   current status in `RELEASING.md` and Dependabot's `target-branch` (#56).
   Plugin content unchanged.
+- README: links to the project website and the wiki in the navigation row
+  and in the documentation table (#74).
 
 ## [1.0.0] - 2026-12-05
 

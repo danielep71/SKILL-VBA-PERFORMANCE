@@ -42,6 +42,10 @@
 [Measure in Excel](#measure-in-excel)
 &nbsp;·&nbsp;
 [Documentation](#documentation)
+&nbsp;·&nbsp;
+[Website](https://danielep71.github.io/SKILL-VBA-PERFORMANCE/)
+&nbsp;·&nbsp;
+[Wiki](https://github.com/danielep71/SKILL-VBA-PERFORMANCE/wiki)
 
 ---
 
@@ -350,6 +354,8 @@ vba-performance/
 | [`RELEASING.md`](RELEASING.md) | How a version is released, checked and signed |
 | [`docs/ISSUE_LABELS.md`](docs/ISSUE_LABELS.md) | Issue priorities and labels |
 | [`docs/WEBSITE.md`](docs/WEBSITE.md) | The GitHub Pages landing page: publishing and maintenance |
+| [Website](https://danielep71.github.io/SKILL-VBA-PERFORMANCE/) | The project landing page: workflow, measured results, install |
+| [Wiki](https://github.com/danielep71/SKILL-VBA-PERFORMANCE/wiki) | Long-form guides: the rules, the measurement method, working with Excel |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability |
 
 ---
