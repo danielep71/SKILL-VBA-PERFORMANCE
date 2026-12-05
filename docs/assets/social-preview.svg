@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="t d">
+  <title id="t">VBA-PERFORMANCE</title>
+  <desc id="d">Find what makes VBA slow. Fix it without changing results. Measure the gain. A plugin for Claude with a static checker, fix recipes and a timing module.</desc>
+  <style>text, tspan { white-space: pre; }</style>
+  <rect width="1200" height="630" fill="#10243e"/>
+  <rect width="15" height="630" fill="#217346"/>
+
+  <g font-family="DejaVu Sans, Verdana, Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="72" y="84" font-size="21" font-weight="700" fill="#8fd6a8" letter-spacing="1.2">PLUGIN FOR CLAUDE  ·  EXCEL VBA  ·  WINDOWS</text>
+    <text x="72" y="168" font-size="68" font-weight="700" fill="#ffffff">VBA-PERFORMANCE</text>
+    <text x="72" y="222" font-size="29" fill="#c9d6e6">Find what makes VBA slow. Fix it without changing results.</text>
+    <text x="72" y="262" font-size="29" fill="#c9d6e6">Measure the gain.</text>
+
+    <rect x="72" y="318" width="596" height="156" rx="12" fill="#0a182b"/>
+    <g font-family="DejaVu Sans Mono, Consolas, Menlo, monospace" font-size="19">
+      <text x="98" y="360" fill="#8fd6a8">Cells(i, 3).Value = Cells(i, 1).Value * 2</text>
+      <text x="98" y="398"><tspan fill="#f2a65a" font-weight="700">HIGH</tspan><tspan fill="#d9e6f2">  PERF002  object model in a loop</tspan></text>
+      <text x="98" y="436" fill="#8aa0b8">' one block read and write: 42-46x</text>
+    </g>
+
+    <g font-size="22" fill="#ffffff">
+      <circle cx="698" cy="345" r="7" fill="#217346"/><text x="720" y="352">Hot-path triage</text>
+      <circle cx="698" cy="383" r="7" fill="#217346"/><text x="720" y="390">Fix recipes with their traps</text>
+      <circle cx="698" cy="421" r="7" fill="#217346"/><text x="720" y="428">Every figure timed in Excel</text>
+      <circle cx="698" cy="459" r="7" fill="#217346"/><text x="720" y="466">Behavior preserving</text>
+    </g>
+
+    <text x="72" y="562" font-size="21" fill="#c9d6e6">No add-in  ·  No dependency  ·  Standard-library Python  ·  MIT</text>
+  </g>
+</svg>
