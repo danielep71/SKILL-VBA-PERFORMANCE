@@ -268,7 +268,7 @@ class Loop:
     reset: set = field(default_factory=set)      # assigned afresh this pass
     small: bool = False        # literal bounds, at most SMALL_LOOP_PASSES
     doubled: set = field(default_factory=set)    # X = X * 2 in this loop
-    grown: set = field(default_factory=set)      # capacity grown under an If
+    grown: set = field(default_factory=set)      # (capacity, If scope)
     padding: list = field(default_factory=list)  # PERF003 Space$ appends
 
 
@@ -426,7 +426,7 @@ DOEVENTS = re.compile(r"\bDoEvents\b", I)
 THROTTLE = re.compile(
     r"\bMod\b|\bGetInputState\s*\(|\bTimer\b|\bGetTickCount\w*\s*\(|"
     r"\btimeGetTime\s*\(", I)
-INLINE_IF = re.compile(r"^If\b.*?\bThen\s+(?=\S)", I)
+INLINE_IF = re.compile(r"^If\b(.*?)\bThen\s+(?=\S)", I)
 COND_IF = re.compile(r"^#If\b", I)
 COND_END = re.compile(r"^#End\s*If\b", I)
 # Any other WorksheetFunction call in a loop (PERF007 MEDIUM, R5).
@@ -688,6 +688,9 @@ def check_file(path: Path) -> list[Finding]:
     blocks: list[str] = []     # conditions of the open If / Select blocks
     cond_depth = 0             # open #If blocks
     inline_if_line = 0         # line of the last single-line If ... Then x
+    inline_if_condition = ""
+    block_ids: list[int] = []  # one id per open If / Select branch
+    block_serial = 0
     module_types: dict[str, str] = {}
     proc_types: dict[str, str] = {}
     is_form = path.suffix.lower() == ".frm"
@@ -790,12 +793,19 @@ def check_file(path: Path) -> list[Finding]:
         if BLOCK_IF.match(code) or BLOCK_SELECT.match(code):
             block = BLOCK_IF.match(code)
             blocks.append(block.group(1) if block else "")
+            block_serial += 1
+            block_ids.append(block_serial)
         elif BLOCK_ELSEIF.match(code) and blocks:
             blocks[-1] = BLOCK_ELSEIF.match(code).group(1)
+            block_serial += 1
+            block_ids[-1] = block_serial
         elif BLOCK_ELSE.match(code) and blocks:
             blocks[-1] = ""
+            block_serial += 1
+            block_ids[-1] = block_serial
         elif BLOCK_END.match(code) and blocks:
             blocks.pop()
+            block_ids.pop()
 
         # Loop structure
         header_is_for = False
@@ -896,14 +906,22 @@ def check_file(path: Path) -> list[Finding]:
                 if pattern.search(code) and not STATE_OFF.search(code):
                     proc_state_on.add(key)
 
-        if INLINE_IF.match(code):
+        inline_if = INLINE_IF.match(code)
+        if inline_if:
             inline_if_line = stmt.line
+            inline_if_condition = inline_if.group(1)
 
         # Rules that apply inside loops (including Do/While conditions)
         if in_loop:
             inner = loops[-1]
-            in_loop_block = len(blocks) > inner.block_depth
-            conditional = in_loop_block or stmt.line == inline_if_line
+            # The If that guards this statement inside the loop: its scope
+            # (a single-line If, or one branch of an If block) and its test.
+            if stmt.line == inline_if_line:
+                scope, test = ("line", stmt.line), inline_if_condition
+            elif len(blocks) > inner.block_depth:
+                scope, test = ("block", block_ids[-1]), blocks[-1]
+            else:
+                scope, test = None, ""
             body = INLINE_IF.sub("", code)
             doubled = DOUBLED.match(body)
             if doubled and float(doubled.group(2) or doubled.group(3)
@@ -913,9 +931,13 @@ def check_file(path: Path) -> list[Finding]:
                 for loop in loops:
                     loop.doubled.add(doubled.group(1).lower())
             chunk = CHUNK.match(body)
-            if conditional and (doubled or (
-                    chunk and int(chunk.group(2) or chunk.group(3)) > 1)):
-                inner.grown.add((doubled or chunk).group(1).lower())
+            grown = doubled or (
+                chunk if chunk and int(chunk.group(2) or chunk.group(3)) > 1
+                else None)
+            # Capacity grown under a test of that capacity (If K > Cap Then).
+            if grown and scope and re.search(
+                    rf"\b{re.escape(grown.group(1))}\b", test, I):
+                inner.grown.add((grown.group(1).lower(), scope))
             if object_model.search(code):
                 add_in_loop("PERF002", stmt)
             small = all(loop.small for loop in loops)
@@ -937,9 +959,10 @@ def check_file(path: Path) -> list[Finding]:
                     else DEFAULT_SEVERITY["PERF003"]
                 if all(loop.small for loop in loops):
                     severity = lowered(severity)
-                if re.search(rf"\bLen\w?\$?\s*\(\s*{re.escape(name)}\s*\)",
-                             size, I):
-                    pass
+                if re.fullmatch(
+                        rf"(?:VBA\.)?Len\s*\(\s*{re.escape(name)}\s*\)",
+                        size, I):
+                    pass        # Buf = Buf & Space$(Len(Buf)): doubles Buf
                 elif re.fullmatch(r"\w+", size) and not (
                         "*" in stmt.suppress or "PERF003" in stmt.suppress):
                     inner.padding.append((name, size, stmt, severity))
@@ -967,10 +990,11 @@ def check_file(path: Path) -> list[Finding]:
             geometric = redim and (
                 UBOUND_TIMES.search(redim.group(1))
                 or (guarded and MULTIPLIED.search(redim.group(1))))
-            # A ReDim under a capacity check to a variable grown by a factor
-            # or a chunk (If N > Cap Then Cap = Cap * 2: ReDim ... (Cap)).
-            capacity = redim and conditional and any(
-                redim_upper_bound(redim.group(1)) in loop.grown
+            # A ReDim under the same capacity check that grew the variable
+            # by a factor or a chunk (If K > Cap Then Cap = Cap * 2: ReDim
+            # Preserve A(Cap)).
+            capacity = redim and scope and any(
+                (redim_upper_bound(redim.group(1)), scope) in loop.grown
                 for loop in loops)
             if redim and not geometric and not capacity:
                 add_in_loop("PERF004", stmt)
