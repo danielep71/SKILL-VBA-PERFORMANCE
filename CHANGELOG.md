@@ -8,6 +8,12 @@ entry moves out of `[Unreleased]`.
 
 ## [Unreleased]
 
+### Changed
+
+- The active release branch is `release/1.1.0`: `CONTRIBUTING.md`, the
+  current status in `RELEASING.md` and Dependabot's `target-branch` (#56).
+  Plugin content unchanged.
+
 ## [1.0.0] - 2026-12-05
 
 First tagged release. Plugin 1.0.0 has been installed from `main` through

@@ -18,7 +18,7 @@ The branch model and day-to-day changes are in
 | Property | State |
 | --- | --- |
 | Released versions | 1.0.0 (2026-12-05), tag `v1.0.0`, the first tagged release (#5). Plugin 1.0.0 was installed from `main` through the marketplace from 2026-11-23, before the tag |
-| Active branch | `release/1.0.0` ([branch model](CONTRIBUTING.md#branches)) |
+| Active branch | `release/1.1.0` ([branch model](CONTRIBUTING.md#branches)) |
 | Version | `version` in `.claude-plugin/plugin.json`, shown by the **plugin** badge in `README.md` |
 | Checks | `python tools/check_release.py` (changelog and version), `python -m unittest discover -s tests`, the checker on `references/`, the plugin build; all run in **CI** |
 | Excel check | `M_PerfTest_Run` from `tests/modules/` ([step 6](#6-check-in-excel)) |
