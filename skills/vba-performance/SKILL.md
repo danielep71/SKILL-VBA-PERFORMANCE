@@ -188,12 +188,13 @@ outside Excel, use `--category vba`.
 | PERF013 | HIGH | `Application.Volatile` |
 | PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
 | PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |
+| PERF030 | MEDIUM | `Application.StatusBar` set inside a loop; not flagged under a `Mod` or clock test |
 
 ### Pure VBA (`vba`)
 
 | Rule | Severity | Pattern |
 |---|---|---|
-| PERF003 | HIGH (LOW if `S` is reset on every pass before the append) | `S = S & X` inside a loop; one finding per variable per loop; not flagged: buffer growth `S = S & Space$(Len(S))`, or by a size the loop doubles |
+| PERF003 | HIGH (LOW if `S` is reset on every pass before the append) | `S = S & X`, or `S = S + X` on a `String` (or an untyped / `Variant` `S` given text), inside a loop; one finding per variable per loop; not flagged: buffer growth `S = S & Space$(Len(S))`, or by a size the loop doubles |
 | PERF004 | MEDIUM | `ReDim Preserve` inside a loop, unless it grows capacity by a factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound` check) or grows a capacity variable by a factor or a chunk under a capacity check (`If K > Cap Then Cap = Cap * 2: ReDim Preserve A(Cap)`) |
 | PERF009 | HIGH | `DoEvents` on every iteration; not flagged under a `Mod`, `GetInputState` or clock (`Timer`, `GetTickCount`) test |
 | PERF011 | LOW (HIGH for `CreateObject("Scripting.Dictionary")`; MEDIUM for `RegExp` and `FileSystemObject`) | `CreateObject` / `New` inside a loop; `New Collection` is not flagged |
@@ -207,6 +208,11 @@ outside Excel, use `--category vba`.
 | PERF023 | INFO | three or more nested loops |
 | PERF024 | LOW (HIGH for a bound read from the sheet: `UsedRange`, `.End(`, `CurrentRegion`; MEDIUM for `.Count` on a variable `As Object`) | `Do While` / `While` / `Loop Until` condition with `.Count`; `UBound`, `Len` and `.Count` on a variable `As Collection` are not flagged |
 | PERF025 | LOW (HIGH when the procedure walks the array or indexes it in 2-D and is called inside a loop in the same file) | `ByVal X As Variant` (or untyped `ByVal X`) that the body indexes: `X(...)`, `UBound(X)`, `LBound(X)` |
+| PERF026 | MEDIUM | method call or property read on a variable declared `As Object` inside a loop |
+| PERF027 | LOW (MEDIUM for `Sleep`, or in a loop that polls with `DoEvents`) | a function declared with `Declare` called inside a loop |
+| PERF028 | MEDIUM | `Join` inside a loop of the array the loop fills, or inside `InStr` (membership) |
+| PERF029 | LOW | `DateDiff` / `DatePart` / `Format$` inside a loop |
+| PERF031 | LOW | `.ReadText` in a module that sets an `ADODB.Stream` `Charset` to UTF-8 |
 
 Severities are the defaults. Rules that report a statement inside a loop
 drop one level (HIGH to MEDIUM, MEDIUM to LOW, LOW to INFO) when every open

@@ -4,7 +4,7 @@
 
 ### Find what makes VBA slow. Fix it without changing results. Measure the gain.
 
-**25 rules · Hot-path triage · Fix recipes with their traps · Every figure timed in Excel · Plugin for Claude**
+**31 rules · Hot-path triage · Fix recipes with their traps · Every figure timed in Excel · Plugin for Claude**
 
 <br>
 
@@ -77,7 +77,7 @@
 
 | | Step | In short |
 |---|---|---|
-| 🔍 | **Static scan** | 25 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
+| 🔍 | **Static scan** | 31 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
 | 🎯 | **Hot-path triage** | Findings ranked by how often the code runs; a slow line that runs five times is dismissed, with the reason |
 | 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one-block deletes, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
 | 📊 | **Measured rules** | Each rule's cost was timed in Excel (median of five runs): [`docs/RECOMMENDATIONS.md`](docs/RECOMMENDATIONS.md) lists the figures, the benchmark modules in `docs/benchmarks/` reproduce them |
@@ -90,7 +90,7 @@
 
 ```mermaid
 flowchart LR
-    A["1 · Scan<br/>25 rules<br/>check_vba_perf.py"] --> B["2 · Triage<br/>how often<br/>does it run?"]
+    A["1 · Scan<br/>31 rules<br/>check_vba_perf.py"] --> B["2 · Triage<br/>how often<br/>does it run?"]
     B --> C["3 · Fix<br/>recipes in<br/>patterns.md"]
     C --> D["4 · Measure<br/>old vs new<br/>M_PerfTimer.bas"]
     D -. "gain too small" .-> B
@@ -232,9 +232,9 @@ groups each file's findings by category, workbook first, then by severity;
 
 | Level | 🧮 workbook | ⚙️ vba |
 |---|---|---|
-| 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font` / `.UsedRange`... inside a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Evaluate` / `[A1]` in a loop · `Calculate` in a loop · `Application.Volatile` · `Select` / `Activate` or clipboard in a loop | `S = S & X` in a loop · `DoEvents` every iteration · `Collection(i)` by index in a loop · `CreateObject("Scripting.Dictionary")` in a loop · a `Do While` bound read from the sheet (`UsedRange`, `.End(`) |
-| 🟠 **MEDIUM** | `.Select` / `.Activate` · whole column / row (`"A:A"`) read into VBA · any other `WorksheetFunction` call in a loop · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored | `ReDim Preserve` in a loop · `Debug.Print` in a loop · `RegExp` / `FileSystemObject` created in a loop · `Do While` condition with `.Count` on an `As Object` variable |
-| 🟡 **LOW** | `Selection` / `ActiveCell` reads · `.Copy` / `.Paste` / `.PasteSpecial` outside a loop | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Choose` / `Switch` / other `CreateObject` in a loop · `Do While` condition with `.Count` on another object · a `ByVal X As Variant` that the body indexes as an array (HIGH if it is walked or 2-D and called in a loop) |
+| 🔴 **HIGH** | `Range` / `Cells` / `.Value` / `.Font` / `.UsedRange`... inside a loop · row / cell `Delete` or `Insert` in a loop · `VLookup` / `Match` / `CountIf` / `.Find` in a loop · `Evaluate` / `[A1]` in a loop · `Calculate` in a loop · `Application.Volatile` · `Select` / `Activate` or clipboard in a loop | `S = S & X` (or `S = S + X` on text) in a loop · `DoEvents` every iteration · `Collection(i)` by index in a loop · `CreateObject("Scripting.Dictionary")` in a loop · a `Do While` bound read from the sheet (`UsedRange`, `.End(`) |
+| 🟠 **MEDIUM** | `.Select` / `.Activate` · whole column / row (`"A:A"`) read into VBA · any other `WorksheetFunction` call in a loop · `Application.StatusBar` in a loop without a throttle · sheet writes in a loop without `ScreenUpdating = False` · application state turned off and never restored | `ReDim Preserve` in a loop · `Debug.Print` in a loop · `RegExp` / `FileSystemObject` created in a loop · `Do While` condition with `.Count` on an `As Object` variable · calls through an `As Object` variable in a loop · `Join` of the array the loop fills, or inside `InStr` |
+| 🟡 **LOW** | `Selection` / `ActiveCell` reads · `.Copy` / `.Paste` / `.PasteSpecial` outside a loop | implicit Variant (`Dim A, B As Long`) · `As Integer` · `Left` / `Mid` / `Trim` without `$` in a loop · `As New` · `IIf` / `Choose` / `Switch` / other `CreateObject` in a loop · `Do While` condition with `.Count` on another object · `Declare`d API calls in a loop (MEDIUM for `Sleep` or `DoEvents` polling) · `DateDiff` / `DatePart` / `Format$` in a loop · `ADODB.Stream` `ReadText` of UTF-8 · a `ByVal X As Variant` that the body indexes as an array (HIGH if it is walked or 2-D and called in a loop) |
 | ⚪ **INFO** | | three or more nested loops |
 
 The checker reads text, not a compiled project: it does not know types or data

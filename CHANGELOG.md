@@ -95,6 +95,19 @@ entry moves out of `[Unreleased]`.
   `FileSystemObject`; `PERF024` HIGH for a bound read from the sheet,
   MEDIUM for `Count` on a variable `As Object`. The slow fixture's loop
   condition reads `UsedRange`, so the README example lists 13 findings.
+- Six new checker rules for costs paid on every loop pass (#50, first
+  part), each with its measured cost and a recipe in `patterns.md`:
+  `PERF026` late-bound call through an `As Object` variable (MEDIUM, run
+  F); `PERF027` `Declare`d API call (LOW; MEDIUM for `Sleep` or polling
+  with `DoEvents`, run G); `PERF028` `Join` of the array the loop fills, or
+  inside `InStr` (MEDIUM, runs D and E); `PERF029` `DateDiff`, `DatePart`,
+  `Format$` (LOW, run B); `PERF030` `Application.StatusBar` without a
+  throttle (MEDIUM, workbook, run K); and, outside loops, `PERF031`
+  `ReadText` of an `ADODB.Stream` set to UTF-8 (LOW, run H). `PERF003`
+  also reports `S = S + X` when `S` is a `String`, or an untyped or
+  `Variant` variable given text. The checker now has 31 rules;
+  `M_PerfTimer.bas` adds `PERF029` to the suppression on its two report
+  lines.
 
 ### Fixed
 

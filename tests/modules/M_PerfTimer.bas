@@ -308,7 +308,7 @@ Public Sub M_Perf_Report()
         For Each Label In mPT_Total.Keys
             Debug.Print Label, VBA.Format$(mPT_Total(Label) * 1000#, "0.000"), _
                 mPT_Calls(Label), _
-                VBA.Format$(mPT_Total(Label) * 1000# / mPT_Calls(Label), "0.0000") 'perf-ignore: PERF020 (the report itself)
+                VBA.Format$(mPT_Total(Label) * 1000# / mPT_Calls(Label), "0.0000") 'perf-ignore: PERF020, PERF029 (the report itself)
         Next Label
 
 End Sub
@@ -446,7 +446,7 @@ Public Function M_Perf_Measure( _
             Application.Run MacroName
             Times(RunIndex) = M_Perf_Seconds() - StartTime
             Debug.Print MacroName, "run " & VBA.CStr(RunIndex), _
-                VBA.Format$(Times(RunIndex) * 1000#, "0.0") & " ms" 'perf-ignore: PERF020 (outside the timed span)
+                VBA.Format$(Times(RunIndex) * 1000#, "0.0") & " ms" 'perf-ignore: PERF020, PERF029 (outside the timed span)
         Next RunIndex
 
 '------------------------------------------------------------------------------

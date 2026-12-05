@@ -526,6 +526,148 @@ class NoFindingCases(unittest.TestCase):
             "Sub A()\nX = Ws.UsedRange.Rows.Count\nEnd Sub\n"))
 
 
+class LoopCostRules(unittest.TestCase):
+    """New rules for costs paid on every loop pass (#50)."""
+
+    @staticmethod
+    def loop(body: str, head: str = "", header: str = "For I = 1 To N",
+             footer: str = "Next I", module: str = "") -> str:
+        return (f"{module}Sub A()\n{head}{header}\n{body}\n{footer}\n"
+                "End Sub\n")
+
+    def test_perf026_late_bound_member_in_loop(self):
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            "D.Add I, I", "Dim D As Object\n"), "PERF026"))
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            "X = Obj.Value", module="Private Obj As Object\n"), "PERF026"))
+        for head in ("Dim D As Scripting.Dictionary\n", "Dim D As cItem\n",
+                     "Dim D As Variant\n", ""):
+            self.assertNotIn("PERF026", rules(self.loop("D.Add I, I", head)),
+                             head)
+        self.assertNotIn("PERF026", rules(
+            "Sub A()\nDim D As Object\nD.Add 1, 1\nEnd Sub\n"))
+        # A member of the With receiver.
+        with_d = ("Sub A()\nDim D As Object\nWith D\nFor I = 1 To N\n"
+                  ".Add I, I\nNext I\nEnd With\nEnd Sub\n")
+        self.assertEqual({"MEDIUM"}, severity_of(with_d, "PERF026"))
+        self.assertNotIn("PERF026", rules(with_d.replace(
+            "D As Object", "D As Collection")))
+        # A condition read on each pass; Count there is PERF024's.
+        found = scan("Sub A()\nDim Rs As Object\nDo While Not Rs.EOF\n"
+                     "Rs.MoveNext\nLoop\nEnd Sub\n")
+        self.assertEqual([5, 6], sorted(f.line for f in found
+                                        if f.rule == "PERF026"))
+        found = rules("Sub A()\nDim D As Object\nDo While I < D.Count\n"
+                      "I = I + 1\nLoop\nEnd Sub\n")
+        self.assertIn("PERF024", found)
+        self.assertNotIn("PERF026", found)
+
+    DECLARE = ('Private Declare PtrSafe Function GetTickCount Lib "kernel32" '
+               "() As Long\nPrivate Declare PtrSafe Sub Sleep Lib "
+               '"kernel32" (ByVal Ms As Long)\n')
+
+    def test_perf027_api_call_in_loop(self):
+        self.assertEqual({"LOW"}, severity_of(self.loop(
+            "T = GetTickCount()", module=self.DECLARE), "PERF027"))
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            "Sleep 10", module=self.DECLARE), "PERF027"))
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            "DoEvents", header="Do While GetTickCount() < T", footer="Loop",
+            module=self.DECLARE), "PERF027"))
+        self.assertNotIn("PERF027", rules(
+            self.DECLARE + "Sub A()\nT = GetTickCount()\nEnd Sub\n"))
+        self.assertNotIn("PERF027", rules(self.loop("T = GetTickCount()")))
+
+    def test_perf028_join_of_a_growing_array_or_membership(self):
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            'Parts(I) = X\nS = Join(Parts, ",")'), "PERF028"))
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            'F = InStr(Join(Keys, "|"), K) > 0'), "PERF028"))
+        self.assertNotIn("PERF028", rules(self.loop(
+            'For J = 1 To 8\nFields(J) = X\nNext J\n'
+            'Lines(I) = Join(Fields, ",")')))
+        self.assertNotIn("PERF028", rules(
+            'Sub A()\nS = Join(Parts, ",")\nEnd Sub\n'))
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            'N = N + 1\nParts(N) = X\nS = Join(Parts, ",")',
+            header="Do While N < M", footer="Loop"), "PERF028"))
+
+    def test_perf029_interval_and_format_functions(self):
+        for line in ('K = Format$(D, "yyyy-mm-dd")',
+                     'If DateDiff("d", A, B) = 0 Then N = N + 1',
+                     'W = DatePart("w", D, vbMonday)', 'S = Format(X, "0.00")'):
+            self.assertEqual({"LOW"}, severity_of(self.loop(line),
+                                                  "PERF029"), line)
+        for line in ("If A = B Then N = N + 1", "W = Weekday(D, vbMonday)",
+                     "F = Rng.NumberFormat"):
+            self.assertNotIn("PERF029", rules(self.loop(line)), line)
+
+    def test_perf030_status_bar_in_loop(self):
+        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+            'Application.StatusBar = "Row " & I'), "PERF030"))
+        # The value shown is not a throttle.
+        for line in ("Application.StatusBar = Timer",
+                     "Application.StatusBar = I Mod 1000",
+                     "If I Mod 1000 = 0 Then X = I Else "
+                     "Application.StatusBar = I",
+                     "If I Mod 1000 = 0 Then X = I: Y = 2 Else "
+                     "Application.StatusBar = I"):
+            self.assertEqual({"MEDIUM"}, severity_of(self.loop(line),
+                                                     "PERF030"), line)
+        for body in ('If I Mod 1000 = 0 Then Application.StatusBar = I',
+                     "If Timer - Last > 0.2 Then\nApplication.StatusBar = I\n"
+                     "Last = Timer\nEnd If",
+                     "Application.StatusBar = False"):
+            self.assertNotIn("PERF030", rules(self.loop(body)), body)
+
+    def test_perf031_adodb_utf8_read_text(self):
+        body = ('Sub A()\nSet S = CreateObject("ADODB.Stream")\n'
+                'S.Charset = "utf-8"\nS.Open\nS.LoadFromFile P\n'
+                "T = S.ReadText\nEnd Sub\n")
+        self.assertEqual({"LOW"}, severity_of(body, "PERF031"))
+        self.assertNotIn("PERF031", rules(body.replace('"utf-8"',
+                                                        '"windows-1252"')))
+        self.assertNotIn("PERF031", rules(body.replace(
+            "T = S.ReadText", "T = Other.ReadText")))
+        self.assertEqual({"LOW"}, severity_of(body.replace(
+            'S.Charset = "utf-8"', 'With S\n.Charset = "utf-8"\nEnd With'),
+            "PERF031"))
+        # A With block names its own stream; a stream of the same name in
+        # another procedure is another stream; the last Charset wins.
+        two = ('Sub A()\nWith U\n.Charset = "utf-8"\nEnd With\n'
+               'W.Charset = "windows-1252"\nT = W.ReadText\nEnd Sub\n'
+               'Sub B()\nT = S.ReadText\nEnd Sub\n')
+        self.assertNotIn("PERF031", rules(two))
+        self.assertEqual([8], [f.line for f in scan(body + two.replace(
+            "Sub A()", "Sub C()")) if f.rule == "PERF031"])
+        self.assertNotIn("PERF031", rules(body.replace(
+            "S.Open", 'S.Open\nS.Charset = "windows-1252"')))
+        module = ('Dim S As Object\nSub A()\nS.Charset = "utf-8"\nEnd Sub\n'
+                  "Sub B()\nT = S.ReadText\nEnd Sub\n")
+        self.assertEqual({"LOW"}, severity_of(module, "PERF031"))
+        # A With block on a module-level stream is that stream.
+        with_s = module.replace('S.Charset = "utf-8"',
+                                'With S\n.Charset = "utf-8"\nEnd With')
+        self.assertEqual({"LOW"}, severity_of(with_s, "PERF031"))
+        self.assertNotIn("PERF031", rules(module.replace(
+            'S.Charset = "utf-8"', 'S.Charset = "utf-8"\nWith S\n'
+            '.Charset = "windows-1252"\nEnd With')))
+
+    def test_perf003_plus_on_text(self):
+        for head, line in (("Dim S As String\n", "S = S + X"),
+                           ("", 'S = S + "x"'),
+                           ("Dim S As Variant\n", "S = S + Chr$(10)")):
+            self.assertEqual({"HIGH"}, severity_of(self.loop(line, head),
+                                                   "PERF003"), line)
+        for head, line in (("Dim T As Double\n", "T = T + X"),
+                           ("", "T = T + X"),
+                           ("", "T = T + CDbl(Mid$(L, 5, 3))"),
+                           ("", 'T = T + Len("x")'),
+                           ("", 'T = T + InStr(S, ",")'),
+                           ("Dim T As Long\n", 'T = T + Len("x")')):
+            self.assertNotIn("PERF003", rules(self.loop(line, head)), line)
+
+
 class ExcelBenchmarkModules(unittest.TestCase):
     MODULES = HERE / "modules"
     SKILL_COPY = (HERE.parent / "skills" / "vba-performance" / "references"
@@ -565,17 +707,17 @@ FIXTURE = str(HERE / "fixtures" / "M_Slow.bas")
 class Categories(unittest.TestCase):
     WORKBOOK = {"PERF001", "PERF002", "PERF005", "PERF006", "PERF007",
                 "PERF008", "PERF010", "PERF012", "PERF013", "PERF021",
-                "PERF022"}
+                "PERF022", "PERF030"}
 
     def test_every_rule_has_one_known_category(self):
         self.assertEqual(set(cvp.RULES), set(cvp.CATEGORY))
         self.assertTrue(set(cvp.CATEGORY.values()) <= set(cvp.CATEGORIES))
-        self.assertEqual(25, len(cvp.CATEGORY))
+        self.assertEqual(31, len(cvp.CATEGORY))
 
     def test_split_matches_the_documented_list(self):
         workbook = {r for r, c in cvp.CATEGORY.items() if c == "workbook"}
         self.assertEqual(self.WORKBOOK, workbook)
-        self.assertEqual(14, sum(1 for c in cvp.CATEGORY.values()
+        self.assertEqual(19, sum(1 for c in cvp.CATEGORY.values()
                                  if c == "vba"))
 
     def test_findings_carry_their_rule_category(self):
