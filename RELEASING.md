@@ -117,6 +117,9 @@ every acceptance criterion is met.
    attribution. In text written for the maintainer, prefer direct, impersonal
    wording to "the owner" or "the user", but keep the records of who
    requested, approved or did something.
+6. **Automated signatures.** Issue and PR bodies and comments, milestone
+   descriptions and release notes carry no signature or footer that a tool
+   appended on its own; remove any, without changing the rest of the text.
 
 Apply routine corrections that the evidence supports directly. Leave an item
 unchanged when it is ambiguous or needs a decision, and report it.
@@ -277,6 +280,9 @@ Sign release assets > Run workflow**, from `main`, with the tag.
 6. The wiki's **Skill-Rules** page lists the same rules and severities as
    `python skills/vba-performance/scripts/check_vba_perf.py --list-rules` on
    a checkout of the tag; if not, correct the wiki and record it.
+7. The texts written during the release (release notes, the release issue,
+   the milestone description, closing comments) carry no signature or footer
+   that a tool appended on its own; remove any.
 
 ## 🧾 Evidence record
 
@@ -312,4 +318,4 @@ evidence; it does not replace it.
 | 8 | Excel check passed and recorded | ☐ |
 | 9 | Annotated tag `vX.Y.Z` on the candidate, message complete with `Deviations:` | ☐ |
 | 10 | Release published from a draft, signing run green, two bundles attached | ☐ |
-| 11 | Published assets verified; claude.ai shows `X.Y.Z`, one copy of the skill, label drift none; the wiki's rule list matches the tag | ☐ |
+| 11 | Published assets verified; claude.ai shows `X.Y.Z`, one copy of the skill, label drift none; the wiki's rule list matches the tag; no tool-appended footer in the release texts | ☐ |

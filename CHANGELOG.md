@@ -8,8 +8,18 @@ entry moves out of `[Unreleased]`.
 
 ## [Unreleased]
 
+### Added
+
+- Listing icon for the claude.ai plugin directory: `.claude-plugin/icon.png`
+  (1024 x 1024 PNG), named by `icon` in `plugin.json` and shipped in the
+  plugin ZIP; the build stops if the icon is missing, not square, outside
+  512 to 2048 px or not under 2 MB (#60).
+
 ### Changed
 
+- `RELEASING.md`: the maintenance audit and the post-publication checks look
+  for signatures or footers that a tool appended to issues, PRs, milestones
+  and release notes, and remove them (#60). Plugin content unchanged.
 - Exported VBA is stored with CRLF in the repository: `.gitattributes` marks
   `*.bas`, `*.cls` and `*.frm` `-text` instead of converting them on checkout
   with `eol=crlf`, which the claude.ai plugin directory refuses, and the 19
