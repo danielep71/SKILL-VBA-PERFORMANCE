@@ -86,7 +86,7 @@ Public Function M_Perf_Seconds() As Double
 
 '
 '------------------------------------------------------------------------------
-'                            READ HIGH-RESOLUTION CLOCK
+'                          READ HIGH-RESOLUTION CLOCK
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns a monotonic time stamp in seconds
@@ -142,7 +142,6 @@ Public Function M_Perf_Seconds() As Double
 
 End Function
 
-
 '
 '------------------------------------------------------------------------------
 '
@@ -155,7 +154,7 @@ Public Sub M_Perf_Start(ByVal Label As String)
 
 '
 '------------------------------------------------------------------------------
-'                              START SECTION TIMER
+'                             START SECTION TIMER
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Starts timing a labelled block of code
@@ -358,7 +357,6 @@ Public Sub M_Perf_Reset()
 
 End Sub
 
-
 '
 '------------------------------------------------------------------------------
 '
@@ -373,7 +371,7 @@ Public Function M_Perf_Measure( _
     Optional ByVal ResetMacro As String = vbNullString) As Double
 '
 '------------------------------------------------------------------------------
-'                              BENCHMARK ONE MACRO
+'                             BENCHMARK ONE MACRO
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Runs a public macro several times and returns the median run time
@@ -474,7 +472,7 @@ Public Sub M_Perf_Compare( _
     Optional ByVal ResetMacro As String = vbNullString)
 '
 '------------------------------------------------------------------------------
-'                             COMPARE TWO MACROS
+'                              COMPARE TWO MACROS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Benchmarks an old and a new version of a macro and prints the speed-up
@@ -543,7 +541,6 @@ Public Sub M_Perf_Compare( _
 
 End Sub
 
-
 '
 '------------------------------------------------------------------------------
 '
@@ -556,7 +553,7 @@ Private Sub EnsureState()
 
 '
 '------------------------------------------------------------------------------
-'                           CREATE TIMER DICTIONARIES
+'                          CREATE TIMER DICTIONARIES
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Creates the three label dictionaries when they do not exist yet

@@ -1,859 +1,2849 @@
 Attribute VB_Name = "M_BookBench7"
+
 Option Explicit
+
 '
-' M_BookBench7 - CSV import and export on a UTF-8 file of about 10 MB.
+'------------------------------------------------------------------------------
+' MODULE: M_BookBench7
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Times CSV import and export on a UTF-8 file of about 10 MB (run H in
+'   docs/RECOMMENDATIONS.md)
 '
-' Import into an empty macro-enabled workbook, save it, then run
-' BENCH7_RunAll (Alt+F8). It checks that no other Excel or GitHub runner job
-' is busy, prints a FACTS section, times every group (1 warm-up + 5 measured
-' runs, order alternated) and writes everything to the Immediate window and
-' a new sheet. BENCH7_RunAllForce skips the busy check. Expect 2-3 minutes.
+' WHY THIS EXISTS
+'   The CSV import and export recommendations rest on these timings: run H
+'   compares the forms found in a review of three VBA CSV libraries
 '
-' It works only on temporary files in the TEMP folder and on a scratch sheet
-' named BENCH7_DATA; all of them are deleted at the end.
+' INPUTS
+'   None at module level
 '
-' Groups: (1) read and decode UTF-8, (2) parse CSV text into a 2-D array,
-' (3) write an array to the sheet, (4) export rows to a UTF-8 CSV file.
-' A variant whose result differs from the first one is reported as DIFFERENT:
-' for the parse group that means the variant parses the file wrongly.
+' RETURNS
+'   Nothing at module level
+'
+' BEHAVIOR
+'   Import into an empty macro-enabled workbook, save it, then run
+'   BENCH7_RunAll (Alt+F8). It checks that no other Excel or GitHub runner
+'   job is busy, prints a FACTS section, times every group (1 warm-up + 5
+'   measured runs, order alternated) and writes everything to the Immediate
+'   window and a new sheet. BENCH7_RunAllForce skips the busy check. Expect
+'   2-3 minutes.
+'   Groups:
+'     - (1) read and decode UTF-8
+'     - (2) parse CSV text into a 2-D array
+'     - (3) write an array to the sheet
+'     - (4) export rows to a UTF-8 CSV file
+'   A variant whose result differs from the first one is reported as
+'   DIFFERENT: for the parse group that means the variant parses the file
+'   wrongly.
+'
+' ERROR POLICY
+'   BENCH7_Run traps any error, prints its number and description, then
+'   cleans up and restores the application state. The WMI probes return -1
+'   when WMI fails. Deleting the temporary files and the scratch sheet is
+'   best-effort.
+'
+' DEPENDENCIES
+'   Excel object model; kernel32 (QueryPerformanceCounter,
+'   QueryPerformanceFrequency, MultiByteToWideChar, WideCharToMultiByte);
+'   ADODB.Stream and WMI (winmgmts), both late bound
+'
+' NOTES
+'   It works only on temporary files in the TEMP folder and on a scratch
+'   sheet named BENCH7_DATA; all of them are deleted at the end.
+'   The published output is docs/benchmarks/2026-11-29-csv-results.txt; a
+'   change to the code a group times makes those figures stale.
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' WINDOWS API DECLARATIONS
+'------------------------------------------------------------------------------
+    #If VBA7 Then
+        Private Declare PtrSafe Function QueryPerformanceCounter Lib "kernel32" ( _
+            ByRef lpCount As Currency) As Long
+        Private Declare PtrSafe Function QueryPerformanceFrequency Lib "kernel32" ( _
+            ByRef lpFrequency As Currency) As Long
+        Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" ( _
+            ByVal CodePage As Long, _
+            ByVal dwFlags As Long, _
+            ByVal lpMultiByteStr As LongPtr, _
+            ByVal cbMultiByte As Long, _
+            ByVal lpWideCharStr As LongPtr, _
+            ByVal cchWideChar As Long) As Long
+        Private Declare PtrSafe Function WideCharToMultiByte Lib "kernel32" ( _
+            ByVal CodePage As Long, _
+            ByVal dwFlags As Long, _
+            ByVal lpWideCharStr As LongPtr, _
+            ByVal cchWideChar As Long, _
+            ByVal lpMultiByteStr As LongPtr, _
+            ByVal cbMultiByte As Long, _
+            ByVal lpDefaultChar As LongPtr, _
+            ByVal lpUsedDefaultChar As LongPtr) As Long
+    #Else
+        Private Declare Function QueryPerformanceCounter Lib "kernel32" ( _
+            ByRef lpCount As Currency) As Long
+        Private Declare Function QueryPerformanceFrequency Lib "kernel32" ( _
+            ByRef lpFrequency As Currency) As Long
+        Private Declare Function MultiByteToWideChar Lib "kernel32" ( _
+            ByVal CodePage As Long, _
+            ByVal dwFlags As Long, _
+            ByVal lpMultiByteStr As Long, _
+            ByVal cbMultiByte As Long, _
+            ByVal lpWideCharStr As Long, _
+            ByVal cchWideChar As Long) As Long
+        Private Declare Function WideCharToMultiByte Lib "kernel32" ( _
+            ByVal CodePage As Long, _
+            ByVal dwFlags As Long, _
+            ByVal lpWideCharStr As Long, _
+            ByVal cchWideChar As Long, _
+            ByVal lpMultiByteStr As Long, _
+            ByVal cbMultiByte As Long, _
+            ByVal lpDefaultChar As Long, _
+            ByVal lpUsedDefaultChar As Long) As Long
+    #End If
+
+'------------------------------------------------------------------------------
+' PRIVATE CONSTANTS
+'------------------------------------------------------------------------------
+    'UTF-8 code page and decoder flag
+    Private Const CP_UTF8               As Long = 65001 'UTF-8 code page for the API calls
+    Private Const MB_ERR_INVALID_CHARS  As Long = 8     'Fail on invalid UTF-8 input
+
+    'Data sizes
+    Private Const DATA_ROWS     As Long = 150000    'Data lines in the file, plus a header row
+    Private Const N_COLS        As Long = 8         'Fields per line
+    Private Const WRITE_ROWS    As Long = 5000      'Rows written to the sheet in group 3
+    Private Const EXPORT_ROWS   As Long = 10000     'Rows exported in group 4
+
+    'Run layout
+    Private Const RUNS          As Long = 5 'Timed runs per variant
+    Private Const GROUPS        As Long = 4 'Benchmark groups
+    Private Const MAX_VARIANTS  As Long = 4 'Most variants in one group
+
+'------------------------------------------------------------------------------
+' PRIVATE STATE
+'------------------------------------------------------------------------------
+    'Group definitions, filled by DefineGroup
+    Private m_Name(1 To GROUPS)                     As String   'Group description
+    Private m_N(1 To GROUPS)                        As Long     'Size printed as n=
+    Private m_Ops(1 To GROUPS)                      As Double   'Operations per run, for ns/op
+    Private m_Count(1 To GROUPS)                    As Long     'Variants per group
+    Private m_Compare(1 To GROUPS)                  As Boolean  'True: variants must return the same result
+    Private m_Label(1 To GROUPS, 1 To MAX_VARIANTS) As String   'Variant labels
+
+    'Test data and scratch objects
+    Private m_DataPath      As String       'Temporary 10 MB UTF-8 CSV file
+    Private m_ExportPath    As String       'Temporary export file of group 4
+    Private m_BadPath       As String       'Temporary file of invalid UTF-8 (FACTS)
+    Private m_Bytes()       As Byte         'Bytes of the data file
+    Private m_ByteCount     As Long         'Size of the data file in bytes
+    Private m_Text          As String       'Decoded text of the data file
+    Private m_Grid()        As Variant      'EXPORT_ROWS x N_COLS field values
+    Private m_WriteGrid()   As Variant      'WRITE_ROWS x N_COLS
+    Private m_RowArr()      As Variant      'WRITE_ROWS one-row arrays
+    Private m_Ws            As Worksheet    'Scratch sheet BENCH7_DATA
+    Private m_Lines         As Collection   'Report lines, written to a sheet at the end
+
+
+'
+'------------------------------------------------------------------------------
+'
+'                                 ENTRY POINTS
+'
+'------------------------------------------------------------------------------
 '
 
-#If VBA7 Then
-    Private Declare PtrSafe Function QueryPerformanceCounter Lib "kernel32" (ByRef lpCount As Currency) As Long
-    Private Declare PtrSafe Function QueryPerformanceFrequency Lib "kernel32" (ByRef lpFrequency As Currency) As Long
-    Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, _
-        ByVal dwFlags As Long, ByVal lpMultiByteStr As LongPtr, ByVal cbMultiByte As Long, _
-        ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long) As Long
-    Private Declare PtrSafe Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, _
-        ByVal dwFlags As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long, _
-        ByVal lpMultiByteStr As LongPtr, ByVal cbMultiByte As Long, _
-        ByVal lpDefaultChar As LongPtr, ByVal lpUsedDefaultChar As LongPtr) As Long
-#Else
-    Private Declare Function QueryPerformanceCounter Lib "kernel32" (ByRef lpCount As Currency) As Long
-    Private Declare Function QueryPerformanceFrequency Lib "kernel32" (ByRef lpFrequency As Currency) As Long
-    Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, _
-        ByVal dwFlags As Long, ByVal lpMultiByteStr As Long, ByVal cbMultiByte As Long, _
-        ByVal lpWideCharStr As Long, ByVal cchWideChar As Long) As Long
-    Private Declare Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, _
-        ByVal dwFlags As Long, ByVal lpWideCharStr As Long, ByVal cchWideChar As Long, _
-        ByVal lpMultiByteStr As Long, ByVal cbMultiByte As Long, _
-        ByVal lpDefaultChar As Long, ByVal lpUsedDefaultChar As Long) As Long
-#End If
-
-Private Const CP_UTF8 As Long = 65001
-Private Const MB_ERR_INVALID_CHARS As Long = 8
-Private Const DATA_ROWS As Long = 150000         ' plus a header row
-Private Const N_COLS As Long = 8
-Private Const WRITE_ROWS As Long = 5000
-Private Const EXPORT_ROWS As Long = 10000
-
-Private Const RUNS As Long = 5
-Private Const GROUPS As Long = 4
-Private Const MAX_VARIANTS As Long = 4
-
-Private m_Name(1 To GROUPS) As String
-Private m_N(1 To GROUPS) As Long
-Private m_Ops(1 To GROUPS) As Double
-Private m_Count(1 To GROUPS) As Long
-Private m_Compare(1 To GROUPS) As Boolean
-Private m_Label(1 To GROUPS, 1 To MAX_VARIANTS) As String
-
-Private m_DataPath As String
-Private m_ExportPath As String
-Private m_BadPath As String
-Private m_Bytes() As Byte
-Private m_ByteCount As Long
-Private m_Text As String
-Private m_Grid() As Variant                      ' EXPORT_ROWS x N_COLS field values
-Private m_WriteGrid() As Variant                 ' WRITE_ROWS x N_COLS
-Private m_RowArr() As Variant                    ' WRITE_ROWS one-row arrays
-Private m_Ws As Worksheet
-Private m_Lines As Collection
-
-' ---------------------------------------------------------------------------
-' Entry points
-' ---------------------------------------------------------------------------
 Public Sub BENCH7_RunAll()
-    BENCH7_Run False
+
+'
+'------------------------------------------------------------------------------
+'                            RUN THE CSV BENCHMARK
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Runs every group of the CSV benchmark when the machine is idle
+'
+' WHY THIS EXISTS
+'   The macro to start from Alt+F8; it refuses to run on a busy machine so
+'   that the timings are not noisy
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   Calls BENCH7_Run without forcing, so a busy pre-flight stops the run
+'
+' ERROR POLICY
+'   None here; BENCH7_Run reports and handles errors
+'
+' DEPENDENCIES
+'   BENCH7_Run
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RUN
+'------------------------------------------------------------------------------
+    'Run without forcing
+        BENCH7_Run False
+
 End Sub
 
 Public Sub BENCH7_RunAllForce()
-    BENCH7_Run True
+
+'
+'------------------------------------------------------------------------------
+'                     RUN THE CSV BENCHMARK EVEN WHEN BUSY
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Runs every group of the CSV benchmark, skipping the busy check
+'
+' WHY THIS EXISTS
+'   Lets a run go ahead when the pre-flight reports another Excel, a runner
+'   job or a busy CPU
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   Calls BENCH7_Run with Force = True; the report notes that results may
+'   be noisy
+'
+' ERROR POLICY
+'   None here; BENCH7_Run reports and handles errors
+'
+' DEPENDENCIES
+'   BENCH7_Run
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RUN
+'------------------------------------------------------------------------------
+    'Run even when the machine is busy
+        BENCH7_Run True
+
 End Sub
 
 Private Sub BENCH7_Run(ByVal Force As Boolean)
-    Dim su As Boolean, ee As Boolean, calc As Long
-    Dim g As Long, v As Long, r As Long, k As Long
-    Dim freq As Currency, t0 As Currency, t1 As Currency
-    Dim secs() As Double, chk() As Double, med() As Double
-    Dim fastest As Double, spread As Double, txt As String, res As String
 
-    su = Application.ScreenUpdating
-    ee = Application.EnableEvents
-    calc = Application.Calculation
-    On Error GoTo Fail
+'
+'------------------------------------------------------------------------------
+'                RUN THE PRE-FLIGHT, THE FACTS AND EVERY GROUP
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Runs the pre-flight, the FACTS section and every timed group, then
+'   prints the report and saves it to a sheet
+'
+' WHY THIS EXISTS
+'   The two entry points share one run that differs only in the busy check
+'
+' INPUTS
+'   Force
+'     True to run even when the pre-flight finds the machine busy
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - saves ScreenUpdating, EnableEvents and Calculation
+'   - prints the Excel version and bitness, then stops if Preflight says
+'     the machine is busy
+'   - turns screen updating and events off, sets calculation to manual
+'   - builds the data (Setup) and prints the FACTS section
+'   - per group: one warm-up run of each variant, then RUNS timed runs of
+'     each variant, the variant order reversed on every even run; each run
+'     is timed with QueryPerformanceCounter
+'   - prints per variant the median ms, ns per operation, the ratio to the
+'     fastest median, the spread and the result check
+'   - cleans up, restores the application state and writes the report
+'     sheet
+'
+' ERROR POLICY
+'   Any error jumps to Fail, which prints the error number and description
+'   and resumes at Finish, so cleanup, restore and the report always run
+'
+' DEPENDENCIES
+'   Preflight, Setup, Facts, RunCase, Median, MinOf, MaxOf, Pad, PadL,
+'   Bitness, Say, CleanupAll, WriteSheet, QueryPerformanceFrequency,
+'   QueryPerformanceCounter
+'
+' NOTES
+'   In a compared group, the result column says "same" or
+'   "DIFFERENT <value> vs <first variant>"; otherwise it prints the
+'   checksum. The check compares the result of the last run of each
+'   variant only.
+'   spread % = (slowest - fastest run) / median; above 20 the run is noisy.
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
 
-    Set m_Lines = New Collection
-    Say "M_BookBench7  " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
-    Say "Excel " & Application.Version & " build " & Application.Build & _
-        "  " & Bitness() & "  " & Application.OperatingSystem
-    If Not Preflight(Force) Then GoTo Finish
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench7.BENCH7_Run"
 
-    Application.ScreenUpdating = False
-    Application.EnableEvents = False
-    Application.Calculation = xlCalculationManual
+    Dim PrevScreenUpdating  As Boolean  'ScreenUpdating before the run
+    Dim PrevEnableEvents    As Boolean  'EnableEvents before the run
+    Dim PrevCalculation     As Long     'Calculation mode before the run
+    Dim GroupNo             As Long     'Current group
+    Dim VariantNo           As Long     'Current variant
+    Dim RunNo               As Long     'Current timed run
+    Dim Slot                As Long     'Position of the variant in this run's order
+    Dim TickFrequency       As Currency 'Performance counter ticks per second
+    Dim StartTick           As Currency 'Counter before the run
+    Dim EndTick             As Currency 'Counter after the run
+    Dim RunTimes()          As Double   'Seconds per variant and run
+    Dim Checks()            As Double   'Result of the last run per variant
+    Dim Medians()           As Double   'Median seconds per variant
+    Dim FastestMedian       As Double   'Lowest median in the group
+    Dim SpreadPercent       As Double   'Run-to-run spread of one variant
+    Dim ReportLine          As String   'One formatted result line
+    Dim Verdict             As String   'Result column text
 
-    Setup
-    Facts
-    QueryPerformanceFrequency freq
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Save the application state restored at the end
+        PrevScreenUpdating = Application.ScreenUpdating
+        PrevEnableEvents = Application.EnableEvents
+        PrevCalculation = Application.Calculation
+    'Report any error, then clean up
+        On Error GoTo Fail
 
-    For g = 1 To GROUPS
-        ReDim secs(1 To m_Count(g), 1 To RUNS)
-        ReDim chk(1 To m_Count(g))
-        ReDim med(1 To m_Count(g))
-        For v = 1 To m_Count(g)
-            chk(v) = RunCase(g, v)
-        Next v
-        For r = 1 To RUNS
-            For k = 1 To m_Count(g)
-                If r Mod 2 = 1 Then v = k Else v = m_Count(g) + 1 - k
-                QueryPerformanceCounter t0
-                chk(v) = RunCase(g, v)
-                QueryPerformanceCounter t1
-                secs(v, r) = (t1 - t0) / freq
-            Next k
-        Next r
+'------------------------------------------------------------------------------
+' PRINT THE HEADER AND CHECK THE MACHINE
+'------------------------------------------------------------------------------
+    'Start the report with the date and the Excel build
+        Set m_Lines = New Collection
+        Say "M_BookBench7  " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
+        Say "Excel " & Application.Version & " build " & Application.Build & _
+            "  " & Bitness() & "  " & Application.OperatingSystem
+    'Stop when the machine is busy, unless forced
+        If Not Preflight(Force) Then GoTo Finish
 
-        fastest = 0
-        For v = 1 To m_Count(g)
-            med(v) = Median(secs, v)
-            If fastest = 0 Or med(v) < fastest Then fastest = med(v)
-        Next v
+'------------------------------------------------------------------------------
+' PREPARE EXCEL AND THE DATA
+'------------------------------------------------------------------------------
+    'Keep Excel from redrawing, raising events or recalculating
+        Application.ScreenUpdating = False
+        Application.EnableEvents = False
+        Application.Calculation = xlCalculationManual
+    'Build the data, print the facts and read the counter frequency
+        Setup
+        Facts
+        QueryPerformanceFrequency TickFrequency
 
+'------------------------------------------------------------------------------
+' TIME AND REPORT EVERY GROUP
+'------------------------------------------------------------------------------
+    'Time each group, then print one line per variant
+        For GroupNo = 1 To GROUPS
+            ReDim RunTimes(1 To m_Count(GroupNo), 1 To RUNS)
+            ReDim Checks(1 To m_Count(GroupNo))
+            ReDim Medians(1 To m_Count(GroupNo))
+            'Warm-up run of every variant
+            For VariantNo = 1 To m_Count(GroupNo)
+                Checks(VariantNo) = RunCase(GroupNo, VariantNo)
+            Next VariantNo
+            'Timed runs; the variant order is reversed on every even run
+            For RunNo = 1 To RUNS
+                For Slot = 1 To m_Count(GroupNo)
+                    If RunNo Mod 2 = 1 Then VariantNo = Slot Else VariantNo = m_Count(GroupNo) + 1 - Slot
+                    QueryPerformanceCounter StartTick
+                    Checks(VariantNo) = RunCase(GroupNo, VariantNo)
+                    QueryPerformanceCounter EndTick
+                    RunTimes(VariantNo, RunNo) = (EndTick - StartTick) / TickFrequency
+                Next Slot
+            Next RunNo
+
+            'Median of each variant and the fastest median
+            FastestMedian = 0
+            For VariantNo = 1 To m_Count(GroupNo)
+                Medians(VariantNo) = Median(RunTimes, VariantNo)
+                If FastestMedian = 0 Or Medians(VariantNo) < FastestMedian Then _
+                    FastestMedian = Medians(VariantNo)
+            Next VariantNo
+
+            'Group title and column headings
+            Say ""
+            Say "G" & GroupNo & "  " & m_Name(GroupNo) & "  (n=" & Format$(m_N(GroupNo), "#,##0") & ")"
+            Say "    " & Pad("variant", 44) & PadL("median ms", 11) & PadL("ns/op", 13) & _
+                PadL("x fastest", 11) & PadL("spread %", 10) & "  result"
+            'One line per variant
+            For VariantNo = 1 To m_Count(GroupNo)
+                SpreadPercent = (MaxOf(RunTimes, VariantNo) - MinOf(RunTimes, VariantNo)) / _
+                    Medians(VariantNo) * 100
+                If m_Compare(GroupNo) Then
+                    If Checks(VariantNo) = Checks(1) Then Verdict = "same" _
+                        Else Verdict = "DIFFERENT " & Checks(VariantNo) & " vs " & Checks(1)
+                Else
+                    Verdict = "checksum " & Checks(VariantNo)
+                End If
+                ReportLine = "    " & Pad(m_Label(GroupNo, VariantNo), 44) & _
+                    PadL(Format$(Medians(VariantNo) * 1000, "0.000"), 11) & _
+                    PadL(Format$(Medians(VariantNo) / m_Ops(GroupNo) * 1000000000#, "0.0"), 13) & _
+                    PadL(Format$(Medians(VariantNo) / FastestMedian, "0.00"), 11) & _
+                    PadL(Format$(SpreadPercent, "0"), 10) & "  " & Verdict
+                Say ReportLine
+            Next VariantNo
+        Next GroupNo
+    'Explain the spread column
         Say ""
-        Say "G" & g & "  " & m_Name(g) & "  (n=" & Format$(m_N(g), "#,##0") & ")"
-        Say "    " & Pad("variant", 44) & PadL("median ms", 11) & PadL("ns/op", 13) & _
-            PadL("x fastest", 11) & PadL("spread %", 10) & "  result"
-        For v = 1 To m_Count(g)
-            spread = (MaxOf(secs, v) - MinOf(secs, v)) / med(v) * 100
-            If m_Compare(g) Then
-                If chk(v) = chk(1) Then res = "same" Else res = "DIFFERENT " & chk(v) & " vs " & chk(1)
-            Else
-                res = "checksum " & chk(v)
-            End If
-            txt = "    " & Pad(m_Label(g, v), 44) & _
-                PadL(Format$(med(v) * 1000, "0.000"), 11) & _
-                PadL(Format$(med(v) / m_Ops(g) * 1000000000#, "0.0"), 13) & _
-                PadL(Format$(med(v) / fastest, "0.00"), 11) & _
-                PadL(Format$(spread, "0"), 10) & "  " & res
-            Say txt
-        Next v
-    Next g
-    Say ""
-    Say "spread % = (slowest - fastest run) / median. Above 20: noisy, rerun."
+        Say "spread % = (slowest - fastest run) / median. Above 20: noisy, rerun."
 
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
 Finish:
-    CleanupAll
-    Application.Calculation = calc
-    Application.EnableEvents = ee
-    Application.ScreenUpdating = su
-    WriteSheet
-    Exit Sub
+    'Remove the scratch data and restore the application state
+        CleanupAll
+        Application.Calculation = PrevCalculation
+        Application.EnableEvents = PrevEnableEvents
+        Application.ScreenUpdating = PrevScreenUpdating
+    'Save the report to a new sheet
+        WriteSheet
+    'Exit before the error handler
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
 Fail:
-    Say "ERROR " & Err.Number & ": " & Err.Description
-    Resume Finish
+    'Print the error, then clean up through Finish
+        Say "ERROR " & Err.Number & ": " & Err.Description
+        Resume Finish
+
 End Sub
 
-' ---------------------------------------------------------------------------
-' FACTS: behaviour, not timing
-' ---------------------------------------------------------------------------
+'
+'------------------------------------------------------------------------------
+'
+'                         FACTS: BEHAVIOUR, NOT TIMING
+'
+'------------------------------------------------------------------------------
+'
+
 Private Sub Facts()
-    Dim b() As Byte, f As Long, t As String, ok As Boolean, e As Long, st As Object, i As Long
-    Dim probe As Variant, shown As String
 
-    Say ""
-    Say "FACTS"
-    Say "  Data file: " & Format$(m_ByteCount, "#,##0") & " bytes, " & Format$(Len(m_Text), "#,##0") & _
-        " characters, " & Format$(DATA_ROWS + 1, "#,##0") & " lines of " & N_COLS & " fields"
+'
+'------------------------------------------------------------------------------
+'                          PRINT THE BEHAVIOUR FACTS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Prints untimed facts about the data file, invalid UTF-8 and the string
+'   conversions of Range.Value
+'
+' WHY THIS EXISTS
+'   Run H records behaviour as well as speed: what each decoder does with
+'   invalid UTF-8 and how Excel converts text written through Range.Value
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - prints the size of the data file in bytes, characters and lines
+'   - decodes the bytes 41 C3 28 42 with MultiByteToWideChar
+'     (MB_ERR_INVALID_CHARS) and prints its result and Err.LastDllError
+'   - decodes the same bytes with the VBA decoder and prints its result
+'   - writes the bytes to m_BadPath, reads them back with ADODB.Stream as
+'     UTF-8 and prints the character codes returned
+'   - writes five probe strings to A1 of the scratch sheet and prints the
+'     type and value Excel stored, then clears the sheet
+'
+' ERROR POLICY
+'   No handling here; an error goes to the handler of BENCH7_Run
+'
+' DEPENDENCIES
+'   DecodeUtf8Api, DecodeUtf8Vba, Say, ADODB.Stream (late bound), the
+'   scratch sheet m_Ws, Setup having filled m_ByteCount, m_Text, m_BadPath
+'
+' NOTES
+'   1113 is the Windows error for no Unicode translation; 65533 is the
+'   Unicode replacement character
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
 
-    ' invalid UTF-8: C3 28 is a lead byte followed by a non-continuation byte
-    ReDim b(0 To 3)
-    b(0) = &H41: b(1) = &HC3: b(2) = &H28: b(3) = &H42
-    ok = DecodeUtf8Api(b, 0, 4, t)
-    e = Err.LastDllError
-    Say "  Invalid UTF-8 (41 C3 28 42): MultiByteToWideChar with MB_ERR_INVALID_CHARS -> ok = " & ok & _
-        ", Err.LastDllError = " & e & " (1113 = no Unicode translation)"
-    ok = DecodeUtf8Vba(b, 4, t)
-    Say "  Same bytes, VBA decoder -> ok = " & ok
-    f = FreeFile
-    Open m_BadPath For Binary Access Write As #f
-    Put #f, , b
-    Close #f
-    Set st = CreateObject("ADODB.Stream")
-    st.Type = 2: st.Charset = "utf-8": st.Open
-    st.LoadFromFile m_BadPath
-    t = st.ReadText
-    st.Close
-    shown = ""
-    For i = 1 To Len(t)
-        shown = shown & " " & AscW(Mid$(t, i, 1))
-    Next i
-    Say "  Same bytes, ADODB.Stream -> no error, " & Len(t) & " characters, codes:" & shown & _
-        "  (65533 = replacement character)"
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench7.Facts"
 
-    ' Range.Value converts strings
-    probe = Array("2026-11-29", "1234.56", "1,5", "007", "1e3")
-    For i = 0 To UBound(probe)
-        m_Ws.Cells(1, 1).Value = probe(i)
-        Say "  Range.Value = """ & probe(i) & """ -> " & TypeName(m_Ws.Cells(1, 1).Value) & " " & _
-            CStr(m_Ws.Cells(1, 1).Value)
-    Next i
-    m_Ws.Cells.Clear
+    Dim BadBytes()      As Byte     'Four bytes of invalid UTF-8
+    Dim FileNumber      As Long     'File handle for the invalid bytes
+    Dim DecodedText     As String   'Text returned by each decoder
+    Dim DecodeOk        As Boolean  'Success flag of a decoder
+    Dim DllErrorCode    As Long     'Err.LastDllError after the API decoder
+    Dim AdoStream       As Object   'ADODB.Stream, late bound
+    Dim LoopIndex       As Long     'Character or probe index
+    Dim ProbeValues     As Variant  'Strings written to a cell
+    Dim CharCodes       As String   'Character codes read back by ADODB.Stream
+
+'------------------------------------------------------------------------------
+' PRINT THE DATA FILE SIZE
+'------------------------------------------------------------------------------
+    'Open the FACTS section with the size of the data file
+        Say ""
+        Say "FACTS"
+        Say "  Data file: " & Format$(m_ByteCount, "#,##0") & " bytes, " & _
+            Format$(Len(m_Text), "#,##0") & _
+            " characters, " & Format$(DATA_ROWS + 1, "#,##0") & " lines of " & N_COLS & " fields"
+
+'------------------------------------------------------------------------------
+' DECODE INVALID UTF-8
+'------------------------------------------------------------------------------
+    'Build invalid UTF-8: C3 28 is a lead byte followed by a non-continuation byte
+        ReDim BadBytes(0 To 3)
+        BadBytes(0) = &H41
+        BadBytes(1) = &HC3
+        BadBytes(2) = &H28
+        BadBytes(3) = &H42
+    'Decode it with the API and print the error code
+        DecodeOk = DecodeUtf8Api(BadBytes, 0, 4, DecodedText)
+        DllErrorCode = Err.LastDllError
+        Say "  Invalid UTF-8 (41 C3 28 42): MultiByteToWideChar with MB_ERR_INVALID_CHARS -> ok = " & _
+            DecodeOk & ", Err.LastDllError = " & DllErrorCode & " (1113 = no Unicode translation)"
+    'Decode the same bytes with the VBA decoder
+        DecodeOk = DecodeUtf8Vba(BadBytes, 4, DecodedText)
+        Say "  Same bytes, VBA decoder -> ok = " & DecodeOk
+    'Write the bytes to a file
+        FileNumber = FreeFile
+        Open m_BadPath For Binary Access Write As #FileNumber
+        Put #FileNumber, , BadBytes
+        Close #FileNumber
+    'Read the file back as UTF-8 text through ADODB.Stream
+        Set AdoStream = CreateObject("ADODB.Stream")
+        AdoStream.Type = 2
+        AdoStream.Charset = "utf-8"
+        AdoStream.Open
+        AdoStream.LoadFromFile m_BadPath
+        DecodedText = AdoStream.ReadText
+        AdoStream.Close
+    'Print the character codes it returned
+        CharCodes = vbNullString
+        For LoopIndex = 1 To Len(DecodedText)
+            CharCodes = CharCodes & " " & AscW(Mid$(DecodedText, LoopIndex, 1))
+        Next LoopIndex
+        Say "  Same bytes, ADODB.Stream -> no error, " & Len(DecodedText) & " characters, codes:" & _
+            CharCodes & "  (65533 = replacement character)"
+
+'------------------------------------------------------------------------------
+' SHOW HOW RANGE.VALUE CONVERTS STRINGS
+'------------------------------------------------------------------------------
+    'Write each probe string to a cell and print what the cell holds
+        ProbeValues = Array("2026-11-29", "1234.56", "1,5", "007", "1e3")
+        For LoopIndex = 0 To UBound(ProbeValues)
+            m_Ws.Cells(1, 1).Value = ProbeValues(LoopIndex)
+            Say "  Range.Value = """ & ProbeValues(LoopIndex) & """ -> " & _
+                TypeName(m_Ws.Cells(1, 1).Value) & " " & _
+                CStr(m_Ws.Cells(1, 1).Value)
+        Next LoopIndex
+    'Clear the scratch sheet
+        m_Ws.Cells.Clear
+
 End Sub
 
-' ---------------------------------------------------------------------------
-' Pre-flight: other Excel instances, GitHub runner jobs, CPU load
-' ---------------------------------------------------------------------------
+'
+'------------------------------------------------------------------------------
+'
+'                PRE-FLIGHT: OTHER EXCEL, RUNNER JOBS, CPU LOAD
+'
+'------------------------------------------------------------------------------
+'
+
 Private Function Preflight(ByVal Force As Boolean) As Boolean
-    Dim xl As Long, worker As Long, cpuAvg As Double, cpuMax As Double
-    Dim busy As String
 
-    xl = ProcessCount("EXCEL.EXE")
-    worker = ProcessCount("Runner.Worker.exe")
-    CpuLoad cpuAvg, cpuMax
+'
+'------------------------------------------------------------------------------
+'                        CHECK THAT THE MACHINE IS IDLE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Decides whether the benchmark may run, from other Excel instances,
+'   GitHub runner jobs and the CPU load
+'
+' WHY THIS EXISTS
+'   Timings taken while another Excel, a runner job or a busy CPU competes
+'   for the machine are noisy
+'
+' INPUTS
+'   Force
+'     True to run even when the machine is busy
+'
+' RETURNS
+'   True when the machine is idle or Force is True; False otherwise
+'
+' BEHAVIOR
+'   - counts EXCEL.EXE and Runner.Worker.exe processes and samples the CPU
+'   - prints the counts and the CPU average and maximum
+'   - busy when more than one Excel runs, any runner job runs, the CPU
+'     average is above 10% or its maximum above 30%
+'   - prints why it is busy and whether it runs anyway
+'
+' ERROR POLICY
+'   None raised here; ProcessCount and CpuLoad return -1 when WMI fails,
+'   which does not count as busy
+'
+' DEPENDENCIES
+'   ProcessCount, CpuLoad, Say
+'
+' NOTES
+'   CpuLoad takes about six seconds
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
 
-    Say "Pre-flight: EXCEL.EXE=" & xl & "  Runner.Worker=" & worker & _
-        "  CPU avg " & Format$(cpuAvg, "0") & "%  max " & Format$(cpuMax, "0") & "%"
-    If xl > 1 Then busy = busy & " another Excel is running;"
-    If worker > 0 Then busy = busy & " a GitHub runner job is running;"
-    If cpuAvg > 10 Or cpuMax > 30 Then busy = busy & " CPU is busy;"
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench7.Preflight"
 
-    If Len(busy) = 0 Then
-        Preflight = True
-    ElseIf Force Then
-        Say "Busy:" & busy & " running anyway (forced). Results may be noisy."
-        Preflight = True
-    Else
-        Say "Busy:" & busy & " not run. Retry later or use BENCH7_RunAllForce."
-        Preflight = False
-    End If
+    Dim ExcelCount  As Long     'Running EXCEL.EXE processes
+    Dim RunnerCount As Long     'Running Runner.Worker.exe processes
+    Dim CpuAverage  As Double   'Average CPU load in percent
+    Dim CpuPeak     As Double   'Highest CPU load sample in percent
+    Dim BusyReasons As String   'Why the machine is busy, empty when idle
+
+'------------------------------------------------------------------------------
+' MEASURE THE MACHINE
+'------------------------------------------------------------------------------
+    'Count the processes and sample the CPU
+        ExcelCount = ProcessCount("EXCEL.EXE")
+        RunnerCount = ProcessCount("Runner.Worker.exe")
+        CpuLoad CpuAverage, CpuPeak
+    'Print what was found
+        Say "Pre-flight: EXCEL.EXE=" & ExcelCount & "  Runner.Worker=" & RunnerCount & _
+            "  CPU avg " & Format$(CpuAverage, "0") & "%  max " & Format$(CpuPeak, "0") & "%"
+    'Collect every reason the machine is busy
+        If ExcelCount > 1 Then BusyReasons = BusyReasons & " another Excel is running;"
+        If RunnerCount > 0 Then BusyReasons = BusyReasons & " a GitHub runner job is running;"
+        If CpuAverage > 10 Or CpuPeak > 30 Then BusyReasons = BusyReasons & " CPU is busy;"
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Run when idle or forced, otherwise say why not
+        If Len(BusyReasons) = 0 Then
+            Preflight = True
+        ElseIf Force Then
+            Say "Busy:" & BusyReasons & " running anyway (forced). Results may be noisy."
+            Preflight = True
+        Else
+            Say "Busy:" & BusyReasons & " not run. Retry later or use BENCH7_RunAllForce."
+            Preflight = False
+        End If
+
 End Function
 
 Private Function ProcessCount(ByVal ExeName As String) As Long
-    Dim wmi As Object, procs As Object
-    On Error GoTo Fail
-    Set wmi = GetObject("winmgmts:\\.\root\cimv2")
-    Set procs = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE Name = '" & ExeName & "'")
-    ProcessCount = procs.Count
-    Exit Function
+
+'
+'------------------------------------------------------------------------------
+'                       COUNT RUNNING PROCESSES BY NAME
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns how many processes with the given executable name are running
+'
+' INPUTS
+'   ExeName
+'     Executable file name, for example EXCEL.EXE
+'
+' RETURNS
+'   The process count from WMI, or -1 when the WMI query fails
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim WmiService  As Object   'WMI service, late bound
+    Dim ProcessList As Object   'Win32_Process rows that match
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Return -1 when WMI fails
+        On Error GoTo Fail
+
+'------------------------------------------------------------------------------
+' QUERY WMI
+'------------------------------------------------------------------------------
+    'Count the processes with this executable name
+        Set WmiService = GetObject("winmgmts:\\.\root\cimv2")
+        Set ProcessList = WmiService.ExecQuery( _
+            "SELECT ProcessId FROM Win32_Process WHERE Name = '" & ExeName & "'")
+        ProcessCount = ProcessList.Count
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+    'Exit before the error handler
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
 Fail:
-    ProcessCount = -1
+    'Report the failure as -1
+        ProcessCount = -1
+
 End Function
 
 Private Sub CpuLoad(ByRef AvgOut As Double, ByRef MaxOut As Double)
-    Dim wmi As Object, items As Object, it As Object
-    Dim i As Long, total As Double, n As Long, x As Double
-    On Error GoTo Fail
-    Set wmi = GetObject("winmgmts:\\.\root\cimv2")
-    For i = 1 To 6
-        Set items = wmi.ExecQuery("SELECT PercentProcessorTime FROM " & _
-            "Win32_PerfFormattedData_PerfOS_Processor WHERE Name = '_Total'")
-        For Each it In items
-            x = CDbl(it.PercentProcessorTime)
-        Next it
-        If i > 1 Then
-            total = total + x: n = n + 1
-            If x > MaxOut Then MaxOut = x
-        End If
-        Application.Wait Now + TimeSerial(0, 0, 1)
-    Next i
-    If n > 0 Then AvgOut = total / n
-    Exit Sub
+
+'
+'------------------------------------------------------------------------------
+'                             SAMPLE THE CPU LOAD
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Measures the average and the highest total CPU load over about six
+'   seconds
+'
+' WHY THIS EXISTS
+'   The pre-flight refuses to run on a busy CPU
+'
+' INPUTS
+'   AvgOut
+'     Receives the average load in percent, or -1 when WMI fails
+'
+'   MaxOut
+'     Receives the highest sampled load in percent, or -1 when WMI fails
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - reads PercentProcessorTime of the _Total processor six times, one
+'     second apart
+'   - ignores the first sample; averages the other five and keeps their
+'     maximum
+'
+' ERROR POLICY
+'   Any error sets both outputs to -1; nothing is raised
+'
+' DEPENDENCIES
+'   WMI (winmgmts, Win32_PerfFormattedData_PerfOS_Processor),
+'   Application.Wait
+'
+' NOTES
+'   MaxOut is only raised, never reset: the caller passes 0
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench7.CpuLoad"
+
+    Dim WmiService  As Object   'WMI service, late bound
+    Dim SampleSet   As Object   'Rows returned by one query
+    Dim Sample      As Object   'One row of SampleSet
+    Dim SampleNo    As Long     'Sample counter, 1 to 6
+    Dim LoadTotal   As Double   'Sum of the counted samples
+    Dim SampleCount As Long     'Samples counted in the average
+    Dim LoadPercent As Double   'Load of the current sample
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Return -1 when WMI fails
+        On Error GoTo Fail
+
+'------------------------------------------------------------------------------
+' SAMPLE THE LOAD
+'------------------------------------------------------------------------------
+    'Take six samples one second apart; the first one is not counted
+        Set WmiService = GetObject("winmgmts:\\.\root\cimv2")
+        For SampleNo = 1 To 6
+            Set SampleSet = WmiService.ExecQuery("SELECT PercentProcessorTime FROM " & _
+                "Win32_PerfFormattedData_PerfOS_Processor WHERE Name = '_Total'")
+            For Each Sample In SampleSet
+                LoadPercent = CDbl(Sample.PercentProcessorTime)
+            Next Sample
+            If SampleNo > 1 Then
+                LoadTotal = LoadTotal + LoadPercent
+                SampleCount = SampleCount + 1
+                If LoadPercent > MaxOut Then MaxOut = LoadPercent
+            End If
+            Application.Wait Now + TimeSerial(0, 0, 1)
+        Next SampleNo
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Average the counted samples
+        If SampleCount > 0 Then AvgOut = LoadTotal / SampleCount
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+    'Exit before the error handler
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
 Fail:
-    AvgOut = -1: MaxOut = -1
+    'Report the failure as -1
+        AvgOut = -1
+        MaxOut = -1
+
 End Sub
 
-' ---------------------------------------------------------------------------
-' Groups and data
-' ---------------------------------------------------------------------------
+'
+'------------------------------------------------------------------------------
+'
+'                               GROUPS AND DATA
+'
+'------------------------------------------------------------------------------
+'
+
 Private Sub Setup()
-    Dim i As Long, c As Long, lines() As String, v(1 To N_COLS) As String, parts(0 To N_COLS - 1) As String
-    Dim names As Variant, ccys As Variant, f As Long, rowA() As Variant
 
-    m_DataPath = Environ$("TEMP") & "\M_BookBench7_data.csv"
-    m_ExportPath = Environ$("TEMP") & "\M_BookBench7_export.csv"
-    m_BadPath = Environ$("TEMP") & "\M_BookBench7_bad.txt"
-    CleanupFiles
+'
+'------------------------------------------------------------------------------
+'                  BUILD THE TEST DATA AND DEFINE THE GROUPS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Writes the 10 MB UTF-8 data file, loads it, prepares the arrays the
+'   groups use and defines the four groups
+'
+' WHY THIS EXISTS
+'   Every group must start from the same data, built once before timing
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - sets the three temporary paths in TEMP and deletes old files
+'   - adds the scratch sheet BENCH7_DATA
+'   - builds DATA_ROWS lines of N_COLS fields (accented names, the euro
+'     sign, fields with commas and doubled quotes) plus a header line, and
+'     keeps the first EXPORT_ROWS rows of values in m_Grid
+'   - writes the file as UTF-8, no byte-order mark, no trailing line break,
+'     and decodes it into m_Text
+'   - fills m_WriteGrid and the one-row arrays m_RowArr for group 3
+'   - defines the groups and their variant labels
+'
+' ERROR POLICY
+'   Raises vbObjectError + 7 when the data written is not valid UTF-8; other
+'   errors propagate to BENCH7_Run
+'
+' DEPENDENCIES
+'   CleanupFiles, CsvField, EncodeUtf8Api, DecodeUtf8Api, DefineGroup,
+'   ThisWorkbook
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
 
-    Set m_Ws = ThisWorkbook.Worksheets.Add
-    m_Ws.Name = "BENCH7_DATA"
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench7.Setup"
 
-    names = Array("Societ" & ChrW(224) & " Alfa", "B" & ChrW(234) & "ta & Fils", ChrW(216) & "resund AB", _
-                  "Caf" & ChrW(233) & " " & ChrW(8364) & " Co", "Rossi, Bianchi & C.", "Il ""Grande"" Srl", _
-                  "M" & ChrW(252) & "ller GmbH", "Plain Name Ltd")
-    ccys = Array("EUR", "USD", "GBP", "CHF")
+    Dim RowNo                       As Long     'Data row
+    Dim ColNo                       As Long     'Field
+    Dim CsvLines()                  As String   'Lines of the data file
+    Dim FieldValues(1 To N_COLS)    As String   'Field values of one row
+    Dim FieldParts(0 To N_COLS - 1) As String   'CSV-quoted fields of one row
+    Dim CompanyNames                As Variant  'Names, some with accents, commas or quotes
+    Dim Currencies                  As Variant  'Currency codes
+    Dim FileNumber                  As Long     'File handle for the data file
+    Dim RowArray()                  As Variant  'One row as a 1 x N_COLS array
 
-    ReDim lines(0 To DATA_ROWS)
-    lines(0) = "id,date,ccy,amount,rate,name,notional,flag"
-    ReDim m_Grid(1 To EXPORT_ROWS, 1 To N_COLS)
-    For i = 1 To DATA_ROWS
-        v(1) = "T" & Format$(i, "000000")
-        v(2) = Format$(DateSerial(2026, 1, 1) + (i Mod 365), "yyyy-mm-dd")
-        v(3) = ccys(i Mod 4)
-        v(4) = CStr((i * 7919) Mod 1000000) & "." & Format$(i Mod 100, "00")
-        v(5) = "0.0" & Format$(i Mod 1000, "000")
-        v(6) = names(i Mod 8)
-        v(7) = CStr(CDbl(i) * 1000)
-        If i Mod 3 = 0 Then v(8) = "Y" Else v(8) = "N"
-        For c = 1 To N_COLS
-            parts(c - 1) = CsvField(v(c))
-            If i <= EXPORT_ROWS Then m_Grid(i, c) = v(c)
-        Next c
-        lines(i) = Join(parts, ",")
-    Next i
+'------------------------------------------------------------------------------
+' PREPARE THE FILES AND THE SHEET
+'------------------------------------------------------------------------------
+    'Set the temporary paths and remove files left by an earlier run
+        m_DataPath = Environ$("TEMP") & "\M_BookBench7_data.csv"
+        m_ExportPath = Environ$("TEMP") & "\M_BookBench7_export.csv"
+        m_BadPath = Environ$("TEMP") & "\M_BookBench7_bad.txt"
+        CleanupFiles
+    'Add the scratch sheet
+        Set m_Ws = ThisWorkbook.Worksheets.Add
+        m_Ws.Name = "BENCH7_DATA"
 
-    ' write the data file as UTF-8, no byte-order mark, no trailing line break
-    m_Bytes = EncodeUtf8Api(Join(lines, vbCrLf))
-    Erase lines
-    f = FreeFile
-    Open m_DataPath For Binary Access Write As #f
-    Put #f, , m_Bytes
-    Close #f
-    m_ByteCount = UBound(m_Bytes) + 1
-    If Not DecodeUtf8Api(m_Bytes, 0, m_ByteCount, m_Text) Then Err.Raise vbObjectError + 7, , "test data is not valid UTF-8"
+'------------------------------------------------------------------------------
+' BUILD THE CSV LINES
+'------------------------------------------------------------------------------
+    'Names and currencies the rows cycle through
+        CompanyNames = Array("Societ" & ChrW(224) & " Alfa", "B" & ChrW(234) & "ta & Fils", _
+                             ChrW(216) & "resund AB", _
+                             "Caf" & ChrW(233) & " " & ChrW(8364) & " Co", "Rossi, Bianchi & C.", _
+                             "Il ""Grande"" Srl", _
+                             "M" & ChrW(252) & "ller GmbH", "Plain Name Ltd")
+        Currencies = Array("EUR", "USD", "GBP", "CHF")
+    'Header line, then one CSV line per row; the first rows are also kept as values
+        ReDim CsvLines(0 To DATA_ROWS)
+        CsvLines(0) = "id,date,ccy,amount,rate,name,notional,flag"
+        ReDim m_Grid(1 To EXPORT_ROWS, 1 To N_COLS)
+        For RowNo = 1 To DATA_ROWS
+            FieldValues(1) = "T" & Format$(RowNo, "000000")
+            FieldValues(2) = Format$(DateSerial(2026, 1, 1) + (RowNo Mod 365), "yyyy-mm-dd")
+            FieldValues(3) = Currencies(RowNo Mod 4)
+            FieldValues(4) = CStr((RowNo * 7919) Mod 1000000) & "." & Format$(RowNo Mod 100, "00")
+            FieldValues(5) = "0.0" & Format$(RowNo Mod 1000, "000")
+            FieldValues(6) = CompanyNames(RowNo Mod 8)
+            FieldValues(7) = CStr(CDbl(RowNo) * 1000)
+            If RowNo Mod 3 = 0 Then FieldValues(8) = "Y" Else FieldValues(8) = "N"
+            For ColNo = 1 To N_COLS
+                FieldParts(ColNo - 1) = CsvField(FieldValues(ColNo))
+                If RowNo <= EXPORT_ROWS Then m_Grid(RowNo, ColNo) = FieldValues(ColNo)
+            Next ColNo
+            CsvLines(RowNo) = Join(FieldParts, ",")
+        Next RowNo
 
-    ReDim m_WriteGrid(1 To WRITE_ROWS, 1 To N_COLS)
-    ReDim m_RowArr(1 To WRITE_ROWS)
-    For i = 1 To WRITE_ROWS
-        ReDim rowA(1 To 1, 1 To N_COLS)
-        For c = 1 To N_COLS
-            m_WriteGrid(i, c) = m_Grid(i, c)
-            rowA(1, c) = m_Grid(i, c)
-        Next c
-        m_RowArr(i) = rowA
-    Next i
+'------------------------------------------------------------------------------
+' WRITE AND LOAD THE DATA FILE
+'------------------------------------------------------------------------------
+    'Write the data file as UTF-8, no byte-order mark, no trailing line break
+        m_Bytes = EncodeUtf8Api(Join(CsvLines, vbCrLf))
+        Erase CsvLines
+        FileNumber = FreeFile
+        Open m_DataPath For Binary Access Write As #FileNumber
+        Put #FileNumber, , m_Bytes
+        Close #FileNumber
+    'Decode the bytes into m_Text, which must succeed
+        m_ByteCount = UBound(m_Bytes) + 1
+        If Not DecodeUtf8Api(m_Bytes, 0, m_ByteCount, m_Text) Then _
+            Err.Raise vbObjectError + 7, , "test data is not valid UTF-8"
 
-    DefineGroup 1, "read the 10 MB file and decode UTF-8", 1, m_ByteCount, True, _
-        Array("Get + VBA byte-loop decoder (validating)", "Get + MultiByteToWideChar (validating)", _
-              "ADODB.Stream LoadFromFile + ReadText (no validation)")
-    DefineGroup 2, "parse the CSV text into a 2-D array (150,001 x 8)", 1, CDbl(DATA_ROWS + 1) * N_COLS, True, _
-        Array("InStr jumps (RFC 4180 quotes)", "Mid$ character loop (RFC 4180 quotes)", _
-              "Split lines + Split fields (no quote support)")
-    DefineGroup 3, "write 5,000 x 8 values to the sheet", 1, CDbl(WRITE_ROWS) * N_COLS, True, _
-        Array("one Range.Value, ScreenUpdating off", "one Range.Value, ScreenUpdating on", _
-              "one Range.Value per row", "one Cells(r, c).Value per cell")
-    DefineGroup 4, "export 10,000 rows to a UTF-8 CSV file", 1, EXPORT_ROWS, True, _
-        Array("S = S & line, encode by API, Put", "Join lines, encode by API, Put", _
-              "Join lines, encode by VBA loop, Put", "Join lines, ADODB.Stream SaveToFile (BOM removed from count)")
+'------------------------------------------------------------------------------
+' PREPARE THE ARRAYS OF GROUP 3
+'------------------------------------------------------------------------------
+    'Copy the first rows into one block and into one-row arrays
+        ReDim m_WriteGrid(1 To WRITE_ROWS, 1 To N_COLS)
+        ReDim m_RowArr(1 To WRITE_ROWS)
+        For RowNo = 1 To WRITE_ROWS
+            ReDim RowArray(1 To 1, 1 To N_COLS)
+            For ColNo = 1 To N_COLS
+                m_WriteGrid(RowNo, ColNo) = m_Grid(RowNo, ColNo)
+                RowArray(1, ColNo) = m_Grid(RowNo, ColNo)
+            Next ColNo
+            m_RowArr(RowNo) = RowArray
+        Next RowNo
+
+'------------------------------------------------------------------------------
+' DEFINE THE GROUPS
+'------------------------------------------------------------------------------
+    'Group 1: read and decode
+        DefineGroup 1, "read the 10 MB file and decode UTF-8", 1, m_ByteCount, True, _
+            Array("Get + VBA byte-loop decoder (validating)", "Get + MultiByteToWideChar (validating)", _
+                  "ADODB.Stream LoadFromFile + ReadText (no validation)")
+    'Group 2: parse
+        DefineGroup 2, "parse the CSV text into a 2-D array (150,001 x 8)", 1, _
+            CDbl(DATA_ROWS + 1) * N_COLS, True, _
+            Array("InStr jumps (RFC 4180 quotes)", "Mid$ character loop (RFC 4180 quotes)", _
+                  "Split lines + Split fields (no quote support)")
+    'Group 3: write to the sheet
+        DefineGroup 3, "write 5,000 x 8 values to the sheet", 1, CDbl(WRITE_ROWS) * N_COLS, True, _
+            Array("one Range.Value, ScreenUpdating off", "one Range.Value, ScreenUpdating on", _
+                  "one Range.Value per row", "one Cells(r, c).Value per cell")
+    'Group 4: export
+        DefineGroup 4, "export 10,000 rows to a UTF-8 CSV file", 1, EXPORT_ROWS, True, _
+            Array("S = S & line, encode by API, Put", "Join lines, encode by API, Put", _
+                  "Join lines, encode by VBA loop, Put", _
+                  "Join lines, ADODB.Stream SaveToFile (BOM removed from count)")
+
 End Sub
 
 Private Sub CleanupFiles()
-    On Error Resume Next
-    If Len(m_DataPath) > 0 Then Kill m_DataPath
-    If Len(m_ExportPath) > 0 Then Kill m_ExportPath
-    If Len(m_BadPath) > 0 Then Kill m_BadPath
-    On Error GoTo 0
+
+'
+'------------------------------------------------------------------------------
+'                          DELETE THE TEMPORARY FILES
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Deletes the data, export and invalid-UTF-8 files when their paths are
+'   set
+'
+' ERROR POLICY
+'   Best-effort: a missing or locked file is ignored
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DELETE THE FILES
+'------------------------------------------------------------------------------
+    'Ignore files that do not exist
+        On Error Resume Next
+        If Len(m_DataPath) > 0 Then Kill m_DataPath
+        If Len(m_ExportPath) > 0 Then Kill m_ExportPath
+        If Len(m_BadPath) > 0 Then Kill m_BadPath
+        On Error GoTo 0
+
 End Sub
 
 Private Sub CleanupAll()
-    CleanupFiles
-    On Error Resume Next
-    If Not m_Ws Is Nothing Then
-        Application.DisplayAlerts = False
-        m_Ws.Delete
-        Application.DisplayAlerts = True
-    End If
-    Set m_Ws = Nothing
-    m_Text = vbNullString
-    Erase m_Bytes
-    On Error GoTo 0
+
+'
+'------------------------------------------------------------------------------
+'                   REMOVE THE FILES, THE SHEET AND THE DATA
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Deletes the temporary files and the scratch sheet and frees the large
+'   data held in the module
+'
+' ERROR POLICY
+'   Best-effort: errors are ignored
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' CLEAN UP
+'------------------------------------------------------------------------------
+    'Delete the temporary files
+        CleanupFiles
+    'Delete the scratch sheet without the confirmation prompt
+        On Error Resume Next
+        If Not m_Ws Is Nothing Then
+            Application.DisplayAlerts = False
+            m_Ws.Delete
+            Application.DisplayAlerts = True
+        End If
+    'Release the sheet and the data
+        Set m_Ws = Nothing
+        m_Text = vbNullString
+        Erase m_Bytes
+        On Error GoTo 0
+
 End Sub
 
-Private Sub DefineGroup(ByVal g As Long, ByVal GroupName As String, ByVal n As Long, _
-                        ByVal Ops As Double, ByVal DoCompare As Boolean, ByVal Labels As Variant)
-    Dim i As Long
-    m_Name(g) = GroupName
-    m_N(g) = n
-    m_Ops(g) = Ops
-    m_Compare(g) = DoCompare
-    m_Count(g) = UBound(Labels) - LBound(Labels) + 1
-    For i = 1 To m_Count(g)
-        m_Label(g, i) = Labels(LBound(Labels) + i - 1)
-    Next i
+Private Sub DefineGroup( _
+    ByVal g As Long, _
+    ByVal GroupName As String, _
+    ByVal n As Long, _
+    ByVal Ops As Double, _
+    ByVal DoCompare As Boolean, _
+    ByVal Labels As Variant)
+'
+'------------------------------------------------------------------------------
+'                               DEFINE ONE GROUP
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Stores the description, size, operation count, comparison flag and
+'   variant labels of one group
+'
+' INPUTS
+'   g
+'     Group number, 1 to GROUPS
+'
+'   GroupName
+'     Description printed in the group title
+'
+'   n
+'     Size printed as n=
+'
+'   Ops
+'     Operations per run, used for ns/op
+'
+'   DoCompare
+'     True when every variant must return the same result
+'
+'   Labels
+'     Array of variant labels, one per variant
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim LabelNo As Long 'Variant number
+
+'------------------------------------------------------------------------------
+' STORE THE GROUP
+'------------------------------------------------------------------------------
+    'Store the group fields
+        m_Name(g) = GroupName
+        m_N(g) = n
+        m_Ops(g) = Ops
+        m_Compare(g) = DoCompare
+    'Store one label per variant
+        m_Count(g) = UBound(Labels) - LBound(Labels) + 1
+        For LabelNo = 1 To m_Count(g)
+            m_Label(g, LabelNo) = Labels(LBound(Labels) + LabelNo - 1)
+        Next LabelNo
+
 End Sub
 
 Private Function RunCase(ByVal g As Long, ByVal v As Long) As Double
-    Select Case g
-        Case 1: RunCase = G1_Decode(v)
-        Case 2: RunCase = G2_Parse(v)
-        Case 3: RunCase = G3_Write(v)
-        Case 4: RunCase = G4_Export(v)
-    End Select
+
+'
+'------------------------------------------------------------------------------
+'                         RUN ONE VARIANT OF ONE GROUP
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Runs variant v of group g and returns its result check
+'
+' INPUTS
+'   g
+'     Group number
+'
+'   v
+'     Variant number within the group
+'
+' RETURNS
+'   The checksum the group procedure returns; 0 for an unknown group
+'
+' NOTES
+'   Called inside the timed window: the dispatch is part of every timing
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DISPATCH
+'------------------------------------------------------------------------------
+    'Call the procedure of the group
+        Select Case g
+            Case 1
+                RunCase = G1_Decode(v)
+            Case 2
+                RunCase = G2_Parse(v)
+            Case 3
+                RunCase = G3_Write(v)
+            Case 4
+                RunCase = G4_Export(v)
+        End Select
+
 End Function
 
-' ---------------------------------------------------------------------------
-' UTF-8 helpers
-' ---------------------------------------------------------------------------
-Private Function DecodeUtf8Api(ByRef b() As Byte, ByVal First As Long, ByVal Count As Long, _
-                               ByRef Txt As String) As Boolean
-    Dim chars As Long
-    Txt = vbNullString
-    If Count <= 0 Then DecodeUtf8Api = True: Exit Function
-    chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(b(First)), Count, 0, 0)
-    If chars = 0 Then Exit Function
-    Txt = String$(chars, vbNullChar)
-    DecodeUtf8Api = (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(b(First)), Count, _
-                                         StrPtr(Txt), chars) = chars)
+'
+'------------------------------------------------------------------------------
+'
+'                                UTF-8 HELPERS
+'
+'------------------------------------------------------------------------------
+'
+
+Private Function DecodeUtf8Api( _
+    ByRef b() As Byte, _
+    ByVal First As Long, _
+    ByVal Count As Long, _
+    ByRef Txt As String) As Boolean
+'
+'------------------------------------------------------------------------------
+'                      DECODE UTF-8 WITH THE WINDOWS API
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Decodes Count bytes of UTF-8 from b(First) into Txt with
+'   MultiByteToWideChar, rejecting invalid input
+'
+' INPUTS
+'   b
+'     Byte array holding the UTF-8 data
+'
+'   First
+'     Index of the first byte to decode
+'
+'   Count
+'     Number of bytes to decode
+'
+'   Txt
+'     Receives the decoded text; empty when decoding fails
+'
+' RETURNS
+'   True when the bytes are valid UTF-8 (or Count <= 0); False otherwise,
+'   with Err.LastDllError set by the API
+'
+' NOTES
+'   Two calls: the first measures the length, the second fills Txt
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim CharCount   As Long 'UTF-16 characters the bytes decode to
+
+'------------------------------------------------------------------------------
+' DECODE
+'------------------------------------------------------------------------------
+    'Nothing to decode is a success
+        Txt = vbNullString
+        If Count <= 0 Then DecodeUtf8Api = True: Exit Function
+    'Measure the decoded length; 0 means invalid input
+        CharCount = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(b(First)), Count, 0, 0)
+        If CharCount = 0 Then Exit Function
+    'Decode into a buffer of that length
+        Txt = String$(CharCount, vbNullChar)
+        DecodeUtf8Api = (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(b(First)), Count, _
+                                             StrPtr(Txt), CharCount) = CharCount)
+
 End Function
 
-' Validating decoder in plain VBA: rejects bad lead and continuation bytes
-' (a simplified check; it does not reject overlong forms or surrogates).
-Private Function DecodeUtf8Vba(ByRef b() As Byte, ByVal Count As Long, ByRef Txt As String) As Boolean
-    Dim u() As Byte, i As Long, j As Long, k As Long, c As Long, need As Long, cp As Long, fb As Long
-    Txt = vbNullString
-    If Count <= 0 Then DecodeUtf8Vba = True: Exit Function
-    ReDim u(0 To 2 * Count - 1)
-    Do While i < Count
-        c = b(i)
-        If c < &H80 Then
-            need = 0: cp = c
-        ElseIf c >= &HC2 And c <= &HDF Then
-            need = 1: cp = c And &H1F
-        ElseIf c >= &HE0 And c <= &HEF Then
-            need = 2: cp = c And &HF
-        ElseIf c >= &HF0 And c <= &HF4 Then
-            need = 3: cp = c And &H7
-        Else
-            Exit Function
-        End If
-        If i + need >= Count Then
-            If need > 0 Then Exit Function
-        End If
-        For j = 1 To need
-            fb = b(i + j)
-            If (fb And &HC0) <> &H80 Then Exit Function
-            cp = cp * 64 + (fb And &H3F)
-        Next j
-        i = i + 1 + need
-        If cp >= &H10000 Then
-            cp = cp - &H10000
-            WriteUnit u, k, &HD800 + (cp \ 1024)
-            WriteUnit u, k, &HDC00 + (cp And 1023)
-        Else
-            WriteUnit u, k, cp
-        End If
-    Loop
-    ReDim Preserve u(0 To k - 1)
-    Txt = u
-    DecodeUtf8Vba = True
+Private Function DecodeUtf8Vba( _
+    ByRef b() As Byte, _
+    ByVal Count As Long, _
+    ByRef Txt As String) As Boolean
+'
+'------------------------------------------------------------------------------
+'                          DECODE UTF-8 IN PLAIN VBA
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Validating decoder in plain VBA: decodes Count bytes of UTF-8 into Txt
+'   and rejects bad lead and continuation bytes
+'
+' WHY THIS EXISTS
+'   The VBA-only variant of group 1, timed against MultiByteToWideChar and
+'   ADODB.Stream
+'
+' INPUTS
+'   b
+'     Byte array holding the UTF-8 data, from index 0
+'
+'   Count
+'     Number of bytes to decode
+'
+'   Txt
+'     Receives the decoded text; empty when decoding fails
+'
+' RETURNS
+'   True when the bytes decode (or Count <= 0); False on a bad lead byte, a
+'   bad continuation byte or a sequence cut off at the end
+'
+' BEHAVIOR
+'   - reads the lead byte to know how many continuation bytes follow
+'   - checks and adds each continuation byte to the code point
+'   - writes the code point as one UTF-16 unit, or as a surrogate pair
+'     above U+FFFF
+'   - trims the buffer and assigns it to Txt
+'
+' ERROR POLICY
+'   Invalid input returns False; nothing is raised
+'
+' DEPENDENCIES
+'   WriteUnit
+'
+' NOTES
+'   A simplified check: it does not reject overlong forms or surrogates.
+'   Timed in group 1 (variant 1); the loop is kept exactly as measured.
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim Utf16Bytes()    As Byte 'UTF-16 output buffer
+    Dim ByteNo          As Long 'Next input byte
+    Dim ContNo          As Long 'Continuation byte within the sequence
+    Dim OutPos          As Long 'Next free byte in the output
+    Dim LeadByte        As Long 'First byte of the sequence
+    Dim ContNeeded      As Long 'Continuation bytes the lead byte announces
+    Dim CodePoint       As Long 'Code point being decoded
+    Dim FollowByte      As Long 'Current continuation byte
+
+'------------------------------------------------------------------------------
+' DECODE
+'------------------------------------------------------------------------------
+    'Nothing to decode is a success
+        Txt = vbNullString
+        If Count <= 0 Then DecodeUtf8Vba = True: Exit Function
+    'Decode one sequence per pass
+        ReDim Utf16Bytes(0 To 2 * Count - 1)
+        Do While ByteNo < Count
+            LeadByte = b(ByteNo)
+            If LeadByte < &H80 Then
+                ContNeeded = 0
+                CodePoint = LeadByte
+            ElseIf LeadByte >= &HC2 And LeadByte <= &HDF Then
+                ContNeeded = 1
+                CodePoint = LeadByte And &H1F
+            ElseIf LeadByte >= &HE0 And LeadByte <= &HEF Then
+                ContNeeded = 2
+                CodePoint = LeadByte And &HF
+            ElseIf LeadByte >= &HF0 And LeadByte <= &HF4 Then
+                ContNeeded = 3
+                CodePoint = LeadByte And &H7
+            Else
+                Exit Function
+            End If
+            If ByteNo + ContNeeded >= Count Then
+                If ContNeeded > 0 Then Exit Function
+            End If
+            For ContNo = 1 To ContNeeded
+                FollowByte = b(ByteNo + ContNo)
+                If (FollowByte And &HC0) <> &H80 Then Exit Function
+                CodePoint = CodePoint * 64 + (FollowByte And &H3F)
+            Next ContNo
+            ByteNo = ByteNo + 1 + ContNeeded
+            If CodePoint >= &H10000 Then
+                CodePoint = CodePoint - &H10000
+                WriteUnit Utf16Bytes, OutPos, &HD800 + (CodePoint \ 1024)
+                WriteUnit Utf16Bytes, OutPos, &HDC00 + (CodePoint And 1023)
+            Else
+                WriteUnit Utf16Bytes, OutPos, CodePoint
+            End If
+        Loop
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Trim the buffer and return the text
+        ReDim Preserve Utf16Bytes(0 To OutPos - 1)
+        Txt = Utf16Bytes
+        DecodeUtf8Vba = True
+
 End Function
 
 Private Sub WriteUnit(ByRef u() As Byte, ByRef k As Long, ByVal unit As Long)
-    u(k) = unit And &HFF
-    u(k + 1) = unit \ 256
-    k = k + 2
+
+'
+'------------------------------------------------------------------------------
+'                            WRITE ONE UTF-16 UNIT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Writes one UTF-16 code unit at byte k of u, low byte first, and moves k
+'   on by two
+'
+' INPUTS
+'   u
+'     UTF-16 output buffer
+'
+'   k
+'     Next free byte; advanced by 2
+'
+'   unit
+'     Code unit to write, 0 to &HFFFF
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' WRITE
+'------------------------------------------------------------------------------
+    'Low byte, high byte, then advance
+        u(k) = unit And &HFF
+        u(k + 1) = unit \ 256
+        k = k + 2
+
 End Sub
 
 Private Function EncodeUtf8Api(ByRef Txt As String) As Byte()
-    Dim n As Long, b() As Byte
-    If Len(Txt) = 0 Then
-        EncodeUtf8Api = b
-        Exit Function
-    End If
-    n = WideCharToMultiByte(CP_UTF8, 0, StrPtr(Txt), Len(Txt), 0, 0, 0, 0)
-    ReDim b(0 To n - 1)
-    WideCharToMultiByte CP_UTF8, 0, StrPtr(Txt), Len(Txt), VarPtr(b(0)), n, 0, 0
-    EncodeUtf8Api = b
+
+'
+'------------------------------------------------------------------------------
+'                      ENCODE UTF-8 WITH THE WINDOWS API
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Encodes Txt as UTF-8 bytes with WideCharToMultiByte
+'
+' INPUTS
+'   Txt
+'     Text to encode
+'
+' RETURNS
+'   The UTF-8 bytes, no byte-order mark; an unallocated array for empty
+'   text
+'
+' NOTES
+'   Two calls: the first measures the length, the second fills the buffer
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim ByteLength  As Long 'Length of the UTF-8 output
+    Dim Utf8Bytes() As Byte 'UTF-8 output buffer
+
+'------------------------------------------------------------------------------
+' ENCODE
+'------------------------------------------------------------------------------
+    'Empty text gives an empty array
+        If Len(Txt) = 0 Then
+            EncodeUtf8Api = Utf8Bytes
+            Exit Function
+        End If
+    'Measure the length, then encode into a buffer of that size
+        ByteLength = WideCharToMultiByte(CP_UTF8, 0, StrPtr(Txt), Len(Txt), 0, 0, 0, 0)
+        ReDim Utf8Bytes(0 To ByteLength - 1)
+        WideCharToMultiByte CP_UTF8, 0, StrPtr(Txt), Len(Txt), VarPtr(Utf8Bytes(0)), ByteLength, 0, 0
+        EncodeUtf8Api = Utf8Bytes
+
 End Function
 
 Private Function EncodeUtf8Vba(ByRef Txt As String) As Byte()
-    Dim u() As Byte, b() As Byte, i As Long, k As Long, n As Long, cp As Long, lo As Long
-    n = Len(Txt)
-    If n = 0 Then
-        EncodeUtf8Vba = b
-        Exit Function
-    End If
-    u = Txt
-    ReDim b(0 To 4 * n - 1)                   ' room for the worst case: no ReDim in the loop
-    For i = 0 To n - 1
-        cp = u(2 * i) + u(2 * i + 1) * 256&
-        If cp >= &HD800& And cp <= &HDBFF& And i < n - 1 Then
-            lo = u(2 * i + 2) + u(2 * i + 3) * 256&
-            cp = &H10000 + (cp - &HD800&) * 1024& + (lo - &HDC00&)
-            i = i + 1
+
+'
+'------------------------------------------------------------------------------
+'                          ENCODE UTF-8 IN PLAIN VBA
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Encodes Txt as UTF-8 bytes in plain VBA
+'
+' WHY THIS EXISTS
+'   The VBA-only encoder of group 4 (variant 3), timed against
+'   WideCharToMultiByte and ADODB.Stream
+'
+' INPUTS
+'   Txt
+'     Text to encode
+'
+' RETURNS
+'   The UTF-8 bytes, no byte-order mark; an unallocated array for empty
+'   text
+'
+' BEHAVIOR
+'   - reads the UTF-16 units of Txt as bytes
+'   - joins a high surrogate with the unit after it into one code point
+'   - writes 1 to 4 bytes per code point into a buffer sized for the worst
+'     case, then trims it
+'
+' ERROR POLICY
+'   None raised; an unpaired surrogate is encoded as it is
+'
+' DEPENDENCIES
+'   None
+'
+' NOTES
+'   The buffer holds the worst case so the loop has no ReDim. Timed in
+'   group 4; the loop is kept exactly as measured.
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim Utf16Bytes()    As Byte 'Bytes of Txt
+    Dim Utf8Bytes()     As Byte 'UTF-8 output buffer
+    Dim CharNo          As Long 'Current UTF-16 unit
+    Dim OutPos          As Long 'Next free byte in the output
+    Dim CharCount       As Long 'UTF-16 units in Txt
+    Dim CodePoint       As Long 'Code point being encoded
+    Dim LowSurrogate    As Long 'Unit after a high surrogate
+
+'------------------------------------------------------------------------------
+' ENCODE
+'------------------------------------------------------------------------------
+    'Empty text gives an empty array
+        CharCount = Len(Txt)
+        If CharCount = 0 Then
+            EncodeUtf8Vba = Utf8Bytes
+            Exit Function
         End If
-        If cp < &H80 Then
-            b(k) = cp: k = k + 1
-        ElseIf cp < &H800 Then
-            b(k) = &HC0 Or (cp \ 64): b(k + 1) = &H80 Or (cp And 63): k = k + 2
-        ElseIf cp < &H10000 Then
-            b(k) = &HE0 Or (cp \ 4096): b(k + 1) = &H80 Or ((cp \ 64) And 63)
-            b(k + 2) = &H80 Or (cp And 63): k = k + 3
-        Else
-            b(k) = &HF0 Or (cp \ 262144): b(k + 1) = &H80 Or ((cp \ 4096) And 63)
-            b(k + 2) = &H80 Or ((cp \ 64) And 63): b(k + 3) = &H80 Or (cp And 63): k = k + 4
-        End If
-    Next i
-    ReDim Preserve b(0 To k - 1)
-    EncodeUtf8Vba = b
+    'Room for the worst case: no ReDim in the loop
+        Utf16Bytes = Txt
+        ReDim Utf8Bytes(0 To 4 * CharCount - 1)
+    'Encode one code point per pass
+        For CharNo = 0 To CharCount - 1
+            CodePoint = Utf16Bytes(2 * CharNo) + Utf16Bytes(2 * CharNo + 1) * 256&
+            If CodePoint >= &HD800& And CodePoint <= &HDBFF& And CharNo < CharCount - 1 Then
+                LowSurrogate = Utf16Bytes(2 * CharNo + 2) + Utf16Bytes(2 * CharNo + 3) * 256&
+                CodePoint = &H10000 + (CodePoint - &HD800&) * 1024& + (LowSurrogate - &HDC00&)
+                CharNo = CharNo + 1
+            End If
+            If CodePoint < &H80 Then
+                Utf8Bytes(OutPos) = CodePoint
+                OutPos = OutPos + 1
+            ElseIf CodePoint < &H800 Then
+                Utf8Bytes(OutPos) = &HC0 Or (CodePoint \ 64)
+                Utf8Bytes(OutPos + 1) = &H80 Or (CodePoint And 63)
+                OutPos = OutPos + 2
+            ElseIf CodePoint < &H10000 Then
+                Utf8Bytes(OutPos) = &HE0 Or (CodePoint \ 4096)
+                Utf8Bytes(OutPos + 1) = &H80 Or ((CodePoint \ 64) And 63)
+                Utf8Bytes(OutPos + 2) = &H80 Or (CodePoint And 63)
+                OutPos = OutPos + 3
+            Else
+                Utf8Bytes(OutPos) = &HF0 Or (CodePoint \ 262144)
+                Utf8Bytes(OutPos + 1) = &H80 Or ((CodePoint \ 4096) And 63)
+                Utf8Bytes(OutPos + 2) = &H80 Or ((CodePoint \ 64) And 63)
+                Utf8Bytes(OutPos + 3) = &H80 Or (CodePoint And 63)
+                OutPos = OutPos + 4
+            End If
+        Next CharNo
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Trim the buffer and return it
+        ReDim Preserve Utf8Bytes(0 To OutPos - 1)
+        EncodeUtf8Vba = Utf8Bytes
+
 End Function
 
 Private Function CsvField(ByVal f As String) As String
-    If InStr(1, f, ",", vbBinaryCompare) > 0 Or InStr(1, f, """", vbBinaryCompare) > 0 _
-       Or InStr(1, f, vbCr, vbBinaryCompare) > 0 Or InStr(1, f, vbLf, vbBinaryCompare) > 0 Then
-        CsvField = """" & Replace(f, """", """""") & """"
-    Else
-        CsvField = f
-    End If
+
+'
+'------------------------------------------------------------------------------
+'                             QUOTE ONE CSV FIELD
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns a field as CSV text, quoted when needed (RFC 4180)
+'
+' INPUTS
+'   f
+'     Field value
+'
+' RETURNS
+'   f in double quotes with inner quotes doubled when it holds a comma, a
+'   quote, CR or LF; otherwise f unchanged
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Quote only the fields that need it
+        If InStr(1, f, ",", vbBinaryCompare) > 0 Or InStr(1, f, """", vbBinaryCompare) > 0 _
+           Or InStr(1, f, vbCr, vbBinaryCompare) > 0 Or InStr(1, f, vbLf, vbBinaryCompare) > 0 Then
+            CsvField = """" & Replace(f, """", """""") & """"
+        Else
+            CsvField = f
+        End If
+
 End Function
 
-' ---------------------------------------------------------------------------
-' G1 read and decode
-' ---------------------------------------------------------------------------
+'
+'------------------------------------------------------------------------------
+'
+'                             G1: READ AND DECODE
+'
+'------------------------------------------------------------------------------
+'
+
 Private Function ReadBytes(ByVal Path As String, ByRef b() As Byte) As Long
-    Dim f As Long, n As Long
-    f = FreeFile
-    Open Path For Binary Access Read Shared As #f
-    n = LOF(f)
-    If n > 0 Then
-        ReDim b(0 To n - 1)
-        Get #f, , b
-    End If
-    Close #f
-    ReadBytes = n
+
+'
+'------------------------------------------------------------------------------
+'                        READ A FILE INTO A BYTE ARRAY
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Reads a whole file into b with one Get
+'
+' INPUTS
+'   Path
+'     File to read
+'
+'   b
+'     Receives the bytes; left as it was when the file is empty
+'
+' RETURNS
+'   The file length in bytes
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim FileNumber  As Long 'File handle
+    Dim ByteLength  As Long 'File length
+
+'------------------------------------------------------------------------------
+' READ
+'------------------------------------------------------------------------------
+    'Read every byte in one Get
+        FileNumber = FreeFile
+        Open Path For Binary Access Read Shared As #FileNumber
+        ByteLength = LOF(FileNumber)
+        If ByteLength > 0 Then
+            ReDim b(0 To ByteLength - 1)
+            Get #FileNumber, , b
+        End If
+        Close #FileNumber
+    'Return the length
+        ReadBytes = ByteLength
+
 End Function
 
 Private Function TextChecksum(ByRef Txt As String) As Double
-    If Len(Txt) = 0 Then Exit Function
-    TextChecksum = Len(Txt) * 1000# + AscW(Mid$(Txt, 1000, 1)) + AscW(Mid$(Txt, Len(Txt) \ 2, 1)) _
-                   + AscW(Right$(Txt, 1))
+
+'
+'------------------------------------------------------------------------------
+'                           CHECKSUM A DECODED TEXT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns a checksum of a text from its length and three of its
+'   characters
+'
+' INPUTS
+'   Txt
+'     Decoded text, at least 1,000 characters when not empty
+'
+' RETURNS
+'   Length * 1000 plus the codes of characters 1000, the middle one and
+'   the last one; 0 for empty text
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Combine the length and three character codes
+        If Len(Txt) = 0 Then Exit Function
+        TextChecksum = Len(Txt) * 1000# + AscW(Mid$(Txt, 1000, 1)) + AscW(Mid$(Txt, Len(Txt) \ 2, 1)) _
+                       + AscW(Right$(Txt, 1))
+
 End Function
 
 Private Function G1_Decode(ByVal Mode As Long) As Double
-    Dim b() As Byte, n As Long, t As String, st As Object
-    Select Case Mode
-        Case 1
-            n = ReadBytes(m_DataPath, b)
-            If Not DecodeUtf8Vba(b, n, t) Then Exit Function
-        Case 2
-            n = ReadBytes(m_DataPath, b)
-            If Not DecodeUtf8Api(b, 0, n, t) Then Exit Function
-        Case 3
-            Set st = CreateObject("ADODB.Stream")
-            st.Type = 2: st.Charset = "utf-8": st.Open
-            st.LoadFromFile m_DataPath
-            t = st.ReadText
-            st.Close
-    End Select
-    G1_Decode = TextChecksum(t)
+
+'
+'------------------------------------------------------------------------------
+'                      GROUP 1: READ AND DECODE THE FILE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Reads the 10 MB data file and decodes it from UTF-8 in one of three
+'   ways
+'
+' WHY THIS EXISTS
+'   Group 1 of run H: compares a VBA decoder, MultiByteToWideChar and
+'   ADODB.Stream on the same file
+'
+' INPUTS
+'   Mode
+'     1: Get + VBA byte-loop decoder (validating)
+'     2: Get + MultiByteToWideChar (validating)
+'     3: ADODB.Stream LoadFromFile + ReadText (no validation)
+'
+' RETURNS
+'   TextChecksum of the decoded text; 0 when a validating decoder rejects
+'   the file
+'
+' BEHAVIOR
+'   Reads and decodes, then checksums the text
+'
+' ERROR POLICY
+'   None here; an error goes to the handler of BENCH7_Run
+'
+' DEPENDENCIES
+'   ReadBytes, DecodeUtf8Vba, DecodeUtf8Api, TextChecksum, ADODB.Stream
+'   (late bound)
+'
+' NOTES
+'   Timed: the whole procedure runs inside the timed window
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim FileBytes() As Byte     'Bytes of the file
+    Dim ByteLength  As Long     'Length of the file
+    Dim DecodedText As String   'Decoded text
+    Dim AdoStream   As Object   'ADODB.Stream, late bound
+
+'------------------------------------------------------------------------------
+' READ AND DECODE
+'------------------------------------------------------------------------------
+    'Run the variant
+        Select Case Mode
+            Case 1
+                ByteLength = ReadBytes(m_DataPath, FileBytes)
+                If Not DecodeUtf8Vba(FileBytes, ByteLength, DecodedText) Then Exit Function
+            Case 2
+                ByteLength = ReadBytes(m_DataPath, FileBytes)
+                If Not DecodeUtf8Api(FileBytes, 0, ByteLength, DecodedText) Then Exit Function
+            Case 3
+                Set AdoStream = CreateObject("ADODB.Stream")
+                AdoStream.Type = 2
+                AdoStream.Charset = "utf-8"
+                AdoStream.Open
+                AdoStream.LoadFromFile m_DataPath
+                DecodedText = AdoStream.ReadText
+                AdoStream.Close
+        End Select
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Checksum the text
+        G1_Decode = TextChecksum(DecodedText)
+
 End Function
 
-' ---------------------------------------------------------------------------
-' G2 parse
-' ---------------------------------------------------------------------------
+'
+'------------------------------------------------------------------------------
+'
+'                                  G2: PARSE
+'
+'------------------------------------------------------------------------------
+'
+
 Private Function RowsUpperBound(ByRef s As String) As Long
-    Dim p As Long, n As Long
-    p = InStr(1, s, vbLf, vbBinaryCompare)
-    Do While p > 0
-        n = n + 1
-        p = InStr(p + 1, s, vbLf, vbBinaryCompare)
-    Loop
-    RowsUpperBound = n + 1
+
+'
+'------------------------------------------------------------------------------
+'                          COUNT THE LINES OF A TEXT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns the number of lines in s, counted as line feeds plus one
+'
+' INPUTS
+'   s
+'     CSV text
+'
+' RETURNS
+'   Line feeds + 1: an upper bound for the rows of the parsed array
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim LfPos   As Long 'Position of the last line feed found
+    Dim LfCount As Long 'Line feeds found
+
+'------------------------------------------------------------------------------
+' COUNT
+'------------------------------------------------------------------------------
+    'Jump from one line feed to the next
+        LfPos = InStr(1, s, vbLf, vbBinaryCompare)
+        Do While LfPos > 0
+            LfCount = LfCount + 1
+            LfPos = InStr(LfPos + 1, s, vbLf, vbBinaryCompare)
+        Loop
+        RowsUpperBound = LfCount + 1
+
 End Function
 
 Private Function GridChecksum(ByRef g() As Variant, ByVal nRows As Long) As Double
-    Dim r As Long, c As Long, acc As Double
-    For r = 1 To nRows
-        For c = 1 To N_COLS
-            acc = acc + Len(g(r, c)) * ((c Mod 3) + 1)
-        Next c
-    Next r
-    GridChecksum = acc + nRows * 1000000#
+
+'
+'------------------------------------------------------------------------------
+'                            CHECKSUM A PARSED GRID
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns a checksum of the first nRows rows of a parsed 2-D array
+'
+' INPUTS
+'   g
+'     Parsed array, rows x N_COLS, from 1
+'
+'   nRows
+'     Rows to include
+'
+' RETURNS
+'   The field lengths weighted by column, plus nRows * 1,000,000
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim RowNo       As Long     'Current row
+    Dim ColNo       As Long     'Current column
+    Dim Accumulator As Double   'Running checksum
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Weight each field length by its column
+        For RowNo = 1 To nRows
+            For ColNo = 1 To N_COLS
+                Accumulator = Accumulator + Len(g(RowNo, ColNo)) * ((ColNo Mod 3) + 1)
+            Next ColNo
+        Next RowNo
+        GridChecksum = Accumulator + nRows * 1000000#
+
 End Function
 
 Private Function ParseInStr(ByRef s As String, ByRef out() As Variant) As Long
-    Dim L As Long, pos As Long, r As Long, c As Long, q As Long, e As Long, nc As Long, nr As Long
-    Dim f As String
-    L = Len(s)
-    ReDim out(1 To RowsUpperBound(s), 1 To N_COLS)
-    pos = 1: r = 1: c = 1
-    Do While pos <= L
-        If AscW(Mid$(s, pos, 1)) = 34 Then
-            q = pos + 1
-            f = vbNullString
-            Do
-                e = InStr(q, s, """", vbBinaryCompare)
-                If e = 0 Then Err.Raise vbObjectError + 8, , "unterminated quote"
-                If Mid$(s, e + 1, 1) = """" Then
-                    f = f & Mid$(s, q, e - q + 1)
-                    q = e + 2
-                Else
-                    f = f & Mid$(s, q, e - q)
-                    pos = e + 1
-                    Exit Do
-                End If
-            Loop
-        Else
-            nc = InStr(pos, s, ",", vbBinaryCompare)
-            nr = InStr(pos, s, vbCr, vbBinaryCompare)
-            e = L + 1
-            If nc > 0 Then e = nc
-            If nr > 0 And nr < e Then e = nr
-            f = Mid$(s, pos, e - pos)
-            pos = e
-        End If
-        If c <= N_COLS Then out(r, c) = f
-        If pos > L Then Exit Do
-        If AscW(Mid$(s, pos, 1)) = 44 Then
-            c = c + 1
-            pos = pos + 1
-        Else
-            r = r + 1
-            c = 1
-            pos = pos + 2
-        End If
-    Loop
-    ParseInStr = r
+
+'
+'------------------------------------------------------------------------------
+'                       PARSE CSV TEXT WITH INSTR JUMPS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Parses CSV text with RFC 4180 quotes into a 2-D array, jumping with
+'   InStr to the next quote, comma or carriage return
+'
+' WHY THIS EXISTS
+'   Variant 1 of group 2: the fast parser that handles quotes
+'
+' INPUTS
+'   s
+'     CSV text, lines separated by CR LF
+'
+'   out
+'     Receives the fields, rows x N_COLS from 1
+'
+' RETURNS
+'   The number of rows parsed
+'
+' BEHAVIOR
+'   - a quoted field is read up to its closing quote; a doubled quote
+'     inside it gives one quote
+'   - an unquoted field ends at the next comma, CR or the end of the text
+'   - after a field, a comma moves to the next column; anything else is
+'     taken as CR LF and moves to the next row
+'   - fields beyond N_COLS are dropped
+'
+' ERROR POLICY
+'   Raises vbObjectError + 8 for a quote that is never closed
+'
+' DEPENDENCIES
+'   RowsUpperBound
+'
+' NOTES
+'   Timed in group 2; the loop is kept exactly as measured
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim TextLength      As Long     'Length of s
+    Dim ReadPos         As Long     'Next character to read
+    Dim RowNo           As Long     'Current row
+    Dim ColNo           As Long     'Current column
+    Dim SegmentStart    As Long     'Start of the quoted text not yet copied
+    Dim FieldEnd        As Long     'Position of the quote, comma or CR ending a field
+    Dim NextComma       As Long     'Next comma from ReadPos
+    Dim NextCr          As Long     'Next CR from ReadPos
+    Dim FieldText       As String   'Field being built
+
+'------------------------------------------------------------------------------
+' PARSE
+'------------------------------------------------------------------------------
+    'Size the output for every line
+        TextLength = Len(s)
+        ReDim out(1 To RowsUpperBound(s), 1 To N_COLS)
+    'Read one field per pass
+        ReadPos = 1
+        RowNo = 1
+        ColNo = 1
+        Do While ReadPos <= TextLength
+            If AscW(Mid$(s, ReadPos, 1)) = 34 Then
+                SegmentStart = ReadPos + 1
+                FieldText = vbNullString
+                Do
+                    FieldEnd = InStr(SegmentStart, s, """", vbBinaryCompare)
+                    If FieldEnd = 0 Then Err.Raise vbObjectError + 8, , "unterminated quote"
+                    If Mid$(s, FieldEnd + 1, 1) = """" Then
+                        FieldText = FieldText & Mid$(s, SegmentStart, FieldEnd - SegmentStart + 1)
+                        SegmentStart = FieldEnd + 2
+                    Else
+                        FieldText = FieldText & Mid$(s, SegmentStart, FieldEnd - SegmentStart)
+                        ReadPos = FieldEnd + 1
+                        Exit Do
+                    End If
+                Loop
+            Else
+                NextComma = InStr(ReadPos, s, ",", vbBinaryCompare)
+                NextCr = InStr(ReadPos, s, vbCr, vbBinaryCompare)
+                FieldEnd = TextLength + 1
+                If NextComma > 0 Then FieldEnd = NextComma
+                If NextCr > 0 And NextCr < FieldEnd Then FieldEnd = NextCr
+                FieldText = Mid$(s, ReadPos, FieldEnd - ReadPos)
+                ReadPos = FieldEnd
+            End If
+            If ColNo <= N_COLS Then out(RowNo, ColNo) = FieldText
+            If ReadPos > TextLength Then Exit Do
+            If AscW(Mid$(s, ReadPos, 1)) = 44 Then
+                ColNo = ColNo + 1
+                ReadPos = ReadPos + 1
+            Else
+                RowNo = RowNo + 1
+                ColNo = 1
+                ReadPos = ReadPos + 2
+            End If
+        Loop
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Return the rows parsed
+        ParseInStr = RowNo
+
 End Function
 
-Private Function FieldOf(ByRef s As String, ByVal start As Long, ByVal length As Long, _
-                         ByVal quoted As Boolean) As String
-    Dim f As String
-    f = Mid$(s, start, length)
-    If quoted Then
-        f = Mid$(f, 2, Len(f) - 2)
-        f = Replace(f, """""", """")
-    End If
-    FieldOf = f
+Private Function FieldOf( _
+    ByRef s As String, _
+    ByVal start As Long, _
+    ByVal length As Long, _
+    ByVal quoted As Boolean) As String
+'
+'------------------------------------------------------------------------------
+'                            EXTRACT ONE CSV FIELD
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns one field of a CSV text, unquoted when it was quoted
+'
+' INPUTS
+'   s
+'     CSV text
+'
+'   start
+'     Position of the first character of the field
+'
+'   length
+'     Length of the field, quotes included
+'
+'   quoted
+'     True when the field holds a quote and is taken as quoted
+'
+' RETURNS
+'   The field text; for a quoted field the outer quotes are removed and
+'   doubled quotes become one
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim FieldText   As String   'Field being extracted
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Cut the field and unquote it when needed
+        FieldText = Mid$(s, start, length)
+        If quoted Then
+            FieldText = Mid$(FieldText, 2, Len(FieldText) - 2)
+            FieldText = Replace(FieldText, """""", """")
+        End If
+        FieldOf = FieldText
+
 End Function
 
 Private Function ParseMid(ByRef s As String, ByRef out() As Variant) As Long
-    Dim L As Long, i As Long, r As Long, c As Long, fstart As Long, inQ As Boolean, hasQ As Boolean
-    Dim ch As String
-    L = Len(s)
-    ReDim out(1 To RowsUpperBound(s), 1 To N_COLS)
-    r = 1: c = 1: i = 1: fstart = 1
-    Do While i <= L
-        ch = Mid$(s, i, 1)
-        If inQ Then
-            If ch = """" Then
-                If Mid$(s, i + 1, 1) = """" Then
-                    i = i + 1
-                Else
-                    inQ = False
+
+'
+'------------------------------------------------------------------------------
+'                    PARSE CSV TEXT ONE CHARACTER AT A TIME
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Parses CSV text with RFC 4180 quotes into a 2-D array, reading one
+'   character at a time with Mid$
+'
+' WHY THIS EXISTS
+'   Variant 2 of group 2: the character loop that the InStr parser is
+'   compared with
+'
+' INPUTS
+'   s
+'     CSV text, lines separated by CR LF
+'
+'   out
+'     Receives the fields, rows x N_COLS from 1
+'
+' RETURNS
+'   The number of rows parsed
+'
+' BEHAVIOR
+'   - tracks whether the current character is inside quotes; a doubled
+'     quote inside quotes is skipped as an escaped quote
+'   - outside quotes, a comma ends a field and a CR ends a field and a row
+'     (the LF after it is skipped)
+'   - the last field is stored after the loop
+'   - fields beyond N_COLS are dropped
+'
+' ERROR POLICY
+'   None raised; an unclosed quote runs to the end of the text
+'
+' DEPENDENCIES
+'   RowsUpperBound, FieldOf
+'
+' NOTES
+'   Timed in group 2; the loop is kept exactly as measured
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim TextLength  As Long     'Length of s
+    Dim CharPos     As Long     'Current character
+    Dim RowNo       As Long     'Current row
+    Dim ColNo       As Long     'Current column
+    Dim FieldStart  As Long     'First character of the current field
+    Dim InQuotes    As Boolean  'True inside a quoted part
+    Dim HasQuotes   As Boolean  'True when the current field held a quote
+    Dim CurrentChar As String   'Character at CharPos
+
+'------------------------------------------------------------------------------
+' PARSE
+'------------------------------------------------------------------------------
+    'Size the output for every line
+        TextLength = Len(s)
+        ReDim out(1 To RowsUpperBound(s), 1 To N_COLS)
+    'Read one character per pass
+        RowNo = 1
+        ColNo = 1
+        CharPos = 1
+        FieldStart = 1
+        Do While CharPos <= TextLength
+            CurrentChar = Mid$(s, CharPos, 1)
+            If InQuotes Then
+                If CurrentChar = """" Then
+                    If Mid$(s, CharPos + 1, 1) = """" Then
+                        CharPos = CharPos + 1
+                    Else
+                        InQuotes = False
+                    End If
                 End If
+            Else
+                Select Case CurrentChar
+                    Case """"
+                        InQuotes = True
+                        HasQuotes = True
+                    Case ","
+                        If ColNo <= N_COLS Then _
+                            out(RowNo, ColNo) = FieldOf(s, FieldStart, CharPos - FieldStart, HasQuotes)
+                        ColNo = ColNo + 1
+                        FieldStart = CharPos + 1
+                        HasQuotes = False
+                    Case vbCr
+                        If ColNo <= N_COLS Then _
+                            out(RowNo, ColNo) = FieldOf(s, FieldStart, CharPos - FieldStart, HasQuotes)
+                        RowNo = RowNo + 1
+                        ColNo = 1
+                        CharPos = CharPos + 1
+                        FieldStart = CharPos + 1
+                        HasQuotes = False
+                End Select
             End If
-        Else
-            Select Case ch
-                Case """"
-                    inQ = True
-                    hasQ = True
-                Case ","
-                    If c <= N_COLS Then out(r, c) = FieldOf(s, fstart, i - fstart, hasQ)
-                    c = c + 1
-                    fstart = i + 1
-                    hasQ = False
-                Case vbCr
-                    If c <= N_COLS Then out(r, c) = FieldOf(s, fstart, i - fstart, hasQ)
-                    r = r + 1
-                    c = 1
-                    i = i + 1
-                    fstart = i + 1
-                    hasQ = False
-            End Select
-        End If
-        i = i + 1
-    Loop
-    If fstart <= L And c <= N_COLS Then out(r, c) = FieldOf(s, fstart, L - fstart + 1, hasQ)
-    ParseMid = r
+            CharPos = CharPos + 1
+        Loop
+    'Store the last field
+        If FieldStart <= TextLength And ColNo <= N_COLS Then _
+            out(RowNo, ColNo) = FieldOf(s, FieldStart, TextLength - FieldStart + 1, HasQuotes)
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Return the rows parsed
+        ParseMid = RowNo
+
 End Function
 
 Private Function ParseSplit(ByRef s As String, ByRef out() As Variant) As Long
-    Dim lines() As String, f() As String, r As Long, c As Long
-    lines = Split(s, vbCrLf)
-    ReDim out(1 To UBound(lines) + 1, 1 To N_COLS)
-    For r = 0 To UBound(lines)
-        f = Split(lines(r), ",")
-        For c = 0 To UBound(f)
-            If c < N_COLS Then out(r + 1, c + 1) = f(c)
-        Next c
-    Next r
-    ParseSplit = UBound(lines) + 1
+
+'
+'------------------------------------------------------------------------------
+'                          PARSE CSV TEXT WITH SPLIT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Parses CSV text into a 2-D array with Split, first into lines, then
+'   into fields; quotes are not supported
+'
+' WHY THIS EXISTS
+'   Variant 3 of group 2: shows the cost and the wrong result of a parser
+'   without quote support
+'
+' INPUTS
+'   s
+'     CSV text, lines separated by CR LF
+'
+'   out
+'     Receives the fields, rows x N_COLS from 1
+'
+' RETURNS
+'   The number of lines
+'
+' NOTES
+'   A quoted field with a comma is split in two; fields beyond N_COLS are
+'   dropped
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim TextLines()     As String   'Lines of s
+    Dim LineFields()    As String   'Fields of one line
+    Dim RowNo           As Long     'Current line, from 0
+    Dim ColNo           As Long     'Current field, from 0
+
+'------------------------------------------------------------------------------
+' PARSE
+'------------------------------------------------------------------------------
+    'Split into lines, then each line into fields
+        TextLines = Split(s, vbCrLf)
+        ReDim out(1 To UBound(TextLines) + 1, 1 To N_COLS)
+        For RowNo = 0 To UBound(TextLines)
+            LineFields = Split(TextLines(RowNo), ",")
+            For ColNo = 0 To UBound(LineFields)
+                If ColNo < N_COLS Then out(RowNo + 1, ColNo + 1) = LineFields(ColNo)
+            Next ColNo
+        Next RowNo
+        ParseSplit = UBound(TextLines) + 1
+
 End Function
 
 Private Function G2_Parse(ByVal Mode As Long) As Double
-    Dim out() As Variant, nRows As Long
-    Select Case Mode
-        Case 1: nRows = ParseInStr(m_Text, out)
-        Case 2: nRows = ParseMid(m_Text, out)
-        Case 3: nRows = ParseSplit(m_Text, out)
-    End Select
-    G2_Parse = GridChecksum(out, nRows)
+
+'
+'------------------------------------------------------------------------------
+'                         GROUP 2: PARSE THE CSV TEXT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Parses the decoded data file into a 2-D array with one of three
+'   parsers and checksums the result
+'
+' INPUTS
+'   Mode
+'     1: InStr jumps; 2: Mid$ character loop; 3: Split
+'
+' RETURNS
+'   GridChecksum of the parsed array
+'
+' NOTES
+'   Timed: the whole procedure runs inside the timed window
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim ParsedGrid()    As Variant  'Parsed fields
+    Dim RowCount        As Long     'Rows parsed
+
+'------------------------------------------------------------------------------
+' PARSE
+'------------------------------------------------------------------------------
+    'Run the variant, then checksum the array
+        Select Case Mode
+            Case 1
+                RowCount = ParseInStr(m_Text, ParsedGrid)
+            Case 2
+                RowCount = ParseMid(m_Text, ParsedGrid)
+            Case 3
+                RowCount = ParseSplit(m_Text, ParsedGrid)
+        End Select
+        G2_Parse = GridChecksum(ParsedGrid, RowCount)
+
 End Function
 
-' ---------------------------------------------------------------------------
-' G3 write to the sheet
-' ---------------------------------------------------------------------------
+'
+'------------------------------------------------------------------------------
+'
+'                            G3: WRITE TO THE SHEET
+'
+'------------------------------------------------------------------------------
+'
+
 Private Function G3_Write(ByVal Mode As Long) As Double
-    Dim r As Long, c As Long, target As Range
-    m_Ws.Cells.Clear
-    Set target = m_Ws.Range("A1").Resize(WRITE_ROWS, N_COLS)
-    Select Case Mode
-        Case 1
-            target.Value = m_WriteGrid
-        Case 2
-            Application.ScreenUpdating = True
-            target.Value = m_WriteGrid
-            Application.ScreenUpdating = False
-        Case 3
-            For r = 1 To WRITE_ROWS
-                m_Ws.Cells(r, 1).Resize(1, N_COLS).Value = m_RowArr(r)
-            Next r
-        Case 4
-            For r = 1 To WRITE_ROWS
-                For c = 1 To N_COLS
-                    m_Ws.Cells(r, c).Value = m_WriteGrid(r, c)
-                Next c
-            Next r
-    End Select
-    G3_Write = Application.WorksheetFunction.CountA(target)
+
+'
+'------------------------------------------------------------------------------
+'                      GROUP 3: WRITE VALUES TO THE SHEET
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Writes WRITE_ROWS x N_COLS values to the scratch sheet in one of four
+'   ways
+'
+' WHY THIS EXISTS
+'   Group 3 of run H: one block write against row and cell writes, and the
+'   cost of ScreenUpdating on
+'
+' INPUTS
+'   Mode
+'     1: one Range.Value, ScreenUpdating off
+'     2: one Range.Value, ScreenUpdating on
+'     3: one Range.Value per row
+'     4: one Cells(r, c).Value per cell
+'
+' RETURNS
+'   The number of non-empty cells in the target block
+'
+' BEHAVIOR
+'   Clears the sheet, writes the values, counts the cells written
+'
+' ERROR POLICY
+'   None here; an error goes to the handler of BENCH7_Run
+'
+' DEPENDENCIES
+'   m_Ws, m_WriteGrid, m_RowArr, WorksheetFunction.CountA
+'
+' NOTES
+'   Timed: the whole procedure runs inside the timed window. Mode 2 turns
+'   ScreenUpdating on for the write and off again.
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim RowNo       As Long     'Current row
+    Dim ColNo       As Long     'Current column
+    Dim TargetBlock As Range    'Block that receives the values
+
+'------------------------------------------------------------------------------
+' WRITE
+'------------------------------------------------------------------------------
+    'Start from an empty sheet
+        m_Ws.Cells.Clear
+        Set TargetBlock = m_Ws.Range("A1").Resize(WRITE_ROWS, N_COLS)
+    'Run the variant
+        Select Case Mode
+            Case 1
+                TargetBlock.Value = m_WriteGrid
+            Case 2
+                Application.ScreenUpdating = True
+                TargetBlock.Value = m_WriteGrid
+                Application.ScreenUpdating = False
+            Case 3
+                For RowNo = 1 To WRITE_ROWS
+                    m_Ws.Cells(RowNo, 1).Resize(1, N_COLS).Value = m_RowArr(RowNo)
+                Next RowNo
+            Case 4
+                For RowNo = 1 To WRITE_ROWS
+                    For ColNo = 1 To N_COLS
+                        m_Ws.Cells(RowNo, ColNo).Value = m_WriteGrid(RowNo, ColNo)
+                    Next ColNo
+                Next RowNo
+        End Select
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Count the cells written
+        G3_Write = Application.WorksheetFunction.CountA(TargetBlock)
+
 End Function
 
-' ---------------------------------------------------------------------------
-' G4 export
-' ---------------------------------------------------------------------------
+'
+'------------------------------------------------------------------------------
+'
+'                                  G4: EXPORT
+'
+'------------------------------------------------------------------------------
+'
+
 Private Function LineOf(ByVal r As Long) As String
-    Dim parts(0 To N_COLS - 1) As String, c As Long
-    For c = 1 To N_COLS
-        parts(c - 1) = CsvField(CStr(m_Grid(r, c)))
-    Next c
-    LineOf = Join(parts, ",")
+
+'
+'------------------------------------------------------------------------------
+'                              BUILD ONE CSV LINE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns row r of m_Grid as one CSV line
+'
+' INPUTS
+'   r
+'     Row of m_Grid
+'
+' RETURNS
+'   The quoted fields joined with commas, no line break
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim FieldParts(0 To N_COLS - 1) As String   'CSV-quoted fields
+    Dim ColNo                       As Long     'Current column
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Quote every field and join them
+        For ColNo = 1 To N_COLS
+            FieldParts(ColNo - 1) = CsvField(CStr(m_Grid(r, ColNo)))
+        Next ColNo
+        LineOf = Join(FieldParts, ",")
+
 End Function
 
 Private Sub PutBytes(ByVal Path As String, ByRef b() As Byte)
-    Dim f As Long
-    On Error Resume Next
-    Kill Path
-    On Error GoTo 0
-    f = FreeFile
-    Open Path For Binary Access Write As #f
-    Put #f, , b
-    Close #f
+
+'
+'------------------------------------------------------------------------------
+'                       WRITE A BYTE ARRAY TO A NEW FILE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Replaces a file with the bytes of b, written with one Put
+'
+' INPUTS
+'   Path
+'     File to write; an existing file is deleted first
+'
+'   b
+'     Bytes to write
+'
+' ERROR POLICY
+'   Deleting the old file is best-effort; errors on writing propagate
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim FileNumber  As Long 'File handle
+
+'------------------------------------------------------------------------------
+' WRITE
+'------------------------------------------------------------------------------
+    'Delete the old file, if any
+        On Error Resume Next
+        Kill Path
+        On Error GoTo 0
+    'Write the bytes in one Put
+        FileNumber = FreeFile
+        Open Path For Binary Access Write As #FileNumber
+        Put #FileNumber, , b
+        Close #FileNumber
+
 End Sub
 
 Private Function SizeWithoutBom(ByVal Path As String) As Double
-    Dim b() As Byte, n As Long
-    n = ReadBytes(Path, b)
-    If n >= 3 Then
-        If b(0) = &HEF And b(1) = &HBB And b(2) = &HBF Then n = n - 3
-    End If
-    SizeWithoutBom = n
+
+'
+'------------------------------------------------------------------------------
+'                  MEASURE A FILE WITHOUT ITS BYTE-ORDER MARK
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns the size of a file, less 3 bytes when it starts with a UTF-8
+'   byte-order mark
+'
+' INPUTS
+'   Path
+'     File to measure
+'
+' RETURNS
+'   Size in bytes without the byte-order mark
+'
+' NOTES
+'   ADODB.Stream writes a byte-order mark; the other variants do not
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim FileBytes() As Byte 'Bytes of the file
+    Dim ByteLength  As Long 'Size of the file
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Read the file and leave out EF BB BF at its start
+        ByteLength = ReadBytes(Path, FileBytes)
+        If ByteLength >= 3 Then
+            If FileBytes(0) = &HEF And FileBytes(1) = &HBB And FileBytes(2) = &HBF Then _
+                ByteLength = ByteLength - 3
+        End If
+        SizeWithoutBom = ByteLength
+
 End Function
 
 Private Function G4_Export(ByVal Mode As Long) As Double
-    Dim r As Long, s As String, lines() As String, b() As Byte, st As Object
-    Select Case Mode
-        Case 1
-            For r = 1 To EXPORT_ROWS
-                If r > 1 Then s = s & vbCrLf
-                s = s & LineOf(r)
-            Next r
-            b = EncodeUtf8Api(s)
-            PutBytes m_ExportPath, b
-        Case 2, 3, 4
-            ReDim lines(1 To EXPORT_ROWS)
-            For r = 1 To EXPORT_ROWS
-                lines(r) = LineOf(r)
-            Next r
-            s = Join(lines, vbCrLf)
-            If Mode = 2 Then
-                b = EncodeUtf8Api(s)
-                PutBytes m_ExportPath, b
-            ElseIf Mode = 3 Then
-                b = EncodeUtf8Vba(s)
-                PutBytes m_ExportPath, b
-            Else
-                Set st = CreateObject("ADODB.Stream")
-                st.Type = 2: st.Charset = "utf-8": st.Open
-                st.WriteText s
-                st.SaveToFile m_ExportPath, 2
-                st.Close
-            End If
-    End Select
-    G4_Export = SizeWithoutBom(m_ExportPath)
+
+'
+'------------------------------------------------------------------------------
+'                   GROUP 4: EXPORT ROWS TO A UTF-8 CSV FILE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Writes EXPORT_ROWS rows of m_Grid to a UTF-8 CSV file in one of four
+'   ways
+'
+' WHY THIS EXISTS
+'   Group 4 of run H: string building by concatenation against Join, and
+'   three encoders
+'
+' INPUTS
+'   Mode
+'     1: S = S & line, encode by API, Put
+'     2: Join lines, encode by API, Put
+'     3: Join lines, encode by VBA loop, Put
+'     4: Join lines, ADODB.Stream SaveToFile
+'
+' RETURNS
+'   The size of the file written, without a byte-order mark
+'
+' BEHAVIOR
+'   Builds the CSV text, encodes it and writes it to m_ExportPath, then
+'   measures the file
+'
+' ERROR POLICY
+'   None here; an error goes to the handler of BENCH7_Run
+'
+' DEPENDENCIES
+'   LineOf, EncodeUtf8Api, EncodeUtf8Vba, PutBytes, SizeWithoutBom,
+'   ADODB.Stream (late bound)
+'
+' NOTES
+'   Timed: the whole procedure runs inside the timed window. Lines are
+'   separated by CR LF, no line break at the end.
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim RowNo       As Long     'Current row
+    Dim CsvText     As String   'Whole CSV text
+    Dim CsvLines()  As String   'One CSV line per row
+    Dim Utf8Bytes() As Byte     'Encoded text
+    Dim AdoStream   As Object   'ADODB.Stream, late bound
+
+'------------------------------------------------------------------------------
+' EXPORT
+'------------------------------------------------------------------------------
+    'Run the variant
+        Select Case Mode
+            Case 1
+                For RowNo = 1 To EXPORT_ROWS
+                    If RowNo > 1 Then CsvText = CsvText & vbCrLf
+                    CsvText = CsvText & LineOf(RowNo)
+                Next RowNo
+                Utf8Bytes = EncodeUtf8Api(CsvText)
+                PutBytes m_ExportPath, Utf8Bytes
+            Case 2, 3, 4
+                ReDim CsvLines(1 To EXPORT_ROWS)
+                For RowNo = 1 To EXPORT_ROWS
+                    CsvLines(RowNo) = LineOf(RowNo)
+                Next RowNo
+                CsvText = Join(CsvLines, vbCrLf)
+                If Mode = 2 Then
+                    Utf8Bytes = EncodeUtf8Api(CsvText)
+                    PutBytes m_ExportPath, Utf8Bytes
+                ElseIf Mode = 3 Then
+                    Utf8Bytes = EncodeUtf8Vba(CsvText)
+                    PutBytes m_ExportPath, Utf8Bytes
+                Else
+                    Set AdoStream = CreateObject("ADODB.Stream")
+                    AdoStream.Type = 2
+                    AdoStream.Charset = "utf-8"
+                    AdoStream.Open
+                    AdoStream.WriteText CsvText
+                    AdoStream.SaveToFile m_ExportPath, 2
+                    AdoStream.Close
+                End If
+        End Select
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Measure the file written
+        G4_Export = SizeWithoutBom(m_ExportPath)
+
 End Function
 
-' ---------------------------------------------------------------------------
-' Helpers
-' ---------------------------------------------------------------------------
+'
+'------------------------------------------------------------------------------
+'
+'                                   HELPERS
+'
+'------------------------------------------------------------------------------
+'
+
 Private Function Median(ByRef s() As Double, ByVal v As Long) As Double
-    Dim x(1 To RUNS) As Double, i As Long, j As Long, t As Double
-    For i = 1 To RUNS
-        x(i) = s(v, i)
-    Next i
-    For i = 2 To RUNS
-        t = x(i)
-        j = i - 1
-        Do While j >= 1
-            If x(j) <= t Then Exit Do
-            x(j + 1) = x(j)
-            j = j - 1
-        Loop
-        x(j + 1) = t
-    Next i
-    Median = x((RUNS + 1) \ 2)
+
+'
+'------------------------------------------------------------------------------
+'                      MEDIAN OF THE RUNS OF ONE VARIANT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns the median of the RUNS timings of variant v
+'
+' WHY THIS EXISTS
+'   The report ranks variants by their median, which one slow run does not
+'   move
+'
+' INPUTS
+'   s
+'     Timings, variants x RUNS
+'
+'   v
+'     Variant whose runs are used
+'
+' RETURNS
+'   The middle value of the sorted runs (RUNS is odd)
+'
+' BEHAVIOR
+'   Copies the runs of v, sorts the copy by insertion, returns the middle
+'   element
+'
+' ERROR POLICY
+'   None raised
+'
+' DEPENDENCIES
+'   None
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench7.Median"
+
+    Dim SortedRuns(1 To RUNS)   As Double   'Copy of the runs, sorted in place
+    Dim OuterNo                 As Long     'Element being inserted
+    Dim InnerNo                 As Long     'Element compared with it
+    Dim InsertValue             As Double   'Value being inserted
+
+'------------------------------------------------------------------------------
+' SORT THE RUNS
+'------------------------------------------------------------------------------
+    'Copy the runs of this variant
+        For OuterNo = 1 To RUNS
+            SortedRuns(OuterNo) = s(v, OuterNo)
+        Next OuterNo
+    'Insertion sort
+        For OuterNo = 2 To RUNS
+            InsertValue = SortedRuns(OuterNo)
+            InnerNo = OuterNo - 1
+            Do While InnerNo >= 1
+                If SortedRuns(InnerNo) <= InsertValue Then Exit Do
+                SortedRuns(InnerNo + 1) = SortedRuns(InnerNo)
+                InnerNo = InnerNo - 1
+            Loop
+            SortedRuns(InnerNo + 1) = InsertValue
+        Next OuterNo
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Return the middle element
+        Median = SortedRuns((RUNS + 1) \ 2)
+
 End Function
 
 Private Function MinOf(ByRef s() As Double, ByVal v As Long) As Double
-    Dim i As Long
-    MinOf = s(v, 1)
-    For i = 2 To RUNS
-        If s(v, i) < MinOf Then MinOf = s(v, i)
-    Next i
+
+'
+'------------------------------------------------------------------------------
+'                          FASTEST RUN OF ONE VARIANT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns the lowest of the RUNS timings of variant v
+'
+' INPUTS
+'   s
+'     Timings, variants x RUNS
+'
+'   v
+'     Variant whose runs are used
+'
+' RETURNS
+'   The lowest timing
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim RunNo   As Long 'Current run
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Keep the lowest run
+        MinOf = s(v, 1)
+        For RunNo = 2 To RUNS
+            If s(v, RunNo) < MinOf Then MinOf = s(v, RunNo)
+        Next RunNo
+
 End Function
 
 Private Function MaxOf(ByRef s() As Double, ByVal v As Long) As Double
-    Dim i As Long
-    MaxOf = s(v, 1)
-    For i = 2 To RUNS
-        If s(v, i) > MaxOf Then MaxOf = s(v, i)
-    Next i
+
+'
+'------------------------------------------------------------------------------
+'                          SLOWEST RUN OF ONE VARIANT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns the highest of the RUNS timings of variant v
+'
+' INPUTS
+'   s
+'     Timings, variants x RUNS
+'
+'   v
+'     Variant whose runs are used
+'
+' RETURNS
+'   The highest timing
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Dim RunNo   As Long 'Current run
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Keep the highest run
+        MaxOf = s(v, 1)
+        For RunNo = 2 To RUNS
+            If s(v, RunNo) > MaxOf Then MaxOf = s(v, RunNo)
+        Next RunNo
+
 End Function
 
 Private Function Bitness() As String
+
+'
+'------------------------------------------------------------------------------
+'                           NAME THE OFFICE BITNESS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns "64-bit" or "32-bit" for the Office build running the code
+'
+' RETURNS
+'   "64-bit" when compiled for Win64, otherwise "32-bit"
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Decided at compile time
     #If Win64 Then
         Bitness = "64-bit"
     #Else
         Bitness = "32-bit"
     #End If
+
 End Function
 
 Private Function Pad(ByVal s As String, ByVal w As Long) As String
-    Pad = Left$(s & Space$(w), w)
+
+'
+'------------------------------------------------------------------------------
+'                            PAD TEXT ON THE RIGHT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns s cut or padded with spaces on the right to w characters
+'
+' INPUTS
+'   s
+'     Text to pad
+'
+'   w
+'     Width in characters
+'
+' RETURNS
+'   Text of exactly w characters, left-aligned
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Pad, then cut to the width
+        Pad = Left$(s & Space$(w), w)
+
 End Function
 
 Private Function PadL(ByVal s As String, ByVal w As Long) As String
-    PadL = Right$(Space$(w) & s, w)
+
+'
+'------------------------------------------------------------------------------
+'                             PAD TEXT ON THE LEFT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns s cut or padded with spaces on the left to w characters
+'
+' INPUTS
+'   s
+'     Text to pad
+'
+'   w
+'     Width in characters
+'
+' RETURNS
+'   Text of exactly w characters, right-aligned
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Pad, then cut to the width
+        PadL = Right$(Space$(w) & s, w)
+
 End Function
 
 Private Sub Say(ByVal s As String)
-    Debug.Print s
-    m_Lines.Add s
+
+'
+'------------------------------------------------------------------------------
+'                        PRINT AND KEEP ONE REPORT LINE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Prints a line to the Immediate window and keeps it for the report sheet
+'
+' INPUTS
+'   s
+'     Line to print
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' PRINT
+'------------------------------------------------------------------------------
+    'Print the line and add it to the report
+        Debug.Print s
+        m_Lines.Add s
+
 End Sub
 
 Private Sub WriteSheet()
-    Dim ws As Worksheet, i As Long, out() As Variant, item As Variant
-    On Error Resume Next
-    If m_Lines Is Nothing Then Exit Sub
-    If m_Lines.Count = 0 Then Exit Sub
-    ReDim out(1 To m_Lines.Count, 1 To 1)
-    For Each item In m_Lines
-        i = i + 1
-        out(i, 1) = "'" & item
-    Next item
-    Set ws = ThisWorkbook.Worksheets.Add
-    ws.Name = "BENCH7_" & Format$(Now, "hhnnss")
-    ws.Range("A1").Resize(m_Lines.Count, 1).Value = out
-    ws.Cells.Font.Name = "Consolas"
-    ws.Columns(1).ColumnWidth = 140
+
+'
+'------------------------------------------------------------------------------
+'                       WRITE THE REPORT TO A NEW SHEET
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Writes every report line to column A of a new sheet
+'
+' WHY THIS EXISTS
+'   The sheet is saved as the results file of the run
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - stops when there is no report line
+'   - prefixes each line with an apostrophe so Excel keeps it as text
+'   - adds a sheet named BENCH7_hhnnss, writes the lines in one block, sets
+'     Consolas and a wide column A
+'
+' ERROR POLICY
+'   Best-effort: errors are ignored (On Error Resume Next)
+'
+' DEPENDENCIES
+'   m_Lines, ThisWorkbook
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-05
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench7.WriteSheet"
+
+    Dim ReportSheet     As Worksheet    'Sheet that receives the report
+    Dim LineNo          As Long         'Current report line
+    Dim ReportGrid()    As Variant      'Report lines, one per row
+    Dim LineItem        As Variant      'One line of m_Lines
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Best-effort: never fail at the end of a run
+        On Error Resume Next
+
+'------------------------------------------------------------------------------
+' WRITE THE SHEET
+'------------------------------------------------------------------------------
+    'Nothing to write without report lines
+        If m_Lines Is Nothing Then Exit Sub
+        If m_Lines.Count = 0 Then Exit Sub
+    'Copy the lines into a one-column array, kept as text
+        ReDim ReportGrid(1 To m_Lines.Count, 1 To 1)
+        For Each LineItem In m_Lines
+            LineNo = LineNo + 1
+            ReportGrid(LineNo, 1) = "'" & LineItem
+        Next LineItem
+    'Write the array to a new sheet in one block
+        Set ReportSheet = ThisWorkbook.Worksheets.Add
+        ReportSheet.Name = "BENCH7_" & Format$(Now, "hhnnss")
+        ReportSheet.Range("A1").Resize(m_Lines.Count, 1).Value = ReportGrid
+        ReportSheet.Cells.Font.Name = "Consolas"
+        ReportSheet.Columns(1).ColumnWidth = 140
+
 End Sub

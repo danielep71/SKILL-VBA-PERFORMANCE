@@ -32,6 +32,15 @@ entry moves out of `[Unreleased]`.
 - `RELEASING.md`: the maintenance audit and the post-publication checks look
   for signatures or footers that a tool appended to issues, PRs, milestones
   and release notes, and remove them (#60). Plugin content unchanged.
+- Every tracked VBA module except the checker's test fixture follows the
+  house style: a nine-field header on each module and procedure, section
+  banners, aligned declarations and intent comments. `M_PerfTimer.bas` (shipped
+  in the plugin, and its test copy) only gets centred titles and the blank
+  lines the style asks for. The 15 benchmark modules and classes in
+  `docs/benchmarks` get the full layout, with locals renamed to PascalCase.
+  No executable statement, literal, signature or public name changes, and
+  the timed code keeps its published shape, so the published figures still
+  apply; the checker reports the same rules on every module.
 - Exported VBA is stored with CRLF in the repository: `.gitattributes` marks
   `*.bas`, `*.cls` and `*.frm` `-text` instead of converting them on checkout
   with `eol=crlf`, which the claude.ai plugin directory refuses, and the 19
