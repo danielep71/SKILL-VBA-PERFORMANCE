@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="t d">
+  <title id="t">VBA-PERFORMANCE</title>
+  <desc id="d">Scan, triage, fix, measure: find what makes VBA slow, fix it without changing results, measure the gain.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1b2a"/>
+      <stop offset="1" stop-color="#1b2f4a"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#2ea44f"/>
+      <stop offset="0.6" stop-color="#f2c744"/>
+      <stop offset="1" stop-color="#e5534b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="360" rx="18" fill="url(#bg)"/>
+
+  <!-- gauge -->
+  <g transform="translate(250 215)">
+    <path d="M -150 0 A 150 150 0 0 1 150 0" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="26" stroke-linecap="round"/>
+    <path d="M -150 0 A 150 150 0 0 1 150 0" fill="none" stroke="url(#arc)" stroke-width="26" stroke-linecap="round" stroke-dasharray="360 471"/>
+    <g stroke="#ffffff" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round">
+      <line x1="-118" y1="-24" x2="-104" y2="-30"/>
+      <line x1="-62" y1="-93" x2="-54" y2="-81"/>
+      <line x1="0" y1="-118" x2="0" y2="-102"/>
+      <line x1="62" y1="-93" x2="54" y2="-81"/>
+      <line x1="118" y1="-24" x2="104" y2="-30"/>
+    </g>
+    <line x1="0" y1="0" x2="86" y2="-66" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+    <circle r="14" fill="#ffffff"/>
+    <circle r="6" fill="#0d1b2a"/>
+    <text y="62" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="30" font-weight="700" fill="#ffffff" letter-spacing="4">VBA</text>
+  </g>
+
+  <!-- title -->
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" fill="#ffffff">
+    <text x="470" y="150" font-size="62" font-weight="800" letter-spacing="1">VBA-PERFORMANCE</text>
+    <text x="472" y="196" font-size="25" fill="#c9d6e6">Find what makes VBA slow. Fix it without changing results.</text>
+    <text x="472" y="230" font-size="25" fill="#c9d6e6">Measure the gain.</text>
+  </g>
+
+  <!-- steps -->
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="600">
+    <rect x="472" y="262" width="118" height="42" rx="21" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="531" y="289" text-anchor="middle" fill="#ffffff">1 Scan</text>
+    <rect x="606" y="262" width="118" height="42" rx="21" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="665" y="289" text-anchor="middle" fill="#ffffff">2 Triage</text>
+    <rect x="740" y="262" width="118" height="42" rx="21" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="799" y="289" text-anchor="middle" fill="#ffffff">3 Fix</text>
+    <rect x="874" y="262" width="138" height="42" rx="21" fill="#2ea44f" fill-opacity="0.85" stroke="#2ea44f"/>
+    <text x="943" y="289" text-anchor="middle" fill="#ffffff">4 Measure</text>
+  </g>
+</svg>

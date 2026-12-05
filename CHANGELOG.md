@@ -38,6 +38,11 @@ entry moves out of `[Unreleased]`.
   tracked modules are committed with CRLF (#57). A test fails if a VBA file is
   stored without CRLF or if a rule other than `* text=auto eol=lf` converts
   line endings. The plugin ZIP is byte-identical to 1.0.0.
+- The root `README.md` is redesigned (#66): banner, one-screen summary, the
+  four-step workflow as a diagram, a real checker output on the test
+  fixture, the measured gains in one table, the install paths first and a
+  documentation table. Facts, commands and the plugin badge are unchanged;
+  the plugin ZIP is byte-identical.
 - The active release branch is `release/1.1.0`: `CONTRIBUTING.md`, the
   current status in `RELEASING.md` and Dependabot's `target-branch` (#56).
   Plugin content unchanged.
