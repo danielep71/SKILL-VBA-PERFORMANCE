@@ -486,7 +486,8 @@ direct form (run B). `PERF029` reports them inside loops.
 Traps
 - `d1 = d2` and `d2 - d1` are exact only for whole dates; a date with a time
   part compares and subtracts the time too. Use `Int(d)` first when it may
-  carry one.
+  carry one; `CLng(d)` rounds the time to the nearest day, so an afternoon
+  timestamp gets the next day's key.
 - `Format$` output depends on the locale for names and separators; a key
   built with `CStr(CLng(d))` does not, but it is not human-readable.
 

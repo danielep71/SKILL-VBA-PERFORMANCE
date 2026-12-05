@@ -226,11 +226,12 @@ RULES: dict[str, tuple[str, str]] = {
                 "flagged."),
     "PERF029": ("DateDiff / DatePart / Format$ inside a loop",
                 "Functions that parse an interval or format string cost "
-                "0.3-0.9 us, 3-14x the direct form (run B): d1 = d2 "
-                "instead of DateDiff(\"d\", d1, d2) = 0, d2 - d1 for days, "
-                "Year / Month / Day / Weekday instead of DatePart, "
-                "CStr(CLng(d)) instead of Format$(d, \"yyyy-mm-dd\") as a "
-                "key."),
+                "0.3-0.9 us, 3-14x the direct form (run B): "
+                "Year / Month / Day / Weekday instead of DatePart; for "
+                "whole dates, d1 = d2 instead of DateDiff(\"d\", d1, d2) = "
+                "0, d2 - d1 for days and CStr(CLng(d)) instead of "
+                "Format$(d, \"yyyy-mm-dd\") as a key. With a time part, "
+                "take Int(d) first (CLng rounds to the nearest day)."),
     "PERF030": ("Status bar set inside a loop",
                 "Each Application.StatusBar update costs 62-72 us, even "
                 "with ScreenUpdating off: 980-1,500x the loop without it "
@@ -467,8 +468,11 @@ ELEMENT_WRITE = re.compile(r"^(?:Let\s+)?(\w+)\s*\(([^=]*)\)\s*=", I)
 DATE_FORMAT_CALL = re.compile(
     r"(?<![\w.])(?:VBA\.)?(?:DateDiff|DatePart|Format\$?)\s*\(", I)
 STATUS_BAR = re.compile(r"\.StatusBar\s*=(?!\s*False\b)", I)
-UTF8_CHARSET = re.compile(r'(?:(?<![\w.])(\w+))?\.Charset\s*=\s*"utf-?8"', I)
+CHARSET = re.compile(r'(?:(?<![\w.])(\w+))?\.Charset\s*=\s*"([^"]*)"', I)
+UTF8 = re.compile(r"^utf-?8$", I)
 READ_TEXT = re.compile(r"(?:(?<![\w.])(\w+))?\.ReadText\b", I)
+WITH_START = re.compile(r"^With\s+(.+)$", I)
+WITH_END = re.compile(r"^End\s+With\b", I)
 ASSIGN = re.compile(r"^(?:Let\s+)?([\w.]+)\s*=", I)
 REDIM_PRESERVE = re.compile(r"^(?:If\b.*?\bThen\s+)?ReDim\s+Preserve\b(.*)$", I)
 # Growing capacity by a factor copies O(n) in total (patterns.md B2): the new
@@ -780,8 +784,8 @@ def check_file(path: Path) -> list[Finding]:
     declared_apis = {match.group(1).lower() for match in (
         DECLARE_NAME.match(stmt.text.strip()) for stmt in statements)
         if match}
-    utf8_streams: set[str] = set()  # "" for a With block's stream
-    read_text: list[tuple[Statement, str, str]] = []
+    charsets: dict[tuple[str, str], bool] = {}  # stream -> set to UTF-8
+    withs: list[str] = []      # receivers of the open With blocks
     proc_types: dict[str, str] = {}
     is_form = path.suffix.lower() == ".frm"
     object_model = FORM_OBJECT_MODEL if is_form else OBJECT_MODEL
@@ -864,6 +868,7 @@ def check_file(path: Path) -> list[Finding]:
             proc_state_off, proc_state_on = {}, set()
             reported_depth = False
             blocks = []
+            withs = []
             if AS_INTEGER.search(code):
                 add("PERF015", stmt)
             continue
@@ -1005,13 +1010,31 @@ def check_file(path: Path) -> list[Finding]:
             add("PERF012", stmt)
         if VOLATILE.search(code):
             add("PERF013", stmt)
-        charset = UTF8_CHARSET.search(stmt.raw)
+        # PERF031: ReadText of a stream whose Charset was last set to UTF-8.
+        # A stream is a module variable, a procedure variable, or the
+        # receiver of the enclosing With block.
+        def stream(name: str | None) -> tuple[str, str]:
+            if not name:
+                return (procedure, withs[-1]) if withs else ("", "")
+            name = name.lower()
+            if name in module_types and name not in proc_types:
+                return ("", name)
+            return (procedure, name)
+
+        opened = WITH_START.match(code)
+        if opened:
+            receiver = opened.group(1).strip()
+            withs.append(receiver.lower() if re.fullmatch(r"\w+", receiver)
+                         else f"with@{stmt.line}")
+        elif WITH_END.match(code) and withs:
+            withs.pop()
+        charset = CHARSET.search(stmt.raw)
         if charset:
-            utf8_streams.add((charset.group(1) or "").lower())
+            charsets[stream(charset.group(1))] = bool(
+                UTF8.match(charset.group(2).strip()))
         reading = READ_TEXT.search(code)
-        if reading:
-            read_text.append((stmt, procedure,
-                              (reading.group(1) or "").lower()))
+        if reading and charsets.get(stream(reading.group(1))):
+            add("PERF031", stmt)
         if WRITE_GUARD.search(code):
             proc_has_guard = True
         off = STATE_OFF.search(code)
@@ -1146,7 +1169,10 @@ def check_file(path: Path) -> list[Finding]:
                 add_in_loop("PERF007", stmt, "MEDIUM")
             if EVALUATE.search(code):
                 add_in_loop("PERF008", stmt)
-            throttled = THROTTLE.search(code) or any(
+            # Throttled: the If that guards it tests a counter or a clock
+            # (not the value it assigns, such as StatusBar = Timer).
+            throttled = (stmt.line == inline_if_line and THROTTLE.search(
+                inline_if_condition)) or any(
                 THROTTLE.search(condition)
                 for condition in blocks[inner.block_depth:])
             if DOEVENTS.search(code):
@@ -1245,14 +1271,6 @@ def check_file(path: Path) -> list[Finding]:
     for key, off_stmt, procedure in state_off:
         if key not in state_on:
             add("PERF022", off_stmt)
-
-    # PERF031: ReadText of a stream set to UTF-8 (by name, or inside a With
-    # block when either side has no name).
-    for stmt, owner, stream in read_text:
-        if stream in utf8_streams or (utf8_streams and (
-                not stream or "" in utf8_streams)):
-            procedure = owner
-            add("PERF031", stmt)
 
     # PERF025: HIGH when the procedure walks the array or indexes it in 2-D
     # and is called inside a loop elsewhere in the same file.

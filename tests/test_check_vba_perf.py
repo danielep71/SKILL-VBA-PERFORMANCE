@@ -590,6 +590,11 @@ class LoopCostRules(unittest.TestCase):
     def test_perf030_status_bar_in_loop(self):
         self.assertEqual({"MEDIUM"}, severity_of(self.loop(
             'Application.StatusBar = "Row " & I'), "PERF030"))
+        # The value shown is not a throttle.
+        for line in ("Application.StatusBar = Timer",
+                     "Application.StatusBar = I Mod 1000"):
+            self.assertEqual({"MEDIUM"}, severity_of(self.loop(line),
+                                                     "PERF030"), line)
         for body in ('If I Mod 1000 = 0 Then Application.StatusBar = I',
                      "If Timer - Last > 0.2 Then\nApplication.StatusBar = I\n"
                      "Last = Timer\nEnd If",
@@ -608,6 +613,19 @@ class LoopCostRules(unittest.TestCase):
         self.assertEqual({"LOW"}, severity_of(body.replace(
             'S.Charset = "utf-8"', 'With S\n.Charset = "utf-8"\nEnd With'),
             "PERF031"))
+        # A With block names its own stream; a stream of the same name in
+        # another procedure is another stream; the last Charset wins.
+        two = ('Sub A()\nWith U\n.Charset = "utf-8"\nEnd With\n'
+               'W.Charset = "windows-1252"\nT = W.ReadText\nEnd Sub\n'
+               'Sub B()\nT = S.ReadText\nEnd Sub\n')
+        self.assertNotIn("PERF031", rules(two))
+        self.assertEqual([8], [f.line for f in scan(body + two.replace(
+            "Sub A()", "Sub C()")) if f.rule == "PERF031"])
+        self.assertNotIn("PERF031", rules(body.replace(
+            "S.Open", 'S.Open\nS.Charset = "windows-1252"')))
+        self.assertEqual({"LOW"}, severity_of(
+            'Dim S As Object\nSub A()\nS.Charset = "utf-8"\nEnd Sub\n'
+            "Sub B()\nT = S.ReadText\nEnd Sub\n", "PERF031"))
 
     def test_perf003_plus_on_text(self):
         for head, line in (("Dim S As String\n", "S = S + X"),
