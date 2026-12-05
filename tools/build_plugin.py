@@ -51,7 +51,7 @@ def icon_problems(manifest: dict, root: Path) -> list[str]:
     if not path.is_file():
         return [f"{rel}: file not found"]
     data = path.read_bytes()
-    if not data.startswith(PNG_SIGNATURE) or data[12:16] != b"IHDR":
+    if len(data) < 24 or not data.startswith(PNG_SIGNATURE) or data[12:16] != b"IHDR":
         return [f"{rel}: not a PNG file"]
     width, height = struct.unpack(">II", data[16:24])
     problems = []
@@ -98,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
         ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True
     ).stdout.decode("utf-8").split("\0")
     files = sorted(p for p in tracked if p.startswith(INCLUDE))
+    untracked = [p for p in INCLUDE[:2] if p not in files]
+    if untracked:
+        print("not tracked by Git: " + ", ".join(untracked), file=sys.stderr)
+        return 1
 
     out = args.out_dir.resolve() / f"{name}-plugin-{version}.zip"
     out.parent.mkdir(parents=True, exist_ok=True)

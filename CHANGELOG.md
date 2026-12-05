@@ -17,6 +17,12 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- Files brought up to date after 1.0.0 (#62): the README layout and local
+  install command, the ruleset name and the traffic-history activation note
+  in `CONTRIBUTING.md`, the issue references in `docs/RECOMMENDATIONS.md`, the
+  marketplace description, a timeout and the Node version in `ci.yml`, and
+  more tests for the release tools. Plugin content unchanged: the plugin ZIP
+  is byte-identical.
 - `RELEASING.md`: the maintenance audit and the post-publication checks look
   for signatures or footers that a tool appended to issues, PRs, milestones
   and release notes, and remove them (#60). Plugin content unchanged.

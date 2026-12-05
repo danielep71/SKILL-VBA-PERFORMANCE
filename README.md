@@ -40,8 +40,9 @@
 ```text
 vba-performance/
 ├── .claude-plugin/
+│   ├── icon.png                    🖼️ listing icon (1024 px), named in plugin.json
 │   ├── marketplace.json            🛒 lets claude.ai sync the plugin from this repo
-│   └── plugin.json                 📦 name, version, description
+│   └── plugin.json                 📦 name, version, description, icon
 ├── .github/
 │   ├── workflows/                  ⚙️ CI, label sync and drift, release signing, daily traffic export
 │   ├── scripts/                    🏷️ label sync and drift scripts
@@ -67,7 +68,8 @@ vba-performance/
 │   │   ├── M_PerfTimer.bas         ⏱️ copy of the skill's timer (a test keeps it identical)
 │   │   └── M_PerfTimer_Test.bas    🧪 Excel benchmark: per-cell vs array write
 │   ├── test_check_vba_perf.py      🧪 checker tests
-│   └── test_release_tools.py       🧪 release check and reproducible build tests
+│   ├── test_line_endings.py        🧪 VBA stored with CRLF, no converting rule in .gitattributes
+│   └── test_release_tools.py       🧪 release check, reproducible build and icon tests
 ├── tools/
 │   ├── build_plugin.py             🛠️ builds the uploadable ZIP, reproducibly
 │   └── check_release.py            🏷️ changelog and version agree
@@ -76,7 +78,9 @@ vba-performance/
 ├── RELEASING.md                    🚀 how a version is released
 ├── SECURITY.md                     🔒 how to report a vulnerability
 ├── CODE_OF_CONDUCT.md              🤝 conduct and how to report it
-└── .editorconfig                   ✏️ editing baseline (.gitattributes fixes line endings)
+├── LICENSE                         ⚖️ MIT
+├── .gitattributes                  🧷 line endings: LF, exported VBA stored CRLF and never converted
+└── .editorconfig                   ✏️ editing baseline for editors
 ```
 
 ## 🔍 The checker
@@ -133,7 +137,7 @@ and `tests\modules\M_PerfTimer_Test.bas` into an empty `.xlsm` and run
 `M_PerfTest_Run` in the Immediate window. It writes 5,000 values to its own
 `PerfTest` sheet, one cell at a time and then from one array; the array
 write should be tens of times faster (x147.6 on the first check,
-2026-11-24). Edit the timer in `skills\vba-performance\references\` and copy
+2026-11-24; x156.0 on the v1.0.0 candidate, 2026-12-04). Edit the timer in `skills\vba-performance\references\` and copy
 it to `tests\modules\`: a unit test fails while the two differ.
 
 ## 🚀 Release a new version
@@ -175,8 +179,10 @@ Without claude.ai, copy the skill folder into your user skills:
 
 ```powershell
 $dest = Join-Path $HOME '.claude\skills'
+New-Item -ItemType Directory -Force $dest | Out-Null
 git clone https://github.com/danielep71/SKILL-VBA-PERFORMANCE.git "$env:TEMP\vba-performance"
 Copy-Item "$env:TEMP\vba-performance\skills\vba-performance" $dest -Recurse -Force
+Remove-Item "$env:TEMP\vba-performance" -Recurse -Force
 ```
 
 > [!WARNING]
