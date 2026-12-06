@@ -265,6 +265,15 @@ RULES: dict[str, tuple[str, str]] = {
                 "EnableEvents or Calculation never runs, and module "
                 "variables are cleared. Leave through the cleanup label "
                 "(GoTo CleanExit, Exit Sub after the restore)."),
+    "PERF036": ("Nested loop searching another loop's value",
+                "The inner loop compares its elements, one by one, with a "
+                "value of the outer pass: rows x list comparisons. A "
+                "linear search costs 650 us in 100,000 values, 1,100x a "
+                "binary search (S1); comparing every pair of 5,000 items "
+                "takes 0.12 s, 19x one Dictionary pass, and grows with the "
+                "square (S3). Build a Dictionary once (key -> position) or "
+                "sort and binary-search; copying A(i) to a variable saves "
+                "only 22%."),
     "PERF035": ("Module without Option Explicit",
                 "Without Option Explicit a mistyped name is a new Variant: "
                 "slower and a silent bug. Add Option Explicit at the top "
@@ -284,7 +293,7 @@ DEFAULT_SEVERITY = {
     "PERF025": "LOW", "PERF026": "MEDIUM", "PERF027": "LOW",
     "PERF028": "MEDIUM", "PERF029": "LOW", "PERF030": "MEDIUM",
     "PERF031": "LOW", "PERF032": "HIGH", "PERF033": "MEDIUM",
-    "PERF034": "HIGH", "PERF035": "LOW",
+    "PERF034": "HIGH", "PERF035": "LOW", "PERF036": "MEDIUM",
 }
 
 # Rules that report a statement because it runs inside a loop. Their
@@ -293,7 +302,7 @@ IN_LOOP_RULES = {
     "PERF002", "PERF003", "PERF004", "PERF005", "PERF007", "PERF008",
     "PERF009", "PERF010", "PERF011", "PERF016", "PERF018", "PERF019",
     "PERF020", "PERF021", "PERF024", "PERF026", "PERF027", "PERF028",
-    "PERF029", "PERF030",
+    "PERF029", "PERF030", "PERF036",
 }
 SMALL_LOOP_PASSES = 10
 
@@ -341,6 +350,8 @@ class Loop:
     block_depth: int = 0       # If / Select blocks open when the loop began
     reset: set = field(default_factory=set)      # assigned afresh this pass
     small: bool = False        # literal bounds, at most SMALL_LOOP_PASSES
+    keys: set = field(default_factory=set)  # X = A(i): a value of this pass
+    fixed: bool = False        # literal bounds, any number of passes
     doubled: set = field(default_factory=set)    # X = X * 2 in this loop
     grown: set = field(default_factory=set)      # (capacity, If scope)
     padding: list = field(default_factory=list)  # PERF003 Space$ appends
@@ -557,6 +568,9 @@ CALL_ARGS = re.compile(r"^(?:Call\s+)?(\w+)\s*(?:\((.*)\)|\s(.*))?$", I)
 LITERAL_FOUR = re.compile(r"^4[&]?$")
 POINTER_OFFSET = re.compile(
     r"\b(?:VarPtr|ObjPtr|VarPtrArray)\s*\(\s*\w+\s*\)\s*\+\s*\d", I)
+# PERF036: an element indexed by a loop counter, and a comparison.
+INDEXED = re.compile(r"\b\w+\s*\(([^()]*)\)", I)
+COMPARISON = re.compile(r"<>|(?<![<>])=|\bLike\b", I)
 END_STATEMENT = re.compile(
     r"(?:^|\bThen\s+|\bElse\s+)End\s*(?:$|\bElse\b)", I)
 OPTION_EXPLICIT = re.compile(r"^Option\s+Explicit\b", I)
@@ -1101,7 +1115,8 @@ def check_file(path: Path) -> list[Finding]:
                 count_source = count_match.group(1)
             loops.append(Loop("FOR", counter, count_source,
                               block_depth=len(blocks),
-                              small=is_small_loop(code)))
+                              small=is_small_loop(code),
+                              fixed=bool(FOR_LITERAL.match(code))))
             header_is_for = True
         elif DO_START.match(code):
             loops.append(Loop("DO", block_depth=len(blocks)))
@@ -1160,13 +1175,15 @@ def check_file(path: Path) -> list[Finding]:
         if END_STATEMENT.search(code):
             proc_ends.append(stmt)
         # PERF033: CopyMemory with a 4-byte length or a fixed pointer offset.
-        call = CALL_ARGS.match(re.split(r"\bElse\b", INLINE_IF.sub(
-            "", code), maxsplit=1, flags=I)[0].strip())
-        if call and call.group(1).lower() in copy_apis:
-            args = split_top_level(call.group(2) or call.group(3) or "")
-            if (len(args) == 3 and LITERAL_FOUR.match(args[2].strip())) \
-                    or any(POINTER_OFFSET.search(arg) for arg in args):
-                add("PERF033", stmt)
+        # Both branches of a single-line If (If F Then X = 1 Else Copy...).
+        for branch in re.split(r"\bElse\b", INLINE_IF.sub("", code),
+                               flags=I):
+            call = CALL_ARGS.match(branch.strip())
+            if call and call.group(1).lower() in copy_apis:
+                args = split_top_level(call.group(2) or call.group(3) or "")
+                if (len(args) == 3 and LITERAL_FOUR.match(args[2].strip())) \
+                        or any(POINTER_OFFSET.search(arg) for arg in args):
+                    add("PERF033", stmt)
         if SELECT_ACTIVATE.search(code):
             add("PERF001", stmt, "HIGH" if in_loop else None)
         elif SELECTION_READ.search(code):
@@ -1395,6 +1412,39 @@ def check_file(path: Path) -> list[Finding]:
                     severity = lowered(severity)
                 for loop in loops:
                     loop.joins.append((stmt, join.group(1).lower(), severity))
+            # PERF036 keys: X = A(i) holds a value of loop i's pass.
+            if target:
+                value = body[target.end():]
+                for loop in loops:
+                    if loop.counter and re.search(
+                            rf"\b{re.escape(loop.counter)}\b", value, I):
+                        loop.keys.add(target.group(1).lower())
+            # PERF036: the inner For compares A(j) with a value of an outer
+            # pass (A(i), a key taken from it, the For Each item).
+            test_text = (inline_if_condition if stmt.line == inline_if_line
+                         else (BLOCK_IF.match(code) or BLOCK_ELSEIF.match(
+                             code) or [None, None])[1])
+            if test_text and len(loops) >= 2 and loops[-1].kind == "FOR" \
+                    and loops[-1].counter and not loops[-1].fixed \
+                    and COMPARISON.search(test_text):
+                inner_word = re.compile(
+                    rf"\b{re.escape(loops[-1].counter)}\b", I)
+                outer = set()
+                for loop in loops[:-1]:
+                    outer |= loop.keys | ({loop.counter.lower()}
+                                          if loop.counter else set())
+                outer_word = re.compile(
+                    r"\b(?:" + "|".join(map(re.escape, outer)) + r")\b",
+                    I) if outer else None
+                inner_only = [m for m in INDEXED.finditer(test_text)
+                              if inner_word.search(m.group(1)) and not (
+                                  outer_word and outer_word.search(
+                                      m.group(1)))]
+                rest = test_text
+                for m in reversed(inner_only):
+                    rest = rest[:m.start()] + rest[m.end():]
+                if inner_only and outer_word and outer_word.search(rest):
+                    add_in_loop("PERF036", stmt)
             if DATE_FORMAT_CALL.search(code):
                 add_in_loop("PERF029", stmt)
             if declared_apis and not DECLARE_NAME.match(code):

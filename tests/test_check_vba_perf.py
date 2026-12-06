@@ -752,7 +752,8 @@ class DeclarationRules(unittest.TestCase):
     def test_perf033_copymemory_32bit_size_or_offset(self):
         for line in ("CopyMemory A, B, 4", "Call CopyMemory(A, B, 4&)",
                      "CopyMemory ByVal VarPtr(X) + 8, Y, LenB(Y)",
-                     "If F Then CopyMemory P, ByVal ObjPtr(O) + 4, LenB(P)"):
+                     "If F Then CopyMemory P, ByVal ObjPtr(O) + 4, LenB(P)",
+                     "If F Then X = 1 Else CopyMemory A, B, 4"):
             self.assertEqual({"MEDIUM"}, severity_of(
                 self.COPY + f"Sub A()\n{line}\nEnd Sub\n", "PERF033"), line)
         for line in ("CopyMemory A(1), B(1), 3 * LenB(B(1))",
@@ -811,6 +812,39 @@ class DeclarationRules(unittest.TestCase):
                                        "End Sub\n"))
 
 
+class QuadraticCompare(unittest.TestCase):
+    """PERF036: an inner For that searches a value of the outer pass."""
+
+    @staticmethod
+    def nest(inner: str, before: str = "", outer: str = "For I = 1 To N",
+             header: str = "For J = I + 1 To N") -> str:
+        return (f"Sub A()\n{outer}\n{before}{header}\n{inner}\nNext J\n"
+                "Next I\nEnd Sub\n")
+
+    def test_flagged(self):
+        for text in (self.nest("If A(I) = A(J) Then D = D + 1"),
+                     self.nest("If K = A(J) Then Exit For", "K = A(I)\n"),
+                     self.nest("If Keys(J) = W Then F = True",
+                               "W = I * 397\n", header="For J = 1 To M"),
+                     self.nest("If A(J) <> B(I) Then\nX = 1\nEnd If"),
+                     self.nest("If A(J) = C.Value Then N = N + 1",
+                               outer="For Each C In Rng",
+                               header="For J = 1 To M").replace(
+                                   "Next I", "Next C")):
+            self.assertEqual({"MEDIUM"}, severity_of(text, "PERF036"), text)
+
+    def test_not_flagged(self):
+        for text in (self.nest("If M(I, J) = 0 Then Z = Z + 1"),
+                     self.nest("If A(J) > A(J + 1) Then T = A(J)"),
+                     self.nest("If A(I) = A(J) Then D = D + 1",
+                               header="For J = 1 To 12"),
+                     self.nest("If I <> J Then T = T + 1"),
+                     self.nest("X = A(I) + A(J)"),
+                     "Sub A()\nFor J = 1 To N\nIf A(J) = K Then F = J\n"
+                     "Next J\nEnd Sub\n"):
+            self.assertNotIn("PERF036", rules(text), text)
+
+
 class ExcelBenchmarkModules(unittest.TestCase):
     MODULES = HERE / "modules"
     SKILL_COPY = (HERE.parent / "skills" / "vba-performance" / "references"
@@ -855,12 +889,12 @@ class Categories(unittest.TestCase):
     def test_every_rule_has_one_known_category(self):
         self.assertEqual(set(cvp.RULES), set(cvp.CATEGORY))
         self.assertTrue(set(cvp.CATEGORY.values()) <= set(cvp.CATEGORIES))
-        self.assertEqual(35, len(cvp.CATEGORY))
+        self.assertEqual(36, len(cvp.CATEGORY))
 
     def test_split_matches_the_documented_list(self):
         workbook = {r for r, c in cvp.CATEGORY.items() if c == "workbook"}
         self.assertEqual(self.WORKBOOK, workbook)
-        self.assertEqual(22, sum(1 for c in cvp.CATEGORY.values()
+        self.assertEqual(23, sum(1 for c in cvp.CATEGORY.values()
                                  if c == "vba"))
 
     def test_findings_carry_their_rule_category(self):
