@@ -1412,16 +1412,6 @@ def check_file(path: Path) -> list[Finding]:
                     severity = lowered(severity)
                 for loop in loops:
                     loop.joins.append((stmt, join.group(1).lower(), severity))
-            # PERF036 keys: X = A(i) holds a value of loop i's pass; set
-            # from anything else, it no longer does.
-            if target:
-                value = body[target.end():]
-                for loop in loops:
-                    if loop.counter and re.search(
-                            rf"\b{re.escape(loop.counter)}\b", value, I):
-                        loop.keys.add(target.group(1).lower())
-                    else:
-                        loop.keys.discard(target.group(1).lower())
             # PERF036: the inner For compares A(j) with a value of an outer
             # pass (A(i), a key taken from it, the For Each item).
             test_text = (inline_if_condition if stmt.line == inline_if_line
@@ -1462,6 +1452,22 @@ def check_file(path: Path) -> list[Finding]:
                             for a, b in (sides, sides[::-1])):
                         add_in_loop("PERF036", stmt)
                         break
+            # PERF036 keys, after the condition (VBA tests it first):
+            # X = A(i) holds a value of loop i's pass when it reads i and no
+            # counter of a loop inside it; set from anything else, it no
+            # longer does.
+            if target:
+                value = body[target.end():]
+                for depth_index, loop in enumerate(loops):
+                    def reads(name: str) -> bool:
+                        return bool(name and re.search(
+                            rf"\b{re.escape(name)}\b", value, I))
+                    if reads(loop.counter) and not any(
+                            reads(nested.counter)
+                            for nested in loops[depth_index + 1:]):
+                        loop.keys.add(target.group(1).lower())
+                    else:
+                        loop.keys.discard(target.group(1).lower())
             if DATE_FORMAT_CALL.search(code):
                 add_in_loop("PERF029", stmt)
             if declared_apis and not DECLARE_NAME.match(code):
