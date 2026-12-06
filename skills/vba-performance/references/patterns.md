@@ -778,7 +778,9 @@ Rounded = CDbl(Sgn(X) * Int(CDec(Abs(X)) * Factor + 0.5) / Factor)
 Traps
 - `A \ B` truncates toward zero (`-7 \ 2 = -3`), `Int(A / B)` floors (`-4`),
   `CLng(A / B)` rounds half to even (`CLng(7 / 2) = 4`, `CLng(5 / 2) = 2`).
-  Swap them only where the operands are non-negative and the division exact.
+  `\` also rounds each operand to a whole number first: `4.5 \ 1.5` is 2,
+  while `4.5 / 1.5` is 3. Swap them only for whole-number operands within
+  `Long`, non-negative, with an exact division.
 - `Double` is not exact: `1E18 + 1 = 1E18`, `0.1 + 0.2 <> 0.3`. Amounts that
   must reconcile to the cent need `Currency` or `Decimal`.
 - Small literals are `Integer`: `Const SECONDS = 60 * 60 * 24` overflows.
