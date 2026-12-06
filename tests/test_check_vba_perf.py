@@ -827,6 +827,7 @@ class QuadraticCompare(unittest.TestCase):
                      self.nest("If Keys(J) = W Then F = True",
                                "W = I * 397\n", header="For J = 1 To M"),
                      self.nest("If A(J) <> B(I) Then\nX = 1\nEnd If"),
+                     self.nest("If Ok(J) And (A(J) = B(I)) Then X = 1"),
                      self.nest("If A(J) = C.Value Then N = N + 1",
                                outer="For Each C In Rng",
                                header="For J = 1 To M").replace(
@@ -839,6 +840,10 @@ class QuadraticCompare(unittest.TestCase):
                      self.nest("If A(I) = A(J) Then D = D + 1",
                                header="For J = 1 To 12"),
                      self.nest("If I <> J Then T = T + 1"),
+                     self.nest("If A(J) = 0 And Enabled(I) Then T = T + 1"),
+                     self.nest("If A(J) = K Then T = T + 1",
+                               "K = A(I)\n").replace(
+                                   "If A(J) = K", "K = A(J + 1)\nIf A(J) = K"),
                      self.nest("X = A(I) + A(J)"),
                      "Sub A()\nFor J = 1 To N\nIf A(J) = K Then F = J\n"
                      "Next J\nEnd Sub\n"):

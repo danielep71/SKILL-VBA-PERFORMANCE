@@ -1412,13 +1412,16 @@ def check_file(path: Path) -> list[Finding]:
                     severity = lowered(severity)
                 for loop in loops:
                     loop.joins.append((stmt, join.group(1).lower(), severity))
-            # PERF036 keys: X = A(i) holds a value of loop i's pass.
+            # PERF036 keys: X = A(i) holds a value of loop i's pass; set
+            # from anything else, it no longer does.
             if target:
                 value = body[target.end():]
                 for loop in loops:
                     if loop.counter and re.search(
                             rf"\b{re.escape(loop.counter)}\b", value, I):
                         loop.keys.add(target.group(1).lower())
+                    else:
+                        loop.keys.discard(target.group(1).lower())
             # PERF036: the inner For compares A(j) with a value of an outer
             # pass (A(i), a key taken from it, the For Each item).
             test_text = (inline_if_condition if stmt.line == inline_if_line
@@ -1436,15 +1439,29 @@ def check_file(path: Path) -> list[Finding]:
                 outer_word = re.compile(
                     r"\b(?:" + "|".join(map(re.escape, outer)) + r")\b",
                     I) if outer else None
-                inner_only = [m for m in INDEXED.finditer(test_text)
-                              if inner_word.search(m.group(1)) and not (
-                                  outer_word and outer_word.search(
-                                      m.group(1)))]
-                rest = test_text
-                for m in reversed(inner_only):
-                    rest = rest[:m.start()] + rest[m.end():]
-                if inner_only and outer_word and outer_word.search(rest):
-                    add_in_loop("PERF036", stmt)
+
+                def inner_element(side: str) -> bool:
+                    return any(inner_word.search(m.group(1)) and not (
+                        outer_word and outer_word.search(m.group(1)))
+                        for m in INDEXED.finditer(side))
+
+                def outer_value(side: str) -> bool:
+                    # Outside the inner elements: A(J) = B(J, I) is a 2-D
+                    # walk, not a value of the outer pass.
+                    kept = INDEXED.sub(lambda m: "" if inner_word.search(
+                        m.group(1)) else m.group(0), side)
+                    return bool(outer_word and outer_word.search(kept))
+
+                # One comparison at a time: the two operands of the same
+                # =, <> or Like (not A(J) = 0 And Enabled(I)).
+                for predicate in re.split(r"\b(?:And|Or|Xor|Not)\b",
+                                          test_text, flags=I):
+                    sides = COMPARISON.split(predicate, maxsplit=1)
+                    if len(sides) == 2 and any(
+                            inner_element(a) and outer_value(b)
+                            for a, b in (sides, sides[::-1])):
+                        add_in_loop("PERF036", stmt)
+                        break
             if DATE_FORMAT_CALL.search(code):
                 add_in_loop("PERF029", stmt)
             if declared_apis and not DECLARE_NAME.match(code):
