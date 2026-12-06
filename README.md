@@ -4,7 +4,7 @@
 
 ### Find what makes VBA slow. Fix it without changing results. Measure the gain.
 
-**31 rules · Hot-path triage · Fix recipes with their traps · Every figure timed in Excel · Plugin for Claude**
+**35 rules · Hot-path triage · Fix recipes with their traps · Every figure timed in Excel · Plugin for Claude**
 
 <br>
 
@@ -77,7 +77,7 @@
 
 | | Step | In short |
 |---|---|---|
-| 🔍 | **Static scan** | 31 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
+| 🔍 | **Static scan** | 35 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
 | 🎯 | **Hot-path triage** | Findings ranked by how often the code runs; a slow line that runs five times is dismissed, with the reason |
 | 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one-block deletes, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
 | 📊 | **Measured rules** | Each rule's cost was timed in Excel (median of five runs): [`docs/RECOMMENDATIONS.md`](docs/RECOMMENDATIONS.md) lists the figures, the benchmark modules in `docs/benchmarks/` reproduce them |
@@ -90,7 +90,7 @@
 
 ```mermaid
 flowchart LR
-    A["1 · Scan<br/>31 rules<br/>check_vba_perf.py"] --> B["2 · Triage<br/>how often<br/>does it run?"]
+    A["1 · Scan<br/>35 rules<br/>check_vba_perf.py"] --> B["2 · Triage<br/>how often<br/>does it run?"]
     B --> C["3 · Fix<br/>recipes in<br/>patterns.md"]
     C --> D["4 · Measure<br/>old vs new<br/>M_PerfTimer.bas"]
     D -. "gain too small" .-> B

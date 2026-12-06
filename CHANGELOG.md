@@ -108,6 +108,19 @@ entry moves out of `[Unreleased]`.
   `Variant` variable given text. The checker now has 31 rules;
   `M_PerfTimer.bas` adds `PERF029` to the suppression on its two report
   lines.
+- Four new checker rules for declarations and correctness traps (#50,
+  second part), with recipes in `patterns.md` (A1, B5, new B10):
+  `PERF032` `Declare` without `PtrSafe` (HIGH), or a handle or pointer
+  parameter `ByVal ... As Long` (MEDIUM), outside the `#Else` branch of
+  `#If VBA7` / `#If Win64`; `PERF033` `CopyMemory` with a length of 4 or a
+  `VarPtr(X) + n` offset (MEDIUM); `PERF034` `End` in a procedure that turns
+  `ScreenUpdating`, `EnableEvents` or `Calculation` off (HIGH, workbook);
+  `PERF035` module without `Option Explicit` (LOW). `PERF014` also reports
+  untyped parameters and `Function` / `Property Get` results, and skips
+  names a `DefLng`, `DefStr`... line types. The checker now has 35 rules.
+  Also: `PERF028` ignores an index an inner loop steps and the row loop
+  resets, `PERF031` ignores `Charset` text inside a string, and `PERF024`
+  reads `.Count` of a `With` receiver in a loop condition.
 
 ### Fixed
 

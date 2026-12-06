@@ -561,6 +561,12 @@ class LoopCostRules(unittest.TestCase):
                       "I = I + 1\nLoop\nEnd Sub\n")
         self.assertIn("PERF024", found)
         self.assertNotIn("PERF026", found)
+        # .Count of a With receiver is PERF024's too.
+        with_count = ("Sub A()\nDim D As Object\nWith D\n"
+                      "Do While I < .Count\nI = I + 1\nLoop\nEnd With\n"
+                      "End Sub\n")
+        self.assertEqual({"MEDIUM"}, severity_of(with_count, "PERF024"))
+        self.assertNotIn("PERF026", rules(with_count))
 
     DECLARE = ('Private Declare PtrSafe Function GetTickCount Lib "kernel32" '
                "() As Long\nPrivate Declare PtrSafe Sub Sleep Lib "
@@ -591,6 +597,16 @@ class LoopCostRules(unittest.TestCase):
         self.assertEqual({"MEDIUM"}, severity_of(self.loop(
             'N = N + 1\nParts(N) = X\nS = Join(Parts, ",")',
             header="Do While N < M", footer="Loop"), "PERF028"))
+        # Fields rebuilt on each row by an inner loop that steps N.
+        self.assertNotIn("PERF028", rules(self.loop(
+            "N = 0\nDo While N < 8\nN = N + 1\nFields(N) = X\nLoop\n"
+            'Lines(I) = Join(Fields, ",")')))
+        # A reset only under a condition does not bound the index.
+        for reset in ("If Restart Then N = 0", "If Restart Then\nN = 0\nEnd If",
+                      "N = N + 2\nN = N - 1"):
+            self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+                f'{reset}\nN = N + 1\nParts(N) = X\nS = Join(Parts, ",")'),
+                "PERF028"), reset)
 
     def test_perf029_interval_and_format_functions(self):
         for line in ('K = Format$(D, "yyyy-mm-dd")',
@@ -642,6 +658,12 @@ class LoopCostRules(unittest.TestCase):
             "Sub A()", "Sub C()")) if f.rule == "PERF031"])
         self.assertNotIn("PERF031", rules(body.replace(
             "S.Open", 'S.Open\nS.Charset = "windows-1252"')))
+        # Text inside a string is not a Charset assignment.
+        self.assertEqual({"LOW"}, severity_of(body.replace(
+            "S.Open", 'S.Open\nDebug.Print "S.Charset = ""windows-1252"""'),
+            "PERF031"))
+        self.assertNotIn("PERF031", rules(body.replace(
+            'S.Charset = "utf-8"', 'Debug.Print "S.Charset = ""utf-8"""')))
         module = ('Dim S As Object\nSub A()\nS.Charset = "utf-8"\nEnd Sub\n'
                   "Sub B()\nT = S.ReadText\nEnd Sub\n")
         self.assertEqual({"LOW"}, severity_of(module, "PERF031"))
@@ -666,6 +688,127 @@ class LoopCostRules(unittest.TestCase):
                            ("", 'T = T + InStr(S, ",")'),
                            ("Dim T As Long\n", 'T = T + Len("x")')):
             self.assertNotIn("PERF003", rules(self.loop(line, head)), line)
+
+
+def scan_raw(text: str) -> list:
+    """Findings for a module written as given (no Option Explicit added)."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "T.bas"
+        path.write_bytes(text.replace("\n", "\r\n").encode("cp1252"))
+        return cvp.check_file(path)
+
+
+class DeclarationRules(unittest.TestCase):
+    """Correctness and declaration rules (#50, second part)."""
+
+    DECLARE = ('Private Declare{safe} Function GetWindowTextW Lib "user32" '
+               "(ByVal {name} As {kind}, ByVal lpString As LongPtr, "
+               "ByVal cch As Long) As Long\n")
+
+    def declare(self, safe=" PtrSafe", name="hWnd", kind="LongPtr"):
+        return self.DECLARE.format(safe=safe, name=name, kind=kind)
+
+    def test_perf032_declare_without_ptrsafe(self):
+        self.assertEqual({"HIGH"}, severity_of(self.declare(""), "PERF032"))
+        self.assertNotIn("PERF032", rules(self.declare()))
+        # The pre-VBA7 branch keeps the old Declare.
+        for cond in ("#If VBA7 Then\n{new}#Else\n{old}#End If\n",
+                     "#If Win64 Then\n{new}#Else\n{old}#End If\n",
+                     "#If Not VBA7 Then\n{old}#Else\n{new}#End If\n",
+                     "#If Mac Then\n#ElseIf VBA7 Then\n{new}#Else\n{old}"
+                     "#End If\n"):
+            body = cond.format(new=self.declare(), old=self.declare(""))
+            self.assertNotIn("PERF032", rules(body), body)
+        self.assertEqual({"HIGH"}, severity_of(
+            "#If Mac Then\n#Else\n" + self.declare("") + "#End If\n",
+            "PERF032"))
+        # The #Else of a compound condition may run on 64-bit Windows.
+        self.assertEqual({"MEDIUM"}, severity_of(
+            "#If VBA7 And Mac Then\n#Else\n" + self.declare(kind="Long")
+            + "#End If\n", "PERF032"))
+        self.assertNotIn("PERF032", rules(
+            "#If VBA7 And Win64 Then\n" + self.declare() + "#Else\n"
+            + self.declare(kind="Long") + "#End If\n"))
+
+    def test_perf032_handle_typed_long(self):
+        for name in ("hWnd", "hProcess", "lpBuffer", "pData", "FileHandle"):
+            self.assertEqual({"MEDIUM"}, severity_of(
+                self.declare(name=name, kind="Long"), "PERF032"), name)
+        for name in ("cch", "dwFlags", "bInheritHandles", "nSize"):
+            self.assertNotIn("PERF032", rules(
+                self.declare(name=name, kind="Long")), name)
+        self.assertNotIn("PERF032", rules(
+            self.declare().replace("ByVal cch As Long",
+                                   "ByRef lpExitCode As Long")))
+        # Long is right in the 32-bit branch of #If Win64.
+        self.assertNotIn("PERF032", rules(
+            "#If Win64 Then\n" + self.declare() + "#Else\n"
+            + self.declare(kind="Long") + "#End If\n"))
+
+    COPY = ('Private Declare PtrSafe Sub CopyMemory Lib "kernel32" Alias '
+            '"RtlMoveMemory" (Destination As Any, Source As Any, '
+            "ByVal Length As LongPtr)\n")
+
+    def test_perf033_copymemory_32bit_size_or_offset(self):
+        for line in ("CopyMemory A, B, 4", "Call CopyMemory(A, B, 4&)",
+                     "CopyMemory ByVal VarPtr(X) + 8, Y, LenB(Y)",
+                     "If F Then CopyMemory P, ByVal ObjPtr(O) + 4, LenB(P)"):
+            self.assertEqual({"MEDIUM"}, severity_of(
+                self.COPY + f"Sub A()\n{line}\nEnd Sub\n", "PERF033"), line)
+        for line in ("CopyMemory A(1), B(1), 3 * LenB(B(1))",
+                     "CopyMemory ByVal VarPtr(A(1)) + 8, B, 8",
+                     "CopyMemory A, B, 40", "Other A, B, 4"):
+            self.assertNotIn("PERF033", rules(
+                self.COPY + f"Sub A()\n{line}\nEnd Sub\n"), line)
+        alias = self.COPY.replace("Sub CopyMemory", "Sub Cpy")
+        self.assertIn("PERF033", rules(alias + "Sub A()\nCpy A, B, 4\n"
+                                       "End Sub\n"))
+
+    def test_perf034_end_with_state_off(self):
+        body = ("Sub A()\nApplication.EnableEvents = False\n"
+                "If Bad Then End\nApplication.EnableEvents = True\n"
+                "End Sub\n")
+        self.assertEqual({"HIGH"}, severity_of(body, "PERF034"))
+        self.assertEqual({"HIGH"}, severity_of(body.replace(
+            "If Bad Then End", "If Bad Then\nEnd\nEnd If"), "PERF034"))
+        self.assertEqual({"HIGH"}, severity_of(body.replace(
+            "If Bad Then End", "If Bad Then End Else X = 1"), "PERF034"))
+        for text in (body.replace("EnableEvents = False", "StatusBar = 1"),
+                     body.replace("If Bad Then End", "If Bad Then Exit Sub"),
+                     "Sub A()\nApplication.ScreenUpdating = False\n"
+                     "With X\nEnd With\nIf A Then\nEnd If\nEnd Sub\n"):
+            self.assertNotIn("PERF034", rules(text), text)
+
+    def test_perf035_option_explicit(self):
+        body = 'Attribute VB_Name = "T"\nSub A()\nX = 1\nEnd Sub\n'
+        found = [f for f in scan_raw(body) if f.rule == "PERF035"]
+        self.assertEqual([(2, "LOW")], [(f.line, f.severity) for f in found])
+        self.assertNotIn("PERF035", {f.rule for f in scan_raw(body.replace(
+            "Sub A()", "Option Explicit\nSub A()"))})
+        self.assertNotIn("PERF035", rules("Sub A()\nEnd Sub\n"))
+
+    def test_perf014_signatures_and_deftype(self):
+        for header in ("Sub A(X, ByVal Y As Long)", "Sub A(Optional X = 1)",
+                       "Function A(X As Long)", "Property Get A()",
+                       "Property Get Count"):
+            self.assertEqual({"LOW"}, severity_of(
+                f"{header}\nEnd Sub\n", "PERF014"), header)
+        for header in ("Sub A(X As Long, ParamArray V())",
+                       "Function A$(X As Long)", "Function A(X%) As Long",
+                       "Sub A()", "Property Let A(ByVal V As Long)",
+                       "Function A(Optional X As Long = 1) As Long",
+                       "Public Property Get Count As Long",
+                       "Function Total As Double",
+                       "Sub A(ByVal N^)", "Function Counter^()"):
+            self.assertNotIn("PERF014", rules(f"{header}\nEnd Sub\n"),
+                             header)
+        self.assertNotIn("PERF014", rules(
+            "DefLng A-Z\nSub B(X)\nDim N\nEnd Sub\nFunction F(Y)\n"
+            "End Function\n"))
+        self.assertIn("PERF014", rules("DefLng A-M\nSub B()\nDim N\n"
+                                       "End Sub\n"))
+        self.assertIn("PERF014", rules("DefVar A-Z\nSub B()\nDim N\n"
+                                       "End Sub\n"))
 
 
 class ExcelBenchmarkModules(unittest.TestCase):
@@ -707,17 +850,17 @@ FIXTURE = str(HERE / "fixtures" / "M_Slow.bas")
 class Categories(unittest.TestCase):
     WORKBOOK = {"PERF001", "PERF002", "PERF005", "PERF006", "PERF007",
                 "PERF008", "PERF010", "PERF012", "PERF013", "PERF021",
-                "PERF022", "PERF030"}
+                "PERF022", "PERF030", "PERF034"}
 
     def test_every_rule_has_one_known_category(self):
         self.assertEqual(set(cvp.RULES), set(cvp.CATEGORY))
         self.assertTrue(set(cvp.CATEGORY.values()) <= set(cvp.CATEGORIES))
-        self.assertEqual(31, len(cvp.CATEGORY))
+        self.assertEqual(35, len(cvp.CATEGORY))
 
     def test_split_matches_the_documented_list(self):
         workbook = {r for r, c in cvp.CATEGORY.items() if c == "workbook"}
         self.assertEqual(self.WORKBOOK, workbook)
-        self.assertEqual(19, sum(1 for c in cvp.CATEGORY.values()
+        self.assertEqual(22, sum(1 for c in cvp.CATEGORY.values()
                                  if c == "vba"))
 
     def test_findings_carry_their_rule_category(self):

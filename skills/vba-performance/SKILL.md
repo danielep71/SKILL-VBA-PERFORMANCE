@@ -189,6 +189,7 @@ outside Excel, use `--category vba`.
 | PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
 | PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |
 | PERF030 | MEDIUM | `Application.StatusBar` set inside a loop; not flagged under a `Mod` or clock test |
+| PERF034 | HIGH | `End` in a procedure that turns `ScreenUpdating` / `EnableEvents` / `Calculation` off (the restore never runs) |
 
 ### Pure VBA (`vba`)
 
@@ -198,7 +199,7 @@ outside Excel, use `--category vba`.
 | PERF004 | MEDIUM | `ReDim Preserve` inside a loop, unless it grows capacity by a factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound` check) or grows a capacity variable by a factor or a chunk under a capacity check (`If K > Cap Then Cap = Cap * 2: ReDim Preserve A(Cap)`) |
 | PERF009 | HIGH | `DoEvents` on every iteration; not flagged under a `Mod`, `GetInputState` or clock (`Timer`, `GetTickCount`) test |
 | PERF011 | LOW (HIGH for `CreateObject("Scripting.Dictionary")`; MEDIUM for `RegExp` and `FileSystemObject`) | `CreateObject` / `New` inside a loop; `New Collection` is not flagged |
-| PERF014 | LOW | implicit Variant (`Dim A, B As Long`) |
+| PERF014 | LOW | implicit Variant: `Dim A, B As Long`, an untyped parameter, a `Function` / `Property Get` with no result type; not flagged: a name covered by `DefLng`, `DefStr`... |
 | PERF015 | LOW | `As Integer` |
 | PERF016 | LOW | `Left` / `Mid` / `Trim` ... without `$` in a loop |
 | PERF017 | LOW | `Dim X As New T` |
@@ -212,7 +213,10 @@ outside Excel, use `--category vba`.
 | PERF027 | LOW (MEDIUM for `Sleep`, or in a loop that polls with `DoEvents`) | a function declared with `Declare` called inside a loop |
 | PERF028 | MEDIUM | `Join` inside a loop of the array the loop fills, or inside `InStr` (membership) |
 | PERF029 | LOW | `DateDiff` / `DatePart` / `Format$` inside a loop |
-| PERF031 | LOW | `.ReadText` in a module that sets an `ADODB.Stream` `Charset` to UTF-8 |
+| PERF031 | LOW | `.ReadText` of an `ADODB.Stream` whose `Charset` was last set to UTF-8 |
+| PERF032 | HIGH (MEDIUM for a handle or pointer parameter `ByVal ... As Long`: `hWnd`, `lpBuffer`, `pData`) | `Declare` without `PtrSafe`; not flagged in the `#Else` branch of `#If VBA7` / `#If Win64` |
+| PERF033 | MEDIUM | `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(X) + n` offset |
+| PERF035 | LOW | module without `Option Explicit` |
 
 Severities are the defaults. Rules that report a statement inside a loop
 drop one level (HIGH to MEDIUM, MEDIUM to LOW, LOW to INFO) when every open
