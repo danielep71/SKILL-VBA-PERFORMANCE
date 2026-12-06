@@ -522,7 +522,7 @@ or carry a risk larger than the gain.
 | `patterns.md` A2: `.Value` rounds currency cells to 4 decimals; `.Value2` is exact | traps | #19, done in v1.0.0 |
 | `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, #51 |
 | New LOW rule: `ReadText` of an `ADODB.Stream` opened with a UTF-8 charset, hint to read the bytes and call `MultiByteToWideChar` for files above a few MB | run H | #50, done in v1.1.0 (`PERF031`) |
-| New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | v1.1.0, #50 |
+| New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | #50, done in v1.1.0 (`PERF036`) |
 | New rule: `Join(` inside a loop | traps, R2 | #50, done in v1.1.0 (`PERF028`) |
 | New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | #50, done in v1.1.0 (`PERF033`) |
 | `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | v1.1.0, #51 |

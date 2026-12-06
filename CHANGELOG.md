@@ -121,6 +121,12 @@ entry moves out of `[Unreleased]`.
   Also: `PERF028` ignores an index an inner loop steps and the row loop
   resets, `PERF031` ignores `Charset` text inside a string, and `PERF024`
   reads `.Count` of a `With` receiver in a loop condition.
+- `PERF036`: an inner `For` that compares its element with a value of the
+  outer pass, a quadratic search (MEDIUM, S1 and S3), with a `Dictionary`
+  recipe and its traps in `patterns.md` B3 (#50, third part). Not flagged:
+  inner loops with literal bounds, 2-D walks, sort comparisons. `PERF033`
+  also checks the `Else` branch of a single-line `If`. The checker now has
+  36 rules.
 
 ### Fixed
 

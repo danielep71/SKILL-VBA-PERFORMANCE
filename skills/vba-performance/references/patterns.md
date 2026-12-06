@@ -20,7 +20,7 @@ Part A - Workbook interaction (`workbook`)
 Part B - Pure VBA (`vba`)
 - B1. Building strings (PERF003, PERF028)
 - B2. Growing arrays (PERF004)
-- B3. Nested loops (PERF023)
+- B3. Nested loops (PERF023, PERF036)
 - B4. DoEvents and loop conditions (PERF009, PERF024)
 - B5. Collections and small costs (PERF011, PERF014-020, PERF035)
 - B6. Results recomputed, costly helpers, large ByVal arrays (PERF025)
@@ -375,6 +375,32 @@ rows x list. Build the index once (a `Scripting.Dictionary` from key to
 position, as in A3, which works the same on plain VBA arrays), or sort both
 lists and walk them together in one pass. Small fixed inner loops (the 3
 coordinates of a point, the 12 months of a year) are fine.
+
+`PERF036` reports the inner `For` that compares its element with a value of
+the outer pass: `If A(i) = A(j)` (every pair, S3), or `If A(j) = Key` with
+`Key = A(i)` (a linear search per item, S1). A linear search in 100,000
+values costs 650 us, 1,100x a binary search; comparing every pair of 5,000
+items takes 0.12 s, 19x one `Dictionary` pass, and 50,000 items about 12 s.
+Copying `A(i)` to a variable first saves only 22% (run E).
+
+```vba
+Set Seen = CreateObject("Scripting.Dictionary")
+For i = LBound(A) To UBound(A)
+    If Seen.Exists(A(i)) Then
+        Dup = i: Exit For
+    End If
+    Seen.Add A(i), i
+Next i
+```
+
+Traps
+- A `Dictionary` compares keys by type and, by default, case-sensitively:
+  `1` and `"1"` are two keys, `"a"` and `"A"` too. Set `CompareMode` before
+  the first `Add` when the old `=` compared text with `Option Compare Text`.
+- A sorted array with binary search keeps the order and costs no object,
+  but sorting changes positions: keep the original index alongside.
+- Not flagged: an inner loop with literal bounds (constant work), a 2-D walk
+  `M(i, j)`, and a sort's `A(j) > A(j + 1)`, which is not a search.
 
 ## B4. DoEvents and loop conditions
 

@@ -217,6 +217,7 @@ outside Excel, use `--category vba`.
 | PERF032 | HIGH (MEDIUM for a handle or pointer parameter `ByVal ... As Long`: `hWnd`, `lpBuffer`, `pData`) | `Declare` without `PtrSafe`; not flagged in the `#Else` branch of `#If VBA7` / `#If Win64` |
 | PERF033 | MEDIUM | `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(X) + n` offset |
 | PERF035 | LOW | module without `Option Explicit` |
+| PERF036 | MEDIUM | inner `For` comparing its element with a value of the outer pass (`If A(i) = A(j)`, `If A(j) = Key` with `Key = A(i)`); not flagged: an inner loop with literal bounds, `M(i, j)`, or no comparison with the outer pass |
 
 Severities are the defaults. Rules that report a statement inside a loop
 drop one level (HIGH to MEDIUM, MEDIUM to LOW, LOW to INFO) when every open
