@@ -598,10 +598,14 @@ Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" ( _
 
 'Bytes() holds the file (Get of a Byte array sized to LOF), without the
 'EF BB BF mark at its start; First and Count say which bytes to decode
-Chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(Bytes(First)), Count, 0, 0)
-If Chars = 0 Then Err.Raise vbObjectError + 1, , "Invalid UTF-8 (" & Err.LastDllError & ")"
-Text = String$(Chars, vbNullChar)
-MultiByteToWideChar CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(Bytes(First)), Count, StrPtr(Text), Chars
+If Count <= 0 Then
+    Text = vbNullString                 'empty file, or only the mark: valid
+Else
+    Chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(Bytes(First)), Count, 0, 0)
+    If Chars = 0 Then Err.Raise vbObjectError + 1, , "Invalid UTF-8 (" & Err.LastDllError & ")"
+    Text = String$(Chars, vbNullChar)
+    MultiByteToWideChar CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(Bytes(First)), Count, StrPtr(Text), Chars
+End If
 ```
 
 CSV import, 10 MB, 150,001 lines of 8 fields (run H): the whole file goes
@@ -721,8 +725,9 @@ early bound (`As Scripting.Dictionary`, run F) and 2.2-2.9 us late bound, a
   fine when the data is already on the sheet.
 
 ```vba
-'Position of Key in Keys (sorted ascending with the same comparison), or 0
-Found = 0: Lo = LBound(Keys): Hi = UBound(Keys)
+'Position of Key in Keys (sorted ascending with the same comparison), or
+'LBound(Keys) - 1 when it is missing (0 is a valid index of a Split result)
+Lo = LBound(Keys): Hi = UBound(Keys): Found = Lo - 1
 Do While Lo <= Hi
     Middle = (Lo + Hi) \ 2
     Order = StrComp(Keys(Middle), Key, vbBinaryCompare)
