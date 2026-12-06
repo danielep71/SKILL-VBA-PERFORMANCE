@@ -1436,11 +1436,11 @@ def check_file(path: Path) -> list[Finding]:
                         for m in INDEXED.finditer(side))
 
                 def outer_value(side: str) -> bool:
-                    # Outside the inner elements: A(J) = B(J, I) is a 2-D
-                    # walk, not a value of the outer pass.
-                    kept = INDEXED.sub(lambda m: "" if inner_word.search(
-                        m.group(1)) else m.group(0), side)
-                    return bool(outer_word and outer_word.search(kept))
+                    # A value fixed for the whole inner loop: it reads the
+                    # outer pass and no inner counter (B(I) + A(J + 1) and
+                    # B(J, I) change on every inner pass).
+                    return bool(outer_word and outer_word.search(side)
+                                and not inner_word.search(side))
 
                 # One comparison at a time: the two operands of the same
                 # =, <> or Like (not A(J) = 0 And Enabled(I)).
