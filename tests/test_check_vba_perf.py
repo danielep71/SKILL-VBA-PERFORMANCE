@@ -602,7 +602,8 @@ class LoopCostRules(unittest.TestCase):
             "N = 0\nDo While N < 8\nN = N + 1\nFields(N) = X\nLoop\n"
             'Lines(I) = Join(Fields, ",")')))
         # A reset only under a condition does not bound the index.
-        for reset in ("If Restart Then N = 0", "If Restart Then\nN = 0\nEnd If"):
+        for reset in ("If Restart Then N = 0", "If Restart Then\nN = 0\nEnd If",
+                      "N = N + 2\nN = N - 1"):
             self.assertEqual({"MEDIUM"}, severity_of(self.loop(
                 f'{reset}\nN = N + 1\nParts(N) = X\nS = Join(Parts, ",")'),
                 "PERF028"), reset)
@@ -770,6 +771,8 @@ class DeclarationRules(unittest.TestCase):
         self.assertEqual({"HIGH"}, severity_of(body, "PERF034"))
         self.assertEqual({"HIGH"}, severity_of(body.replace(
             "If Bad Then End", "If Bad Then\nEnd\nEnd If"), "PERF034"))
+        self.assertEqual({"HIGH"}, severity_of(body.replace(
+            "If Bad Then End", "If Bad Then End Else X = 1"), "PERF034"))
         for text in (body.replace("EnableEvents = False", "StatusBar = 1"),
                      body.replace("If Bad Then End", "If Bad Then Exit Sub"),
                      "Sub A()\nApplication.ScreenUpdating = False\n"

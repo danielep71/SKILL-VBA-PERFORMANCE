@@ -557,7 +557,8 @@ CALL_ARGS = re.compile(r"^(?:Call\s+)?(\w+)\s*(?:\((.*)\)|\s(.*))?$", I)
 LITERAL_FOUR = re.compile(r"^4[&]?$")
 POINTER_OFFSET = re.compile(
     r"\b(?:VarPtr|ObjPtr|VarPtrArray)\s*\(\s*\w+\s*\)\s*\+\s*\d", I)
-END_STATEMENT = re.compile(r"(?:^|\bThen\s+|\bElse\s+)End\s*$", I)
+END_STATEMENT = re.compile(
+    r"(?:^|\bThen\s+|\bElse\s+)End\s*(?:$|\bElse\b)", I)
 OPTION_EXPLICIT = re.compile(r"^Option\s+Explicit\b", I)
 DEF_TYPE = re.compile(
     r"^Def(Bool|Byte|Int|Lng|LngLng|LngPtr|Cur|Sng|Dbl|Dec|Date|Str|Obj|"
@@ -1255,9 +1256,13 @@ def check_file(path: Path) -> list[Finding]:
             if target and not doubled and not chunk:
                 for loop in loops:
                     loop.reassigned.add(target.group(1).lower())
-                    # Outside any If of this loop: it runs on every pass.
+                    # Outside any If of this loop, so it runs on every pass,
+                    # and not from its own value (N = N - 1 keeps growth).
                     if stmt.line != inline_if_line and \
-                            len(blocks) <= loop.block_depth:
+                            len(blocks) <= loop.block_depth and \
+                            not re.search(
+                                rf"\b{re.escape(target.group(1))}\b",
+                                body[target.end():], I):
                         loop.set_each_pass.add(target.group(1).lower())
             grown = doubled or (
                 chunk if chunk and int(chunk.group(2) or chunk.group(3)) > 1
