@@ -38,6 +38,12 @@ jobs:
           NUMBER: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
+          # The payload may be stale: keep a milestone set since the event.
+          current=$(gh api "repos/$GH_REPO/issues/$NUMBER" --jq '.milestone.number // ""')
+          if [ -n "$current" ]; then
+            echo "::notice::Issue #$NUMBER already has milestone $current; left as it is"
+            exit 0
+          fi
           milestone=$(gh api "repos/$GH_REPO/milestones?state=open&sort=due_on&direction=asc&per_page=100" \
             --jq '[.[] | select(.due_on != null)][0] | if . == null then "" else "\(.number) \(.title)" end')
           if [ -z "$milestone" ]; then
