@@ -207,8 +207,12 @@ Traps
 - Approximate lookups (`VLookup(..., True)`, `Match(..., 1)`) assume keys
   sorted ascending: on keys 10 down to 1, `VLookup(3, ..., True)` returned
   `#N/A` where the exact form found the row (run J). Use them only on
-  ascending keys, and check that the key found equals the one sought; in
-  VBA, use a sorted array and a binary search (B11).
+  ascending keys. When one replaces an exact lookup, check that the key
+  found equals the one sought; in VBA, the exact binary search of B11 does
+  the same. When the original lookup is genuinely approximate (a threshold
+  table: keys 0 and 10, a lookup of 5 takes the row of 0), keep that: no
+  equality check, and a binary search that returns the last key not above
+  the one sought.
 - `.Find` cost 0.57 s for 1,000 lookups in 1,000 rows, 595x one read and a
   binary search, and 3,760x for 100 lookups in 100,000 rows (run J).
 
