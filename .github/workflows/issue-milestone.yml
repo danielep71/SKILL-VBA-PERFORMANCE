@@ -1,0 +1,54 @@
+name: Set issue milestone
+run-name: Milestone for issue ${{ github.event.issue.number }}
+
+# A new or reopened issue with no milestone gets the open milestone with the
+# earliest due date. Moving it out, or into another milestone, stays a
+# decision. Issues opened by the traffic workflow are left alone. Issue
+# events run the copy of this file on the default branch only.
+
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue-milestone-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  milestone:
+    name: Set the active milestone
+    if: github.event.issue.milestone == null && !startsWith(github.event.issue.title, 'Traffic alert:')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+
+    steps:
+      - name: Set the open milestone with the earliest due date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          # The payload may be stale: keep a milestone set since the event.
+          current=$(gh api "repos/$GH_REPO/issues/$NUMBER" --jq '.milestone.number // ""')
+          if [ -n "$current" ]; then
+            echo "::notice::Issue #$NUMBER already has milestone $current; left as it is"
+            exit 0
+          fi
+          milestone=$(gh api "repos/$GH_REPO/milestones?state=open&sort=due_on&direction=asc&per_page=100" \
+            --jq '[.[] | select(.due_on != null)][0] | if . == null then "" else "\(.number) \(.title)" end')
+          if [ -z "$milestone" ]; then
+            echo "::notice::No open milestone with a due date; issue #$NUMBER left without one"
+            exit 0
+          fi
+          gh api -X PATCH "repos/$GH_REPO/issues/$NUMBER" -F milestone="${milestone%% *}" --silent
+          echo "Issue #$NUMBER set to milestone ${milestone#* }" >> "$GITHUB_STEP_SUMMARY"

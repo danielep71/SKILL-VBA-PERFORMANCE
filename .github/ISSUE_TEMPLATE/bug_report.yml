@@ -1,0 +1,49 @@
+name: Checker or skill problem
+description: A false positive, a missed slow pattern, advice that changes results, or a crash
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Post only code you may share publicly, reduced to the smallest module that shows the problem. To report a vulnerability, use the private channel in SECURITY.md instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The finding, the missing finding, the advice or the error, as you saw it.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Smallest VBA that shows it
+      description: Paste the code inside a ```vba fence.
+    validations:
+      required: false
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: For the checker, the command line and what it printed.
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version or commit
+      placeholder: 1.0.0, or a commit SHA
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Excel version and bitness, if it matters
+      placeholder: Excel 365, 64-bit
+    validations:
+      required: false

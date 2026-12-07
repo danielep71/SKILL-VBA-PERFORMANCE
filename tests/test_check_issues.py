@@ -231,6 +231,25 @@ class Blocked(unittest.TestCase):
                              self.deps(2, "#3", ("P2", "blocked")), issue(3)), [])
 
 
+class TaskTemplate(unittest.TestCase):
+    """The issue template carries a Schedule section the check accepts."""
+
+    def setUp(self):
+        text = (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text(encoding="utf-8")
+        self.body = text.split("---", 2)[2]
+
+    def test_unfilled_template_is_reported(self):
+        self.assertEqual(run(issue(text=self.body)),
+                         ["#10: no Schedule section headed 'aligned YYYY-MM-DD'"])
+
+    def test_filled_template_passes(self):
+        text = self.body.replace("(milestone title)", f"({MILESTONE['title']})")
+        for date in ("2026-12-05", "2026-12-05", "2026-12-12", "2027-01-31"):
+            text = text.replace("YYYY-MM-DD", date, 1)
+        self.assertEqual(run(issue(text=text)), [])
+        self.assertEqual(ci.blocked_by(text), [])
+
+
 class Command(unittest.TestCase):
 
     def test_pages_are_joined(self):

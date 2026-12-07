@@ -101,7 +101,8 @@ every acceptance criterion is met.
    still needs work is assigned to the maintainer.
 2. **Other open issues.** Check that each is still outstanding work, bring
    stale text and links up to date, and move it out of the milestone, or
-   into it, only by decision.
+   into it, only by decision (a new issue gets the active milestone
+   automatically: [issue automation](CONTRIBUTING.md#issue-automation)).
 3. **PR comments and review threads**, on open and closed PRs. Look for wrong
    claims, stale instructions and unresolved findings. Check review evidence
    against the commit it names, and tell an automated review, CI and a manual

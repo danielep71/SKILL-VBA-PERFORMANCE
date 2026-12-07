@@ -23,6 +23,14 @@ entry moves out of `[Unreleased]`.
   label, a missing assignee or milestone, a `blocked` label without an open
   `Blocked by` issue or missing while one is open, and a cycle of blocked
   issues. Plugin content unchanged.
+- Issue templates and automation (#55, second part): a **Task** template
+  with the sections and Schedule of an issue, a **Checker or skill
+  problem** form for users of the plugin, vulnerability reports sent to the
+  private channel, and a workflow that gives a new issue with no milestone
+  the open milestone with the earliest due date. `CONTRIBUTING.md` records
+  the decision on each workflow deferred from v1.0.0: CodeQL stays on the
+  default setup; Scorecard, a PR reference check and settings drift are
+  dropped, with the reason. Plugin content unchanged.
 
 ### Changed
 
