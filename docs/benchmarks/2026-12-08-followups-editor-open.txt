@@ -1,0 +1,66 @@
+M_BookBench12  2026-12-08 00:31:13  groups 1-8
+Excel 16.0 build 20527  64-bit  Windows (64-bit) NT 10.00
+VBA editor: open, Immediate window open
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 6%  max 12%
+
+FACTS
+  Timer step 0,977 ms; QueryPerformanceFrequency 10.000.000 ticks per second
+  Timer counts seconds since midnight: at most 86,400, then 0 again; a deadline set as Timer + 0.1 just before midnight is reached only the next day
+  Range("A:A").Value2 with 10.000 values -> 1.048.576 rows
+  TypeName(New Scripting.Dictionary) = Dictionary; TypeName(CreateObject("Scripting.Dictionary")) = Dictionary
+
+G1  5.000 passes of s = s + Sqr(i)  (n=5.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    no output                                                       0,170         34,1       1,01         8  same
+    Debug.Print i every pass                                     5686,827    1137365,4   33830,02        25  same
+    If BENCH12_DEBUG Then Debug.Print i (Const False)               0,173         34,7       1,03        88  same
+    #If BENCH12_TRACE Then Debug.Print i (#Const False)             0,168         33,6       1,00        11  same
+    Debug.Print i every 1,000 passes                                8,657       1731,5      51,50       184  same
+    Application.StatusBar = "Row " & i every pass                 273,323      54664,6    1625,95         8  same
+
+G2  10.000 passes that each add and read one key  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    CreateObject("Scripting.Dictionary") every pass              2832,602     283260,2     409,37         2  same
+    New Scripting.Dictionary every pass (early bound)              50,441       5044,1       7,29        12  same
+    one late-bound Dictionary, RemoveAll every pass                17,671       1767,1       2,55         5  same
+    one early-bound Dictionary, RemoveAll every pass                6,919        691,9       1,00        23  same
+
+G3  create 10.000 objects, kept in an array (release not timed)  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    New Scripting.Dictionary (early bound)                         71,685       7168,5     104,99        12  same
+    CreateObject("Scripting.Dictionary")                          128,473      12847,3     188,16        11  same
+    New Collection                                                  0,683         68,3       1,00        27  same
+
+G4  release 10.000 objects, Set = Nothing (creation not timed)  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Dictionaries created with New                                  17,214       1721,4      40,35        12  same
+    Dictionaries created with CreateObject                         17,746       1774,6      41,60         7  same
+    Collections                                                     0,427         42,7       1,00        64  same
+
+G5  read 10.000 values of column A  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    used block A1:A10000 (End(xlUp)), read only                     0,323         32,3       1,00       106  same
+    Range("A:A").Value2, read only                                 20,231       2023,1      62,69        20  same
+    Range("A:A").Value2, read and scan every row (run I)           54,366       5436,6     168,47        18  same
+
+G6  20.000 passes of s = s + i  (n=20.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    no DoEvents                                                     0,502         25,1       1,00        14  same
+    DoEvents every pass                                          5980,219     299011,0   11905,67         5  same
+    DoEvents if i Mod 1000 = 0                                      6,852        342,6      13,64        22  same
+    DoEvents every 0.1 s (Timer)                                    1,554         77,7       3,09        16  same
+    DoEvents every 0.1 s (QueryPerformanceCounter)                 14,649        732,5      29,16         7  same
+
+G7  keep 2 of every 3 of 10.000 values in a 2 x n array that grows  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    ReDim Preserve per kept item                                    0,850         85,0       3,65        10  same
+    grow by doubling, one trim at the end                           0,270         27,0       1,16         6  same
+    size to the input, one trim at the end                          0,233         23,3       1,00        11  same
+
+G8  keep 2 of every 3 of 100.000 values in a 2 x n array that grows  (n=100.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    ReDim Preserve per kept item                                   14,697        147,0       5,79         5  same
+    grow by doubling, one trim at the end                           3,178         31,8       1,25        21  same
+    size to the input, one trim at the end                          2,540         25,4       1,00         5  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
