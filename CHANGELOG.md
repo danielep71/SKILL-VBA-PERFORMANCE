@@ -17,6 +17,12 @@ entry moves out of `[Unreleased]`.
 - Project website for GitHub Pages: `docs/index.html` with its sitemap,
   social preview image and `docs/WEBSITE.md` on publishing and upkeep (#71).
   The plugin ZIP is byte-identical.
+- `tools/check_issues.py`: a read-only check of the issues, run before an
+  issue is closed and in the release audit (#55, first part). It reports a
+  Schedule whose dates or milestone disagree, a missing or second priority
+  label, a missing assignee or milestone, a `blocked` label without an open
+  `Blocked by` issue or missing while one is open, and a cycle of blocked
+  issues. Plugin content unchanged.
 
 ### Changed
 

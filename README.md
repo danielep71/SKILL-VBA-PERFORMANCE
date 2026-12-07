@@ -318,14 +318,17 @@ vba-performance/
 │   └── ISSUE_LABELS.md             🏷️ issue rules and labels
 ├── tests/
 │   ├── fixtures/M_Slow.bas         🐢 a deliberately slow module
+│   ├── fixtures/issues/            📋 recorded GitHub API answers for the issue check
 │   ├── modules/
 │   │   ├── M_PerfTimer.bas         ⏱️ copy of the skill's timer (a test keeps it identical)
 │   │   └── M_PerfTimer_Test.bas    🧪 Excel benchmark: per-cell vs array write
+│   ├── test_check_issues.py        🧪 issue-check tests
 │   ├── test_check_vba_perf.py      🧪 checker tests
 │   ├── test_line_endings.py        🧪 VBA stored with CRLF, no converting rule in .gitattributes
 │   └── test_release_tools.py       🧪 release check, reproducible build and icon tests
 ├── tools/
 │   ├── build_plugin.py             🛠️ builds the uploadable ZIP, reproducibly
+│   ├── check_issues.py             📋 issue schedule, labels, assignee, milestone, `blocked`
 │   └── check_release.py            🏷️ changelog and version agree
 ├── CHANGELOG.md                    📜 what changed in each version
 ├── CONTRIBUTING.md                 🤝 branch model and how a change lands
