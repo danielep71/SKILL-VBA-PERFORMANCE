@@ -138,6 +138,16 @@ entry moves out of `[Unreleased]`.
   `docs/RECOMMENDATIONS.md`, S4 says when `Set col = New Collection` is
   safe. `PERF036` no longer reports an operand that mixes an outer value
   with an inner term (`B(I) + A(J + 1)`).
+- The run J and K traps reach the skill (#51, second part): in
+  `patterns.md`, the `Change` event of a block write (A2), approximate
+  lookups on unsorted keys and the cost of `.Find` (A3), `[A1]` on the
+  active sheet and what `Range.Calculate` and `Worksheet.Calculate` leave
+  stale (A6), the `ReDim Preserve` bounds (B2), a hoisted loop bound (B4),
+  a reused `Dictionary` keeping its `CompareMode` and emptying a
+  `Collection` (B5). `SKILL.md` step 5 names the `Optional` and `And` /
+  `Or` traps and asks for the fix of the rule's hint (for `PERF005`, not
+  a `Union` first); step 6 asks for timed blocks of at least about 10 ms,
+  as `Application.Run` costs about 24 us per call.
 
 ### Fixed
 

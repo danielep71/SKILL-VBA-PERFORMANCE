@@ -97,9 +97,14 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    results when moving to arrays: `.Value` vs `.Value2` (dates/currency),
    1-based 2-D arrays from `Range.Value`, a single cell returning a scalar
    instead of an array, `.Text` returning the displayed string, formulas
-   overwritten by values. When a fix would change behavior (e.g. dropping
-   `Application.Volatile`), propose it and explain the trade-off instead of
-   applying it. Write new code in the style of the file it goes into: where
+   overwritten by values. Two VBA traps break rewrites too: typing an
+   `Optional` parameter (`Optional X As Long`) makes `IsMissing(X)` always
+   `False`, and `And` / `Or` do not short-circuit, so
+   `If i <= UBound(A) And A(i) > 0` still reads `A(i)`: use nested `If`.
+   Apply the fix the rule's hint gives (for `PERF005`, the array rebuild
+   or one sorted block, not a `Union` first). When a fix would change
+   behavior (e.g. dropping `Application.Volatile`), propose it and explain
+   the trade-off instead of applying it. Write new code in the style of the file it goes into: where
    the repository has its own conventions (headers, naming, section
    banners), follow them; use the vba-house-style skill only when the
    repository has no style of its own or the user asks for it.
@@ -118,7 +123,9 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    `ThisWorkbook` module, and not in a module declared
    `Option Private Module`. To time a `Function`, a procedure with
    arguments or one of those, add a `Public Sub` wrapper in a standard
-   module that calls it with fixed arguments.
+   module that calls it with fixed arguments. `Application.Run` costs about
+   24 us per call: time blocks of at least about 10 ms (loop inside the
+   macro if needed), or subtract the time of an empty `Public Sub`.
 7. **Re-run the checker** on the changed files with
    `--baseline before.json`: it lists only the findings that are new or
    more severe than before (marked `was ...`), counts the fixed and
