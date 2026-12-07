@@ -155,7 +155,7 @@ the machines and the raw output:
 | Pattern | Rule | Cost | Against the fix |
 | --- | --- | --- | --- |
 | Large array passed `ByVal ... As Variant` (10,000 x 20) | `PERF025` | 3.4 ms per call | 26,000x `ByRef` |
-| `Debug.Print` on every loop pass | `PERF020` | 0.45-1.8 ms per line | 10,700-24,000x the loop without it |
+| `Debug.Print` on every loop pass, editor open or closed | `PERF020` | 0.45-1.8 ms per line | 10,700-46,000x the loop without it |
 | `ws.UsedRange.Rows.Count` in a loop condition | `PERF024` | 0.21 ms per pass | 7,200-10,600x a bound read once |
 | `DoEvents` on every loop pass | `PERF009` | 46 us per pass | 1,700x no `DoEvents` |
 | A row deleted per loop pass (2,500 of 5,000 rows) | `PERF005` | 0.86 ms per delete | 152x rebuilding the block in an array |

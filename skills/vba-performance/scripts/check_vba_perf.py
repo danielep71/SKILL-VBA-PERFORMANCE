@@ -171,8 +171,8 @@ RULES: dict[str, tuple[str, str]] = {
                 "to an array."),
     "PERF020": ("Debug.Print inside a loop",
                 "Each line written to the Immediate window costs 0.45-1.8 "
-                "ms with the VBA editor open, 10,700-24,000x the loop "
-                "without it (run K; not measured with the editor closed). "
+                "ms, with the VBA editor open or closed, 10,700-46,000x "
+                "the loop without it (runs K and M). "
                 "Remove it, keep it behind a Const or #Const debug flag "
                 "(no measured cost, run K), or print every 1,000 passes. "
                 "Inside an #If block it is not flagged."),
@@ -288,7 +288,7 @@ DEFAULT_SEVERITY = {
     "PERF010": "HIGH", "PERF011": "LOW", "PERF012": "MEDIUM",
     "PERF013": "HIGH", "PERF014": "LOW", "PERF015": "LOW",
     "PERF016": "LOW", "PERF017": "LOW", "PERF018": "LOW",
-    "PERF019": "HIGH", "PERF020": "MEDIUM", "PERF021": "MEDIUM",
+    "PERF019": "HIGH", "PERF020": "HIGH", "PERF021": "MEDIUM",
     "PERF022": "MEDIUM", "PERF023": "INFO", "PERF024": "LOW",
     "PERF025": "LOW", "PERF026": "MEDIUM", "PERF027": "LOW",
     "PERF028": "MEDIUM", "PERF029": "LOW", "PERF030": "MEDIUM",
