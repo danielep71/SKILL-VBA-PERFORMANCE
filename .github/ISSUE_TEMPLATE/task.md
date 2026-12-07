@@ -19,7 +19,7 @@ What was observed, with its evidence (a command output, a quoted line, a run).
 ## ✅ Acceptance criteria
 - [ ] 
 - [ ] `CHANGELOG.md` `[Unreleased]` records the change when users of the plugin would notice it; unit tests and `tools/check_release.py` pass.
-- [ ] CI is green and Codex has reviewed the exact final head; the PR's final-head record is filled.
+- [ ] CI is green and the automated review has covered the exact final head; the PR's final-head record is filled.
 
 ## 🔗 Dependencies
 None.

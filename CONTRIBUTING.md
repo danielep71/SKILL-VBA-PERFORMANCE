@@ -92,7 +92,7 @@ it, or when a closed issue lacks this record:
    only if it holds; otherwise leave it unticked and say why, or keep the
    issue open.
 2. **Resolution line.** Right after the criteria, one paragraph:
-   `Done in #PR, squash-merged into release/X.Y.Z as <short SHA>; in main with #PR (<short SHA>); <tests and checks that passed>; CI green on <commit>; Codex reviewed head <short SHA> with <no findings | findings fixed, answered and resolved>.`
+   `Done in #PR, squash-merged into release/X.Y.Z as <short SHA>; in main with #PR (<short SHA>); <tests and checks that passed>; CI green on <commit>; automated review of head <short SHA> with <no findings | findings fixed, answered and resolved>.`
    When several PRs did the work, name each with its merge commit.
 3. **Differences from the scope.** One sentence on what the result does
    beyond or short of the written scope, and a link to any later issue that
