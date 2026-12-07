@@ -265,11 +265,16 @@ Sign release assets > Run workflow**, from `main`, with the tag.
 
    ```sh
    sha256sum --check SHA256SUMS.txt
-   cosign verify-blob --bundle vba-performance-plugin-X.Y.Z.zip.sigstore.json \
+   cosign verify-blob --new-bundle-format \
+     --bundle vba-performance-plugin-X.Y.Z.zip.sigstore.json \
      --certificate-identity-regexp '^https://github.com/danielep71/SKILL-VBA-PERFORMANCE/\.github/workflows/release-signing\.yml@refs/(tags/v[0-9.]+|heads/main)$' \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
      vba-performance-plugin-X.Y.Z.zip
    ```
+
+   The signing workflow attaches Sigstore bundles in format v0.3: without
+   `--new-bundle-format`, cosign 2.4.1 stops with "bundle does not contain
+   cert for verification". The release notes carry the same command.
 
 2. A fresh clone of the tag passes `python -m unittest discover -s tests`.
 3. On claude.ai, **Manage marketplaces > Check for updates**: the plugin shows

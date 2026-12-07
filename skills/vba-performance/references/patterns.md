@@ -511,8 +511,9 @@ Traps
   not (run K). Set it once, before the loop, to what every pass needs.
 - To empty a `Collection`, `Set Col = New Collection` costs nothing;
   `Remove` from the last item costs about 15 us per call at 10,000 items,
-  7.7x building it (run E), and `Remove 1` repeatedly almost nothing. Other
-  holders of the same collection keep the old items (B11).
+  7.7x building it (run E), and `Remove 1` repeatedly almost nothing. After
+  `Set`, other holders of the same collection keep the old items (B11);
+  `Remove 1` in a loop empties the object they all see.
 - `Debug.Print` costs 0.45-1.8 ms per line with the VBA editor open,
   10,700-24,000x the loop without it (run K; not measured with the editor
   closed). Behind a `Const` or `#Const` debug flag it costs nothing
@@ -789,7 +790,7 @@ Traps
   vbTextCompare` before the first `Add` to keep the `Collection` behavior.
 - `Set Col = Nothing` and `Set Col = New Collection` empty a collection only
   for that variable: another variable, a class field or a `ByRef` holder
-  still sees the old items.
+  still sees the old items. `Remove 1` in a loop empties the shared object.
 - A multi-key sort on keys concatenated with `Format$(Number, "0000000.00")`
   sorts negative numbers wrongly as text: compare key by key.
 - A collection built with `On Error Resume Next` hides every other error

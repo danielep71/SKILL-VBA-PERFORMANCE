@@ -242,3 +242,5 @@ kept in the code.
 - Don't leave `ScreenUpdating`, `Calculation` or `EnableEvents` off on an
   error path: restore them in the error handler too.
 - Don't promise a speed-up figure you haven't measured.
+- Don't propose VB6 compiler options (native code, removing array bounds
+  or overflow checks, assuming no aliasing): VBA runs p-code and has none.
