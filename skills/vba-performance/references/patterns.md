@@ -470,10 +470,12 @@ Traps
 
 ## B4. DoEvents and loop conditions
 
-- `DoEvents` keeps Excel responsive but costs 46 us per call, 1,700x the
-  loop without it (run A): throttle with
-  `If Counter Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock
-  (`Timer` resets to 0 at midnight: handle the wrap). The checker does not
+- `DoEvents` keeps Excel responsive but costs 46 us to 0.3 ms per call
+  depending on the machine, 1,700-11,900x the loop without it (runs A and
+  M): throttle with `If Counter Mod 1000 = 0 Then DoEvents`, or every 0.1 s
+  by a clock read every N passes, not on every pass (`Timer` resets to 0 at
+  midnight: handle the wrap; `QueryPerformanceCounter` has no wrap but
+  costs about 0.7 us per read through `Declare`, run M). The checker does not
   flag a `DoEvents` under a `Mod`, `GetInputState` or clock test, on one line
   or as an `If` block. A status-bar update
   (`Application.StatusBar`) per row is the same problem: throttle it too.
@@ -502,8 +504,9 @@ Traps
   is the point.
 - In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`).
 - Objects created in a loop (`PERF011`): `CreateObject("Scripting.Dictionary")`
-  costs about 0.4 ms per pass, 130-220x one Dictionary emptied with
-  `RemoveAll` (run K, HIGH); `VBScript.RegExp` 3.6 us (run D) and
+  costs 0.28-0.42 ms per pass, 130-410x one Dictionary emptied with
+  `RemoveAll` (runs K and M, HIGH); `New Scripting.Dictionary` with a
+  reference about 5 us per pass (run M); `VBScript.RegExp` 3.6 us (run D) and
   `Scripting.FileSystemObject` 7-10 us (run K, MEDIUM); `New Collection`
   about 0.25 us (not flagged). Create the object once before the loop.
   `RemoveAll` keeps `CompareMode`: after `CompareMode = vbTextCompare` and
@@ -514,9 +517,9 @@ Traps
   7.7x building it (run E), and `Remove 1` repeatedly almost nothing. After
   `Set`, other holders of the same collection keep the old items (B11);
   `Remove 1` in a loop empties the object they all see.
-- `Debug.Print` costs 0.45-1.8 ms per line with the VBA editor open,
-  10,700-24,000x the loop without it (run K; not measured with the editor
-  closed). Behind a `Const` or `#Const` debug flag it costs nothing
+- `Debug.Print` costs 0.45-1.8 ms per line, with the VBA editor open or
+  closed, 10,700-46,000x the loop without it (runs K and M). Behind a
+  `Const` or `#Const` debug flag it costs nothing
   measurable: keep debug output behind a flag, or print every 1,000 passes.
   The checker does not flag a `Debug.Print` inside an `#If` block.
 - `IIf` costs 3.2-3.7x `If`, about 0.1 us per call (run K), and `Switch`

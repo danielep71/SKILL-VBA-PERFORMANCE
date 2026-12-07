@@ -53,7 +53,7 @@ Option Explicit
 '   published; a change to it invalidates run A
 '
 ' UPDATED
-'   2026-12-05
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -277,11 +277,13 @@ Private Sub BENCH_Run(ByVal Force As Boolean)
 '
 ' NOTES
 '   spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
-'   Only the checksum of the last run of each variant is compared with
-'   variant 1 (see "Result checks" in docs/RECOMMENDATIONS.md)
+'   Every run, warm-up included, is compared with the warm-up of variant
+'   1; the first difference is kept. The published run A used the
+'   earlier check of the last run only: see "Result checks" in
+'   docs/RECOMMENDATIONS.md
 '
 ' UPDATED
-'   2026-12-05
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -300,7 +302,11 @@ Private Sub BENCH_Run(ByVal Force As Boolean)
     Dim StartCount              As Currency                         'Counter before a timed run
     Dim EndCount                As Currency                         'Counter after a timed run
     Dim RunSeconds()            As Double                           'Seconds per variant and run
-    Dim Checksums()             As Double                           'Latest checksum per variant
+    Dim Checksums()             As Double                           'Warm-up checksum per variant
+    Dim RunCheck                As Double                           'Checksum of the current timed run
+    Dim ExpectedCheck           As Double                           'Checksum the current run must match
+    Dim IsDifferent()           As Boolean                          'True once a variant differed
+    Dim FirstBadValue()         As Double                           'First differing checksum per variant
     Dim MedianSeconds()         As Double                           'Median seconds per variant
     Dim FastestSeconds          As Double                           'Smallest median of the group
     Dim SpreadPercent           As Double                           'Run spread as a percentage of the median
@@ -348,10 +354,19 @@ Private Sub BENCH_Run(ByVal Force As Boolean)
         For GroupIndex = 1 To GROUPS
             ReDim RunSeconds(1 To m_Count(GroupIndex), 1 To RUNS)
             ReDim Checksums(1 To m_Count(GroupIndex))
+            ReDim IsDifferent(1 To m_Count(GroupIndex))
+            ReDim FirstBadValue(1 To m_Count(GroupIndex))
             ReDim MedianSeconds(1 To m_Count(GroupIndex))
             'Warm-up, one run per variant, not timed
             For VariantIndex = 1 To m_Count(GroupIndex)
                 Checksums(VariantIndex) = RunCase(GroupIndex, VariantIndex)
+            Next VariantIndex
+            'The warm-up of each variant is compared with that of variant 1
+            For VariantIndex = 2 To m_Count(GroupIndex)
+                If Checksums(VariantIndex) <> Checksums(1) Then
+                    IsDifferent(VariantIndex) = True
+                    FirstBadValue(VariantIndex) = Checksums(VariantIndex)
+                End If
             Next VariantIndex
             'Measured runs, order reversed on even runs
             For RunIndex = 1 To RUNS
@@ -359,9 +374,15 @@ Private Sub BENCH_Run(ByVal Force As Boolean)
                     If RunIndex Mod 2 = 1 Then VariantIndex = OrderIndex _
                         Else VariantIndex = m_Count(GroupIndex) + 1 - OrderIndex
                     QueryPerformanceCounter StartCount
-                    Checksums(VariantIndex) = RunCase(GroupIndex, VariantIndex)
+                    RunCheck = RunCase(GroupIndex, VariantIndex)
                     QueryPerformanceCounter EndCount
                     RunSeconds(VariantIndex, RunIndex) = (EndCount - StartCount) / CounterFrequency
+                    'Every timed run is checked; the first difference is kept
+                    ExpectedCheck = Checksums(1)
+                    If RunCheck <> ExpectedCheck And Not IsDifferent(VariantIndex) Then
+                        IsDifferent(VariantIndex) = True
+                        FirstBadValue(VariantIndex) = RunCheck
+                    End If
                 Next OrderIndex
             Next RunIndex
             'Find the median of each variant and the fastest median
@@ -381,14 +402,14 @@ Private Sub BENCH_Run(ByVal Force As Boolean)
             For VariantIndex = 1 To m_Count(GroupIndex)
                 SpreadPercent = (MaxOf(RunSeconds, VariantIndex) - _
                     MinOf(RunSeconds, VariantIndex)) / MedianSeconds(VariantIndex) * 100
-                IsSameResult = (Checksums(VariantIndex) = Checksums(1))
+                IsSameResult = Not IsDifferent(VariantIndex)
                 ReportLine = "    " & Pad(m_Label(GroupIndex, VariantIndex), 42) & _
                     PadL(Format$(MedianSeconds(VariantIndex) * 1000, "0.000"), 11) & _
                     PadL(Format$(MedianSeconds(VariantIndex) / m_Ops(GroupIndex) * 1000000000#, _
                     "0.0"), 11) & _
                     PadL(Format$(MedianSeconds(VariantIndex) / FastestSeconds, "0.00"), 11) & _
                     PadL(Format$(SpreadPercent, "0"), 10) & "  " & _
-                    IIf(IsSameResult, "same", "DIFFERENT " & Checksums(VariantIndex) & " vs " & _
+                    IIf(IsSameResult, "same", "DIFFERENT " & FirstBadValue(VariantIndex) & " vs " & _
                     Checksums(1))
                 Say ReportLine
             Next VariantIndex

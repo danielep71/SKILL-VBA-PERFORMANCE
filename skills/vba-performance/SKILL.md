@@ -212,7 +212,7 @@ outside Excel, use `--category vba`.
 | PERF017 | LOW | `Dim X As New T` |
 | PERF018 | LOW | `IIf` / `Choose` / `Switch` in a loop |
 | PERF019 | HIGH | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
-| PERF020 | MEDIUM | `Debug.Print` in a loop, outside `#If` blocks |
+| PERF020 | HIGH | `Debug.Print` in a loop, outside `#If` blocks |
 | PERF023 | INFO | three or more nested loops |
 | PERF024 | LOW (HIGH for a bound read from the sheet: `UsedRange`, `.End(`, `CurrentRegion`; MEDIUM for `.Count` on a variable `As Object`) | `Do While` / `While` / `Loop Until` condition with `.Count`; `UBound`, `Len` and `.Count` on a variable `As Collection` are not flagged |
 | PERF025 | LOW (HIGH when the procedure walks the array or indexes it in 2-D and is called inside a loop in the same file) | `ByVal X As Variant` (or untyped `ByVal X`) that the body indexes: `X(...)`, `UBound(X)`, `LBound(X)` |

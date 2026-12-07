@@ -103,10 +103,12 @@ RULES: dict[str, tuple[str, str]] = {
                 "block. [A1] and Application.Evaluate read the active "
                 "sheet: use Ws.Evaluate or a Range."),
     "PERF009": ("DoEvents on every iteration",
-                "DoEvents yields to Windows on every pass: 46 us a call, "
-                "1,700x the loop without it (run A). Throttle it: "
-                "If Counter Mod 1000 = 0 Then DoEvents, or every 0.1 s by "
-                "a clock (Timer resets to 0 at midnight: handle the wrap). "
+                "DoEvents yields to Windows on every pass: 46 us to 0.3 ms "
+                "a call, 1,700-11,900x the loop without it (runs A and M). "
+                "Throttle it: If Counter Mod 1000 = 0 Then DoEvents, or "
+                "every 0.1 s by a clock read every N passes (Timer resets "
+                "to 0 at midnight: handle the wrap; QueryPerformanceCounter "
+                "costs about 0.7 us a read, run M). "
                 "A DoEvents under a Mod, GetInputState or clock test is "
                 "not flagged."),
     "PERF010": ("Calculate inside a loop",
@@ -117,9 +119,11 @@ RULES: dict[str, tuple[str, str]] = {
                 "the range stale, Worksheet.Calculate leaves other sheets "
                 "stale (run J)."),
     "PERF011": ("Object created inside a loop",
-                "CreateObject(\"Scripting.Dictionary\") costs about 0.4 ms "
-                "per pass, 130-220x one Dictionary emptied with RemoveAll "
-                "(run K): HIGH. VBScript.RegExp (3.6 us, run D) and "
+                "CreateObject(\"Scripting.Dictionary\") costs 0.28-0.42 ms "
+                "per pass, 130-410x one Dictionary emptied with RemoveAll "
+                "(runs K and M): HIGH; New Scripting.Dictionary with a "
+                "reference costs about 5 us per pass (run M). "
+                "VBScript.RegExp (3.6 us, run D) and "
                 "Scripting.FileSystemObject (7-10 us, run K): MEDIUM. New "
                 "Collection (about 0.25 us, run K) is not flagged. Create "
                 "the object once before the loop; RemoveAll keeps "
@@ -171,8 +175,8 @@ RULES: dict[str, tuple[str, str]] = {
                 "to an array."),
     "PERF020": ("Debug.Print inside a loop",
                 "Each line written to the Immediate window costs 0.45-1.8 "
-                "ms with the VBA editor open, 10,700-24,000x the loop "
-                "without it (run K; not measured with the editor closed). "
+                "ms, with the VBA editor open or closed, 10,700-46,000x "
+                "the loop without it (runs K and M). "
                 "Remove it, keep it behind a Const or #Const debug flag "
                 "(no measured cost, run K), or print every 1,000 passes. "
                 "Inside an #If block it is not flagged."),
@@ -288,7 +292,7 @@ DEFAULT_SEVERITY = {
     "PERF010": "HIGH", "PERF011": "LOW", "PERF012": "MEDIUM",
     "PERF013": "HIGH", "PERF014": "LOW", "PERF015": "LOW",
     "PERF016": "LOW", "PERF017": "LOW", "PERF018": "LOW",
-    "PERF019": "HIGH", "PERF020": "MEDIUM", "PERF021": "MEDIUM",
+    "PERF019": "HIGH", "PERF020": "HIGH", "PERF021": "MEDIUM",
     "PERF022": "MEDIUM", "PERF023": "INFO", "PERF024": "LOW",
     "PERF025": "LOW", "PERF026": "MEDIUM", "PERF027": "LOW",
     "PERF028": "MEDIUM", "PERF029": "LOW", "PERF030": "MEDIUM",

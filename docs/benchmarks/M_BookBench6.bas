@@ -47,7 +47,7 @@ Option Explicit
 '   published: change their layout only
 '
 ' UPDATED
-'   2026-12-05
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -395,6 +395,8 @@ Private Sub BENCH6_Run(ByVal Force As Boolean)
 '     call is timed with QueryPerformanceCounter
 '   - prints per variant the median, ns/op, the ratio to the fastest
 '     median, the spread and the checksum verdict
+'   - every run, warm-up included, is checked; the first difference is
+'     kept (see NOTES)
 '   - restores the settings and writes the report to a new sheet
 '
 ' ERROR POLICY
@@ -407,13 +409,19 @@ Private Sub BENCH6_Run(ByVal Force As Boolean)
 '   QueryPerformanceFrequency
 '
 ' NOTES
+'   Every run, warm-up included, is compared with the warm-up of variant 1
+'   (groups marked "compare") or with the variant's own warm-up (the other
+'   groups, printed as UNSTABLE); the first difference is kept. The
+'   published run used the earlier check of the last run only: see
+'   "Result checks" in docs/RECOMMENDATIONS.md
+'
 '   The timed region is only the RunCase call between the two counter
-'   reads. Checksums keeps the result of the last call of each variant
+'   reads. Checksums keeps the warm-up result of each variant
 '   spread % = (slowest - fastest run) / median; above 20 the group is
 '   noisy and should be rerun
 '
 ' UPDATED
-'   2026-12-05
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -432,7 +440,11 @@ Private Sub BENCH6_Run(ByVal Force As Boolean)
     Dim StartTick               As Currency     'Counter before the timed call
     Dim EndTick                 As Currency     'Counter after the timed call
     Dim RunSecs()               As Double       'Seconds per variant and run
-    Dim Checksums()             As Double       'Result of each variant
+    Dim Checksums()             As Double       'Warm-up checksum per variant
+    Dim RunCheck                As Double       'Checksum of the current timed run
+    Dim ExpectedCheck           As Double       'Checksum the current run must match
+    Dim IsDifferent()           As Boolean      'True once a variant differed
+    Dim FirstBadValue()         As Double       'First differing checksum per variant
     Dim MedianSecs()            As Double       'Median seconds per variant
     Dim FastestSecs             As Double       'Smallest median of the group
     Dim SpreadPct               As Double       'Run-to-run spread of a variant, percent
@@ -481,20 +493,37 @@ Private Sub BENCH6_Run(ByVal Force As Boolean)
         For GroupNo = 1 To GROUPS
             ReDim RunSecs(1 To m_Count(GroupNo), 1 To RUNS)
             ReDim Checksums(1 To m_Count(GroupNo))
+            ReDim IsDifferent(1 To m_Count(GroupNo))
+            ReDim FirstBadValue(1 To m_Count(GroupNo))
             ReDim MedianSecs(1 To m_Count(GroupNo))
             'Warm-up call of every variant
             For VariantNo = 1 To m_Count(GroupNo)
                 Checksums(VariantNo) = RunCase(GroupNo, VariantNo)
             Next VariantNo
+            'The warm-up of each variant is compared with that of variant 1
+            If m_Compare(GroupNo) Then
+                For VariantNo = 2 To m_Count(GroupNo)
+                    If Checksums(VariantNo) <> Checksums(1) Then
+                        IsDifferent(VariantNo) = True
+                        FirstBadValue(VariantNo) = Checksums(VariantNo)
+                    End If
+                Next VariantNo
+            End If
             'Measured calls, the variant order reversed on every other run
             For RunNo = 1 To RUNS
                 For OrderNo = 1 To m_Count(GroupNo)
                     If RunNo Mod 2 = 1 Then VariantNo = OrderNo Else _
                         VariantNo = m_Count(GroupNo) + 1 - OrderNo
                     QueryPerformanceCounter StartTick
-                    Checksums(VariantNo) = RunCase(GroupNo, VariantNo)
+                    RunCheck = RunCase(GroupNo, VariantNo)
                     QueryPerformanceCounter EndTick
                     RunSecs(VariantNo, RunNo) = (EndTick - StartTick) / TickRate
+                    'Every timed run is checked; the first difference is kept
+                    If m_Compare(GroupNo) Then ExpectedCheck = Checksums(1) Else ExpectedCheck = Checksums(VariantNo)
+                    If RunCheck <> ExpectedCheck And Not IsDifferent(VariantNo) Then
+                        IsDifferent(VariantNo) = True
+                        FirstBadValue(VariantNo) = RunCheck
+                    End If
                 Next OrderNo
             Next RunNo
 
@@ -516,8 +545,10 @@ Private Sub BENCH6_Run(ByVal Force As Boolean)
                 SpreadPct = (MaxOf(RunSecs, VariantNo) - MinOf(RunSecs, VariantNo)) / _
                     MedianSecs(VariantNo) * 100
                 If m_Compare(GroupNo) Then
-                    If Checksums(VariantNo) = Checksums(1) Then Verdict = "same" Else _
-                        Verdict = "DIFFERENT " & Checksums(VariantNo) & " vs " & Checksums(1)
+                    If IsDifferent(VariantNo) Then Verdict = "DIFFERENT " & FirstBadValue(VariantNo) & " vs " & Checksums(1) Else _
+                        Verdict = "same"
+                ElseIf IsDifferent(VariantNo) Then
+                    Verdict = "UNSTABLE " & FirstBadValue(VariantNo) & " vs " & Checksums(VariantNo)
                 Else
                     Verdict = "checksum " & Checksums(VariantNo)
                 End If

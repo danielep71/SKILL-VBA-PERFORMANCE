@@ -24,7 +24,9 @@ Option Explicit
 ' BEHAVIOR
 '   BENCH5E_RunAll builds the key arrays, runs each of the four variants
 '   once as a warm-up, then RUNS timed runs per variant in alternating
-'   order, and prints the median time and checksum of each variant
+'   order, and prints the median time and checksum of each variant, and
+'   whether every run gave the result of the warm-up of its pair (build:
+'   variant 1; lookups: variant 3)
 '
 ' ERROR POLICY
 '   None: errors propagate to the caller
@@ -40,7 +42,7 @@ Option Explicit
 '   Run BENCH5E_RunAll (Alt+F8). Close other Excel windows first
 '
 ' UPDATED
-'   2026-12-05
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -103,8 +105,12 @@ Public Sub BENCH5E_RunAll()
 '     - runs each variant once, untimed, as a warm-up
 '     - runs every variant RUNS times, timed with QueryPerformanceCounter,
 '       in ascending order on odd runs and descending order on even runs
-'     - prints, for each variant, the median in ms, the time per key in ns
-'       and the checksum of its last run, to the Immediate window and in a
+'     - compares every run, warm-up included, with the warm-up of variant
+'       1 (build variants) or 3 (lookup variants) and keeps the first
+'       difference
+'     - prints, for each variant, the median in ms, the time per key in ns,
+'       the checksum of its warm-up and "same" or "DIFFERENT <first
+'       differing value> vs <expected>", to the Immediate window and in a
 '       message box
 '
 ' ERROR POLICY
@@ -122,7 +128,7 @@ Public Sub BENCH5E_RunAll()
 '   FastestSeconds is declared but not used
 '
 ' UPDATED
-'   2026-12-05
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -138,7 +144,11 @@ Public Sub BENCH5E_RunAll()
     Dim StartTicks                      As Currency 'Counter before the variant
     Dim EndTicks                        As Currency 'Counter after the variant
     Dim RunSeconds(1 To 4, 1 To RUNS)   As Double   'Seconds per variant and run
-    Dim Checksums(1 To 4)               As Double   'Last result of each variant
+    Dim Checksums(1 To 4)               As Double   'Warm-up result of each variant
+    Dim RunCheck                        As Double   'Result of the current timed run
+    Dim ExpectedCheck                   As Double   'Result the current run must match
+    Dim IsDifferent(1 To 4)             As Boolean  'True once a variant differed
+    Dim FirstBadValue(1 To 4)           As Double   'First differing result per variant
     Dim MedianSeconds                   As Double   'Median seconds of one variant
     Dim FastestSeconds                  As Double   'Not used
     Dim VariantLabels                   As Variant  'Label of each variant, index 1 to 4
@@ -169,6 +179,13 @@ Public Sub BENCH5E_RunAll()
         For VariantIndex = 1 To 4
             Checksums(VariantIndex) = RunE(VariantIndex)
         Next VariantIndex
+    'The late-bound warm-up of each pair must give the early-bound result
+        For VariantIndex = 2 To 4 Step 2
+            If Checksums(VariantIndex) <> Checksums(VariantIndex - 1) Then
+                IsDifferent(VariantIndex) = True
+                FirstBadValue(VariantIndex) = Checksums(VariantIndex)
+            End If
+        Next VariantIndex
 
 '------------------------------------------------------------------------------
 ' TIME VARIANTS
@@ -178,9 +195,15 @@ Public Sub BENCH5E_RunAll()
             For OrderIndex = 1 To 4
                 If RunIndex Mod 2 = 1 Then VariantIndex = OrderIndex Else VariantIndex = 5 - OrderIndex
                 QueryPerformanceCounter StartTicks
-                Checksums(VariantIndex) = RunE(VariantIndex)
+                RunCheck = RunE(VariantIndex)
                 QueryPerformanceCounter EndTicks
                 RunSeconds(VariantIndex, RunIndex) = (EndTicks - StartTicks) / Frequency
+                'Every timed run is checked; the first difference is kept
+                If VariantIndex <= 2 Then ExpectedCheck = Checksums(1) Else ExpectedCheck = Checksums(3)
+                If RunCheck <> ExpectedCheck And Not IsDifferent(VariantIndex) Then
+                    IsDifferent(VariantIndex) = True
+                    FirstBadValue(VariantIndex) = RunCheck
+                End If
             Next OrderIndex
         Next RunIndex
 
@@ -191,14 +214,17 @@ Public Sub BENCH5E_RunAll()
         ReportText = "M_BookBench5_Early  " & Format$(Now, "yyyy-mm-dd hh:nn:ss") & vbLf & _
             "Excel " & Application.Version & " build " & Application.Build & vbLf & _
             "C11 Scripting.Dictionary, 100,000 keys (build) and 100,000 Exists (lookups)" & vbLf
-    'Add one line per variant: median, time per key and checksum
+    'Add one line per variant: median, time per key, checksum and check
         For VariantIndex = 1 To 4
             MedianSeconds = MedianOf(RunSeconds, VariantIndex)
+            If VariantIndex <= 2 Then ExpectedCheck = Checksums(1) Else ExpectedCheck = Checksums(3)
             LineText = "    " & Left$(VariantLabels(VariantIndex) & Space$(48), 48) & _
                 Right$(Space$(11) & Format$(MedianSeconds * 1000, "0.000"), 11) & _
                 " ms" & Right$(Space$(10) & _
                 Format$(MedianSeconds / N_KEYS * 1000000000#, "0.0"), 10) & _
-                " ns/op  checksum " & Checksums(VariantIndex)
+                " ns/op  checksum " & Checksums(VariantIndex) & "  " & _
+                IIf(IsDifferent(VariantIndex), "DIFFERENT " & FirstBadValue(VariantIndex) & _
+                " vs " & ExpectedCheck, "same")
             ReportText = ReportText & LineText & vbLf
         Next VariantIndex
     'Show the report

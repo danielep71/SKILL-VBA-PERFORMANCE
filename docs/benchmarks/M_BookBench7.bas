@@ -54,7 +54,7 @@ Option Explicit
 '   change to the code a group times makes those figures stale.
 '
 ' UPDATED
-'   2026-12-05
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -288,12 +288,16 @@ Private Sub BENCH7_Run(ByVal Force As Boolean)
 ' NOTES
 '   In a compared group, the result column says "same" or
 '   "DIFFERENT <value> vs <first variant>"; otherwise it prints the
-'   checksum. The check compares the result of the last run of each
-'   variant only.
+'   checksum.
+'   Every run, warm-up included, is compared with the warm-up of variant 1
+'   (groups marked "compare") or with the variant's own warm-up (the other
+'   groups, printed as UNSTABLE); the first difference is kept. The
+'   published run used the earlier check of the last run only: see
+'   "Result checks" in docs/RECOMMENDATIONS.md
 '   spread % = (slowest - fastest run) / median; above 20 the run is noisy.
 '
 ' UPDATED
-'   2026-12-05
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -312,7 +316,11 @@ Private Sub BENCH7_Run(ByVal Force As Boolean)
     Dim StartTick           As Currency 'Counter before the run
     Dim EndTick             As Currency 'Counter after the run
     Dim RunTimes()          As Double   'Seconds per variant and run
-    Dim Checks()            As Double   'Result of the last run per variant
+    Dim Checks()            As Double   'Warm-up checksum per variant
+    Dim RunCheck            As Double   'Checksum of the current timed run
+    Dim ExpectedCheck       As Double   'Checksum the current run must match
+    Dim IsDifferent()       As Boolean  'True once a variant differed
+    Dim FirstBadValue()     As Double   'First differing checksum per variant
     Dim Medians()           As Double   'Median seconds per variant
     Dim FastestMedian       As Double   'Lowest median in the group
     Dim SpreadPercent       As Double   'Run-to-run spread of one variant
@@ -359,19 +367,36 @@ Private Sub BENCH7_Run(ByVal Force As Boolean)
         For GroupNo = 1 To GROUPS
             ReDim RunTimes(1 To m_Count(GroupNo), 1 To RUNS)
             ReDim Checks(1 To m_Count(GroupNo))
+            ReDim IsDifferent(1 To m_Count(GroupNo))
+            ReDim FirstBadValue(1 To m_Count(GroupNo))
             ReDim Medians(1 To m_Count(GroupNo))
             'Warm-up run of every variant
             For VariantNo = 1 To m_Count(GroupNo)
                 Checks(VariantNo) = RunCase(GroupNo, VariantNo)
             Next VariantNo
+            'The warm-up of each variant is compared with that of variant 1
+            If m_Compare(GroupNo) Then
+                For VariantNo = 2 To m_Count(GroupNo)
+                    If Checks(VariantNo) <> Checks(1) Then
+                        IsDifferent(VariantNo) = True
+                        FirstBadValue(VariantNo) = Checks(VariantNo)
+                    End If
+                Next VariantNo
+            End If
             'Timed runs; the variant order is reversed on every even run
             For RunNo = 1 To RUNS
                 For Slot = 1 To m_Count(GroupNo)
                     If RunNo Mod 2 = 1 Then VariantNo = Slot Else VariantNo = m_Count(GroupNo) + 1 - Slot
                     QueryPerformanceCounter StartTick
-                    Checks(VariantNo) = RunCase(GroupNo, VariantNo)
+                    RunCheck = RunCase(GroupNo, VariantNo)
                     QueryPerformanceCounter EndTick
                     RunTimes(VariantNo, RunNo) = (EndTick - StartTick) / TickFrequency
+                    'Every timed run is checked; the first difference is kept
+                    If m_Compare(GroupNo) Then ExpectedCheck = Checks(1) Else ExpectedCheck = Checks(VariantNo)
+                    If RunCheck <> ExpectedCheck And Not IsDifferent(VariantNo) Then
+                        IsDifferent(VariantNo) = True
+                        FirstBadValue(VariantNo) = RunCheck
+                    End If
                 Next Slot
             Next RunNo
 
@@ -393,8 +418,10 @@ Private Sub BENCH7_Run(ByVal Force As Boolean)
                 SpreadPercent = (MaxOf(RunTimes, VariantNo) - MinOf(RunTimes, VariantNo)) / _
                     Medians(VariantNo) * 100
                 If m_Compare(GroupNo) Then
-                    If Checks(VariantNo) = Checks(1) Then Verdict = "same" _
-                        Else Verdict = "DIFFERENT " & Checks(VariantNo) & " vs " & Checks(1)
+                    If IsDifferent(VariantNo) Then Verdict = "DIFFERENT " & FirstBadValue(VariantNo) & " vs " & Checks(1) Else _
+                        Verdict = "same"
+                ElseIf IsDifferent(VariantNo) Then
+                    Verdict = "UNSTABLE " & FirstBadValue(VariantNo) & " vs " & Checks(VariantNo)
                 Else
                     Verdict = "checksum " & Checks(VariantNo)
                 End If

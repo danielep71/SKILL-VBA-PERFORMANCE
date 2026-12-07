@@ -301,9 +301,12 @@ class SmallLoops(unittest.TestCase):
         self.assertEqual({"MEDIUM"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nDoEvents\nNext K\nEnd Sub\n",
             "PERF009"))
-        self.assertEqual({"LOW"}, severity_of(
+        self.assertEqual({"MEDIUM"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nDebug.Print K\nNext K\nEnd Sub\n",
             "PERF020"))
+        self.assertEqual({"LOW"}, severity_of(
+            "Sub A()\nFor K = 1 To 3\nReDim Preserve A(K)\nNext K\nEnd Sub\n",
+            "PERF004"))
         self.assertEqual({"INFO"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nX = IIf(K > 1, 1, 2)\nNext K\n"
             "End Sub\n", "PERF018"))
@@ -347,7 +350,7 @@ class MeasuredSeverities(unittest.TestCase):
         ("PERF008", "HIGH", 'X = Evaluate("A1*2")', "X = Rate * 2"),
         ("PERF009", "HIGH", "DoEvents", "If I Mod 1000 = 0 Then DoEvents"),
         ("PERF019", "HIGH", "X = Col(I)", "X = Col(Key)"),
-        ("PERF020", "MEDIUM", "Debug.Print I", "Total = Total + I"),
+        ("PERF020", "HIGH", "Debug.Print I", "Total = Total + I"),
     ]
 
     def test_in_loop_severities(self):
@@ -380,7 +383,7 @@ class MeasuredSeverities(unittest.TestCase):
         for rule in ("PERF002", "PERF003", "PERF004", "PERF006", "PERF007",
                      "PERF008", "PERF009", "PERF010", "PERF013", "PERF017",
                      "PERF018", "PERF019", "PERF020", "PERF021"):
-            self.assertRegex(cvp.RULES[rule][1], r"\brun [A-K]\b", rule)
+            self.assertRegex(cvp.RULES[rule][1], r"\bruns? [A-M]\b", rule)
 
 
 class NoFindingCases(unittest.TestCase):
@@ -468,7 +471,7 @@ class NoFindingCases(unittest.TestCase):
     def test_perf020_inside_conditional_compilation(self):
         self.assertNotIn("PERF020", rules(self.loop(
             "#If DEBUG_MODE Then\nDebug.Print I\n#End If")))
-        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+        self.assertEqual({"HIGH"}, severity_of(self.loop(
             "#If DEBUG_MODE Then\nX = 1\n#End If\nDebug.Print I"),
             "PERF020"))
 
@@ -982,7 +985,7 @@ class Baseline(unittest.TestCase):
 
     def test_baseline_shows_new_and_counts_fixed_and_unchanged(self):
         after = ("\n\nSub A()\nDim I As Long, S As String\nFor I = 1 To N\n"
-                 "S = S & \"x\"\nDebug.Print I\nNext I\nEnd Sub\n")
+                 "S = S & \"x\"\nReDim Preserve A(I)\nNext I\nEnd Sub\n")
         with tempfile.TemporaryDirectory() as folder:
             path = write_module(folder, self.BEFORE)
             _, old = run_cli(path, "--json")
@@ -992,14 +995,14 @@ class Baseline(unittest.TestCase):
             write_module(folder, after)
             code, out = run_cli(path, "--baseline", str(base),
                                 "--fail-on", "MEDIUM")
-            self.assertEqual(1, code)          # the new Debug.Print is MEDIUM
-            self.assertIn("PERF020", out)
+            self.assertEqual(1, code)          # the new ReDim Preserve is MEDIUM
+            self.assertIn("PERF004", out)
             self.assertNotIn("PERF003", out)
             self.assertIn("1 new, 0 raised, 2 fixed, 1 unchanged", out)
             code, out = run_cli(path, "--baseline", str(base), "--json",
                                 "--fail-on", "HIGH")
             self.assertEqual(0, code)          # PERF003 is not new
-            self.assertEqual(["PERF020"], [f["rule"] for f in json.loads(out)])
+            self.assertEqual(["PERF004"], [f["rule"] for f in json.loads(out)])
 
     def test_same_file_name_in_two_folders(self):
         with tempfile.TemporaryDirectory() as folder:
