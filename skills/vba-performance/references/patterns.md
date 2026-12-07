@@ -8,21 +8,28 @@ any VBA host). Within each part, sections follow the order of impact.
 Contents
 
 Part A - Workbook interaction (`workbook`)
-- A1. Application-state guard (PERF021, PERF022)
+- A1. Application-state guard (PERF021, PERF022, PERF034)
 - A2. Read and write blocks as arrays (PERF002)
 - A3. Lookups through a Dictionary (PERF007)
 - A4. Deleting rows (PERF005)
 - A5. Select / Activate / clipboard (PERF001, PERF006)
 - A6. Whole columns, Evaluate, Calculate (PERF008, PERF010, PERF012)
 - A7. UDFs (PERF013)
+- A8. Status bar (PERF030)
 
 Part B - Pure VBA (`vba`)
-- B1. Building strings (PERF003)
+- B1. Building and scanning strings (PERF003, PERF028)
 - B2. Growing arrays (PERF004)
-- B3. Nested loops (PERF023)
+- B3. Nested loops (PERF023, PERF036)
 - B4. DoEvents and loop conditions (PERF009, PERF024)
-- B5. Collections and small costs (PERF011, PERF014-020)
+- B5. Collections and small costs (PERF011, PERF014-020, PERF035)
 - B6. Results recomputed, costly helpers, large ByVal arrays (PERF025)
+- B7. Late binding and API calls in loops (PERF026, PERF027)
+- B8. Dates and format strings (PERF029)
+- B9. UTF-8 and CSV files (PERF031)
+- B10. 64-bit declarations and memory copies (PERF032, PERF033)
+- B11. Searching and sorting (see also B3)
+- B12. Numbers: conversion, rounding, division
 
 # Part A - Workbook interaction
 
@@ -67,6 +74,11 @@ ErrorHandler:
 End Sub
 ```
 
+Calculation is the guard that matters. Measured on 1,000 writes feeding
+formulas, with a change handler that only counts (run J): calculation manual
+alone 3.9x, `ScreenUpdating` or `EnableEvents` off alone 1.2x each, all three
+17.5x, and one block write instead of the loop 350x.
+
 Traps
 - Setting `Calculation` fails when no workbook is open; set it after the
   workbook exists.
@@ -75,6 +87,13 @@ Traps
 - `EnableEvents = False` also silences the user's own event handlers the
   macro may rely on. Check before disabling.
 - A UDF must never change these settings (Excel ignores or errors).
+- The checker reads one procedure at a time: `PERF021` flags a loop whose
+  guards the calling procedure set. Check the callers before reporting it.
+- `End` stops all code at once: no error handler and no cleanup label runs,
+  so the settings stay off, and module variables are cleared (`PERF034`).
+  Leave through the cleanup label instead (`GoTo CleanExit`, or raise an
+  error the handler restores from). The checker sees `End` only in the
+  procedure that turns the settings off, not in a procedure it calls.
 
 ## A2. Read and write blocks as arrays
 
@@ -93,7 +112,9 @@ Next RowIndex
 Ws.Range(Ws.Cells(2, 1), Ws.Cells(LastRow, 3)).Value2 = Data
 ```
 
-Typical gain: 10x-1000x on thousands of rows.
+Measured (run I): about 30 us per row read and written cell by cell, 27 us
+of it the write; one read and one write of the block is 42-46x faster at
+1,000, 10,000 and 100,000 rows.
 
 Traps
 - `Range.Value` returns a **1-based 2-D** array `(row, column)`, even for one
@@ -117,6 +138,9 @@ Traps
   original per-cell code may have raised a type mismatch there; keep the
   same outcome.
 - Multi-area ranges (`Union`) return only the first area.
+- The checker cannot see types: a `.Value` read on a variable of a user
+  class is flagged as `PERF002` like a cell. Dismiss it after reading the
+  declaration.
 - Formatting (`.Font`, `.Interior`, `.NumberFormat`) has no array form:
   format the whole block or whole columns in one call, or use conditional
   formatting / a style for data-dependent formats. Measured in Excel 365,
@@ -151,6 +175,20 @@ For RowIndex = 1 To UBound(Data, 1)
     End If
 Next RowIndex
 ```
+
+When it pays off (run J, half the keys missing): an exact `VLookup` or
+`Match` costs about 5.5 ns per table row per lookup (12 us at 1,000 rows,
+0.55 ms at 100,000), and `.Find` 50-100x that: never `Find` in a loop.
+Building the Dictionary costs about 1.4 us per table row, so it pays off
+above about 250 lookups. On sorted keys, `Match(k, keys, 1)` followed by a
+check that the key found equals the one sought costs 15 us at any size, the
+fastest form for few lookups in a large table; one read and a binary search
+in VBA was the fastest everywhere else.
+
+`PERF007` also reports any other `WorksheetFunction` call in a loop at
+MEDIUM: `Min`, `Round` and the like cost about 2.2 us each, 25-32x the VBA
+equivalent (runs A-C). Compute in VBA; for Excel-identical rounding, mind
+the half-to-even trap.
 
 Traps
 - Keep first-match semantics (`If Not .Exists`), case sensitivity
@@ -204,7 +242,7 @@ End With
 Measured on 10,000 x 5 values: the clipboard itself is not slower than
 `.Value2 =` (within 1.0 to 1.55x either way); avoid it for its side effects
 (the user's clipboard is replaced, copy mode stays on) and avoid `Select`
-with `ScreenUpdating` on.
+with `ScreenUpdating` on. `PERF006` is LOW outside loops for that reason.
 
 `Src.Copy Destination:=Dest` copies formats and formulas without the
 clipboard. Keep `Activate`/`Select` when the macro's purpose is to leave the
@@ -215,16 +253,26 @@ selection.
 
 - Bound ranges to the data: `Ws.Cells(Ws.Rows.Count, 1).End(xlUp).Row`,
   `CurrentRegion`, `ListObject.DataBodyRange`. `Range("A:A").Value` reads
-  1,048,576 cells.
-- `Evaluate` parses a formula each call. One `Evaluate` over a whole block
-  (an array formula) can replace a loop; one per row cannot.
-- `Calculate` once after the loop, or `Ws.Range(...).Calculate` for the
-  part that matters.
+  1,048,576 cells: reading it and scanning to `UBound` cost 43x the used
+  block (run I). A whole column passed to a worksheet function (`Match`,
+  `CountIf`) cost the same as the used block, since Excel stops at the used
+  range: `PERF012` does not flag it.
+- `Evaluate` and `[A1]` parse a formula each call: about 30 us, as much as
+  a cell write, 260-290x the same calculation in VBA (run J). Read the
+  inputs once; one `Evaluate` over a whole block (an array formula) can
+  replace a loop, one per row cannot. `[A1]` and `Application.Evaluate`
+  read the active sheet: use `Ws.Evaluate` or a `Range`.
+- `Calculate` once after the loop: `Application.Calculate` per write cost
+  11x that on 2,000 formulas, and 13.5x more with 500 volatile UDF cells in
+  the workbook (run J). `Range.Calculate` recalculates only that range
+  (dependants outside it stay stale) and `Worksheet.Calculate` leaves other
+  sheets stale: use them only when nothing outside depends on the change.
 
 ## A7. UDFs
 
-- `Application.Volatile` recalculates the function on every change anywhere
-  in the workbook. Make every input an argument instead, so Excel's
+- `Application.Volatile` recalculates every cell of the function on every
+  change anywhere in the workbook: about 10 us per cell, 5 ms per write
+  with 500 cells, 103x the same UDF not volatile (run J). Make every input an argument instead, so Excel's
   dependency tree tracks it. Removing Volatile changes **when** the function
   recalculates: if it reads something not passed as an argument (another
   sheet by name, `Now`, a file), it will show stale values. Propose, don't
@@ -238,9 +286,27 @@ selection.
   dependency is pending) and calls it again later: keep it cheap to fail
   fast.
 
+## A8. Status bar
+
+`Application.StatusBar` costs 62-72 us per update, even with `ScreenUpdating`
+off: on every pass of a 5,000-pass loop it made the loop 980-1,500x slower
+(run K). Throttle it like `DoEvents`:
+
+```vba
+If RowIndex Mod 1000 = 0 Then Application.StatusBar = "Row " & RowIndex
+```
+
+or every 0.2 s by a clock. `PERF030` does not flag an update under a `Mod`
+or clock test.
+
+Traps
+- Reset it at the end and on the error path: `Application.StatusBar = False`
+  gives the bar back to Excel; a left-over message stays until Excel closes.
+- `Timer` resets to 0 at midnight: a clock throttle must handle the wrap.
+
 # Part B - Pure VBA
 
-## B1. Building strings
+## B1. Building and scanning strings
 
 ```vba
 'Slow: copies the whole string every pass
@@ -260,17 +326,78 @@ Csv = VBA.Join(Parts, ",") & ","
 For character-by-character building (escaping, parsing), pre-size a buffer
 with `Space$(n)` and fill it with the `Mid$` statement, then `Left$` to the
 used length. Matters from a few thousand concatenations upward; below that,
-leave it.
+leave it. Measured (run D): `S = S & X` cost 11x a buffer at 10,000
+appends and 35x at 30,000; `Join` was 1.8x the buffer and the simplest fix.
+On a 10,000-line CSV export, `Join` was 5.3x faster than `S = S & X`
+(run H). Growing the buffer itself, `Buf = Buf & Space$(Len(Buf))` or
+`Buf = Buf & Space$(Cap)` where the loop doubles `Cap`, runs about log2(n)
+times and is not flagged.
+
+`S = S + X` builds a string the same way when `S` is a `String`, or an
+untyped or `Variant` variable given text: `PERF003` reports it too. Use `&`
+for text: `+` adds when both operands look numeric (`"1" + "2"` is 3).
+
+`Join` is the fix for a string built in a loop, not something to call on
+every pass. `PERF028` reports `Join` of the array the loop is filling
+(quadratic, like `S = S & X`) and `Join` inside `InStr` used as a membership
+test: that rebuilds the whole string for each check, 1.2x slower than a plain
+scan, while a `Dictionary` built once is 4x faster than the scan (run E).
+Joining a small array rebuilt on each pass, such as the fields of one CSV
+line, is cheap and not flagged.
+
+Scanning text: `Mid$` one character at a time costs 62 ns per character,
+16x `InStr` to find a character and 5x a `Byte` array to process each one
+(run D). To find, jump with `InStr` / `InStrRev`, or test a fixed shape with
+`Like` (`"###-####"`). To process every character, copy the string into a
+`Byte` array (two bytes per character, low byte first) and step through it:
+
+```vba
+Dim Bytes() As Byte
+Dim Pos     As Long
+Dim Digits  As Long
+Bytes = Text
+For Pos = 0 To UBound(Bytes) Step 2
+    If Bytes(Pos + 1) = 0 And Bytes(Pos) >= 48 And Bytes(Pos) <= 57 Then Digits = Digits + 1
+Next Pos
+```
+
+`VBScript.RegExp` costs 3.6 us to create and 0.8 us per `Test`: created per
+call it is 61x `Like`, created once 13x, and twelve `InStr` loops beat one
+alternation `Execute` 24x (run D). Use it only for a pattern `Like` and
+`InStr` cannot express, created once outside the loop. A CSV parser that
+jumps with `InStr` is 5.2x one that reads `Mid$` character by character
+(run H, B9). To sort long strings, sort an index instead: swapping two
+1,500-character strings costs 190 ns, 12x two `Long` indices (run D, B11).
+
+Traps
+- `Like` under `Option Compare Binary` (the default) is case-sensitive, and
+  `[A-Za-z]` does not match accented letters.
+- `Left$` and the other `$` functions raise error 94 on `Null`, where `Left`
+  returns `Null`. Cells give `Empty`; database fields can give `Null`.
+- A `RegExp` pattern built with `Join(Words, "|")` breaks when a word holds
+  `.`, `(`, `+`, `$` or `\`: escape each word first.
+- Converting text to numbers: B12.
 
 ## B2. Growing arrays
 
-`ReDim Preserve` copies the array. Size it once when the count is known
-(rows in the source block is an upper bound), and trim once at the end. When
-unknown, double the capacity when full:
+`ReDim Preserve` copies the array. Size it once to an upper bound (the rows
+of the source block), and trim once at the end. When there is none, double
+the capacity when full:
 
 ```vba
 If Used > UBound(Buffer) Then ReDim Preserve Buffer(1 To 2 * UBound(Buffer))
+
+'or with a capacity variable, grown by a factor or a fixed chunk
+If Used > Capacity Then Capacity = Capacity * 2: ReDim Preserve Buffer(1 To Capacity)
 ```
+
+`PERF004` does not flag either form: the `ReDim` runs under the capacity
+check, and the capacity grows by a factor or a chunk larger than one.
+
+Measured on a 1-D array, 64-bit Excel (run K): `ReDim Preserve` per item
+costs 80-420 ns per input item, 2.4-6.7x sizing once, so `PERF004` is
+MEDIUM. Doubling or chunks of 1,000 come within 1.5x of sizing once.
+Filling a `Collection` and copying it into an array is no fix: 4-6.5x.
 
 Only the **last** dimension of a multi-dimensional array can be preserved;
 build rows-as-columns or use a 1-D array per column if needed.
@@ -284,23 +411,79 @@ position, as in A3, which works the same on plain VBA arrays), or sort both
 lists and walk them together in one pass. Small fixed inner loops (the 3
 coordinates of a point, the 12 months of a year) are fine.
 
+`PERF036` reports the inner `For` that compares its element with a value of
+the outer pass: `If A(i) = A(j)` (every pair, S3), or `If A(j) = Key` with
+`Key = A(i)` (a linear search per item, S1). A linear search in 100,000
+values costs 650 us, 1,100x a binary search; comparing every pair of 5,000
+items takes 0.12 s, 19x one `Dictionary` pass, and 50,000 items about 12 s.
+Copying `A(i)` to a variable first saves only 22% (run E).
+
+```vba
+Set Seen = CreateObject("Scripting.Dictionary")
+For i = LBound(A) To UBound(A)
+    If Seen.Exists(A(i)) Then
+        Dup = i: Exit For
+    End If
+    Seen.Add A(i), i
+Next i
+```
+
+Traps
+- A `Dictionary` compares keys by type and, by default, case-sensitively:
+  `1` and `"1"` are two keys, `"a"` and `"A"` too. Set `CompareMode` before
+  the first `Add` when the old `=` compared text with `Option Compare Text`.
+- A sorted array with binary search keeps the order and costs no object,
+  but sorting changes positions: keep the original index alongside.
+- Not flagged: an inner loop with literal bounds (constant work), a 2-D walk
+  `M(i, j)`, and a sort's `A(j) > A(j + 1)`, which is not a search.
+
 ## B4. DoEvents and loop conditions
 
-- `DoEvents` keeps Excel responsive but costs per call: throttle with
-  `If Counter Mod 1000 = 0 Then DoEvents`. A status-bar update
+- `DoEvents` keeps Excel responsive but costs 46 us per call, 1,700x the
+  loop without it (run A): throttle with
+  `If Counter Mod 1000 = 0 Then DoEvents`, or every 0.1 s by a clock
+  (`Timer` resets to 0 at midnight: handle the wrap). The checker does not
+  flag a `DoEvents` under a `Mod`, `GetInputState` or clock test, on one line
+  or as an `If` block. A status-bar update
   (`Application.StatusBar`) per row is the same problem: throttle it too.
-- `Do While Counter <= Col.Count` re-reads `Count` every pass; `For` bounds
-  are read once.
+- A `Do While` / `While` condition runs every pass; `For` bounds are read
+  once. What it costs depends on what it reads (run K): `UsedRange.Rows.Count`
+  about 0.2 ms per pass and `End(xlUp)` about 7 us (`PERF024` HIGH), `Count`
+  on a variable `As Object` about 0.5 us (MEDIUM), `UBound`, `Len` and
+  `Count` on a `Collection` a few nanoseconds (not flagged). Read a sheet
+  bound once before the loop, unless the loop changes it.
 
 ## B5. Collections and small costs
 
-- `Col(i)` / `Col.Item(i)` on a `Collection` walks from the head: use
-  `For Each`, or copy to an array once. Keyed access `Col(Key)` is fine.
+- `Col(i)` / `Col.Item(i)` on a `Collection` walks from the head: 27 us per
+  read at 20,000 items, 520x `For Each` (run E). Use `For Each`, or copy to
+  an array once. Keyed access `Col(Key)` is fine.
 - `Dim X As Long` not `Integer`; declare every variable's type (`Dim A As
-  Long, B As Long`, not `Dim A, B As Long`).
-- In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`), avoid
-  `IIf`, avoid `Dim X As New T`, avoid `Debug.Print`, and hoist
-  `CreateObject` out of the loop.
+  Long, B As Long`, not `Dim A, B As Long`), every parameter's and every
+  `Function` result's (`PERF014`). A `DefLng A-Z` line types the names it
+  covers, so they are not flagged; `DefVar` keeps them Variant.
+- `Option Explicit` at the top of every module (`PERF035`): without it a
+  mistyped name is a new, empty Variant, a silent bug as well as a slow one.
+  Adding it can stop compilation on names never declared: declare them, it
+  is the point.
+- In hot loops, use `$` string functions (`VBA.Mid$`, `VBA.Trim$`).
+- Objects created in a loop (`PERF011`): `CreateObject("Scripting.Dictionary")`
+  costs about 0.4 ms per pass, 130-220x one Dictionary emptied with
+  `RemoveAll` (run K, HIGH); `VBScript.RegExp` 3.6 us (run D) and
+  `Scripting.FileSystemObject` 7-10 us (run K, MEDIUM); `New Collection`
+  about 0.25 us (not flagged). Create the object once before the loop.
+  `RemoveAll` keeps `CompareMode`: set it once, to what every pass needs.
+- `Debug.Print` costs 0.45-1.8 ms per line with the VBA editor open,
+  10,700-24,000x the loop without it (run K; not measured with the editor
+  closed). Behind a `Const` or `#Const` debug flag it costs nothing
+  measurable: keep debug output behind a flag, or print every 1,000 passes.
+  The checker does not flag a `Debug.Print` inside an `#If` block.
+- `IIf` costs 3.2-3.7x `If`, about 0.1 us per call (run K), and `Switch`
+  5.5x `If`/`ElseIf` (run A); replace them, and `Choose`, because every
+  argument runs, side effects and errors included.
+- `Dim X As New T` has no measurable cost per call (run F); the problem is
+  correctness: every reference recreates the object, so after
+  `Set X = Nothing`, `X Is Nothing` is still `False`. Use `Dim X As T` and `Set X = New T` once.
 - `For Each` over a Collection or a Range is fast; over an array it is
   slower than an indexed `For` with `LBound`/`UBound`.
 - These rarely matter outside loops that run tens of thousands of times.
@@ -336,3 +519,277 @@ and only its shape (`PERF025`): it cannot know how large the array is.
   `PERF025` is HIGH when the procedure walks the array
   (`For ... To UBound(X)`) or indexes it in 2-D and is called inside a loop
   in the same file; a 2-3 item tuple read by constant index stays LOW.
+
+Smaller call costs, which matter only past millions of passes (run A): a
+`ParamArray` helper (the maximum of three values) costs 415 ns, 6x an inline
+`If`, while a typed function with a fixed argument list is 2.2x; a value
+read through `Property Get`, or a `Sub` called per pass, costs 45 ns, 5x a
+local variable. Copy the value to a local before the loop.
+
+Traps
+- A class's `Public` field passed `ByRef` is a hidden property pair: the
+  callee changes a copy, so `Increment Obj.Number` leaves `Number` unchanged
+  (run F). Copy it to a local, pass that, and assign it back.
+- Two objects that refer to each other (parent and child, or an object
+  holding a UserForm control) are never released: `Class_Terminate` ran 0 of
+  2 times (run F), so memory grows on every run. Break the link
+  (`Set Child.Parent = Nothing`) before releasing them.
+
+## B7. Late binding and API calls in loops
+
+- A call or property read through a variable declared `As Object` costs
+  about 1.4-1.6 us, 19x the same call through a typed variable (70 ns), run
+  F. Declare the variable with its class (`As cItem`), or with the library
+  type after adding the reference (`As Scripting.Dictionary`, 1.5x faster
+  than late bound for a `Dictionary`, run F). `PERF026` reports member
+  access on an `As Object` variable inside a loop.
+- A call through `Declare` costs about 1.7 us whatever the function does,
+  42x a VBA function call (run G). Call it once before the loop and reuse
+  the result (`PERF027`, LOW). Waiting with `Sleep` or polling with
+  `DoEvents` (MEDIUM) wastes up to the poll interval per pass: wait on the
+  process handle (`WaitForSingleObject`), or use `Application.Wait` or
+  `Application.OnTime`.
+
+Traps
+- Early binding needs the reference on every machine that runs the
+  workbook; a missing reference breaks compilation of the whole project.
+  Keep `As Object` where the library may be absent, and copy what the loop
+  needs into typed locals.
+- `Declare` statements need `PtrSafe` and `LongPtr` handles on 64-bit
+  Office.
+
+## B8. Dates and format strings
+
+Functions that parse an interval or format string cost 0.3-0.9 us, 3-14x the
+direct form (run B). `PERF029` reports them inside loops.
+
+| Slow | Fast | Ratio |
+| --- | --- | --- |
+| `DateDiff("d", d1, d2) = 0` | `d1 = d2` (whole dates) | 13.7x |
+| `DatePart("w", d, vbMonday)` | `Weekday(d, vbMonday)` | 7.8x |
+| `Format$(d, "yyyy-mm-dd")` as a key | `CStr(CLng(d))` | 5.7x |
+| `DateDiff("d", d, DateSerial(y, 12, 31))` | `DateSerial(y, 12, 31) - d` | 4.4x |
+| `DatePart("yyyy", d)` | `Year(d)` | 3.0x |
+
+Traps
+- `d1 = d2` and `d2 - d1` are exact only for whole dates; a date with a time
+  part compares and subtracts the time too. Use `Int(d)` first when it may
+  carry one; `CLng(d)` rounds the time to the nearest day, so an afternoon
+  timestamp gets the next day's key.
+- `Format$` output depends on the locale for names and separators; a key
+  built with `CStr(CLng(d))` does not, but it is not human-readable.
+
+## B9. UTF-8 and CSV files
+
+`ADODB.Stream` with `Charset = "utf-8"`, `LoadFromFile` and `ReadText` took
+11.3 s on a 10 MB file; reading the bytes with `Get` and decoding them with
+one `MultiByteToWideChar` call took 16 ms, 700x faster, and 70x a VBA byte
+loop (run H). `PERF031` reports `ReadText` of a stream whose `Charset` was
+last set to UTF-8 (by name, or inside a `With` block). For small files the
+stream is fine; above a few MB, read the bytes and decode them once:
+
+```vba
+Private Const CP_UTF8 As Long = 65001
+Private Const MB_ERR_INVALID_CHARS As Long = 8
+Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" ( _
+    ByVal CodePage As Long, ByVal dwFlags As Long, _
+    ByVal lpMultiByteStr As LongPtr, ByVal cbMultiByte As Long, _
+    ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long) As Long
+
+'Bytes() holds the file (Get of a Byte array sized to LOF), without the
+'EF BB BF mark at its start; First and Count say which bytes to decode
+If Count <= 0 Then
+    Text = vbNullString                 'empty file, or only the mark: valid
+Else
+    Chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(Bytes(First)), Count, 0, 0)
+    If Chars = 0 Then Err.Raise vbObjectError + 1, , "Invalid UTF-8 (" & Err.LastDllError & ")"
+    Text = String$(Chars, vbNullChar)
+    MultiByteToWideChar CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(Bytes(First)), Count, StrPtr(Text), Chars
+End If
+```
+
+CSV import, 10 MB, 150,001 lines of 8 fields (run H): the whole file goes
+from disk to a 2-D array in about 0.55 s, against about 14 s with
+`ADODB.Stream` and a `Mid$` parser.
+
+| Step | Slow form | Fast form | Ratio |
+| --- | --- | --- | --- |
+| Read and decode | `ADODB.Stream` `ReadText`, 11.3 s | `Get` + `MultiByteToWideChar`, 16 ms | 700x |
+| Parse into a 2-D array | `Mid$` per character, 2.5 s | `InStr` to the next comma, quote or line break, 0.52 s | 5.2x |
+| Write 5,000 x 8 values | `Cells(r, c).Value` per cell, 1.1 s | one `Range.Value` = 2-D array, 51 ms | 22x |
+| Export 10,000 lines | `S = S & Line`, 0.50 s | `Join`, then encode once and `Put`, 93 ms | 5.3x |
+
+The parser reads a field up to the next comma or `vbCr` with `InStr`; a
+field that starts with a quote runs to the closing quote, a doubled quote
+standing for one (RFC 4180). `ParseInStr` in `docs/benchmarks/M_BookBench7.bas`
+is the measured version. `Split` of lines, then of fields, is only 1.08x
+faster and gives a wrong result on a quoted field with a comma: not worth
+it. For the export, `Join` matters more than the encoder: `WideCharToMultiByte`
+was 1.3x a VBA loop and on par with `ADODB.Stream` `SaveToFile`, which is
+fine for writing.
+
+Traps
+- Invalid UTF-8 through `ADODB.Stream` raises no error and cuts the text
+  (run H). With `MB_ERR_INVALID_CHARS` the API returns 0 and
+  `Err.LastDllError` is 1113: check it and report the file as invalid.
+- `Get`, `Input$` and `Line Input` read bytes as ANSI: one accented letter
+  became two characters. Decode them, never use the result as text directly.
+- `Input$(LOF(f), f)` in `Input` mode stops at a Ctrl-Z character: open the
+  file `For Binary` and use `Get`.
+- Text written to cells through `Range.Value` is converted with US rules
+  whatever the system locale: under an Italian locale `"1234.56"` became the
+  number 1234.56 and `"1,5"` stayed text, `"007"` became 7, `"2026-11-29"` a
+  date, and the next numbers took that date format (run H). Convert each
+  field to its type in VBA before the write, set `NumberFormat = "@"` on
+  text columns (codes, IDs) first, and set every column's number format.
+
+## B10. 64-bit declarations and memory copies
+
+Not a speed rule: code written for 32-bit Office breaks or crashes 64-bit
+Office, and API code is where speed tricks live.
+
+- `Declare` needs `PtrSafe` on 64-bit Office, or the module does not compile
+  (`PERF032` HIGH). Every handle, pointer and address (`hWnd`, `hProcess`,
+  `lpBuffer`, `VarPtr` results) passed `ByVal` must be `LongPtr`; plain
+  counts and flags stay `Long` (`PERF032` MEDIUM for a `ByVal ... As Long`
+  with a handle or pointer name). A `ByRef X As Long` is a pointer VBA
+  builds itself: it stays `Long` when the API writes a 32-bit value.
+- Keep 32-bit declarations only in the `#Else` branch of `#If VBA7` (Office
+  2007 and older) or `#If Win64` (32-bit Office); the checker does not flag
+  them there.
+- `CopyMemory` (`RtlMoveMemory`) with a length of 4, or an offset such as
+  `VarPtr(X) + 8`, assumes 4-byte pointers (`PERF033`). Write the length as
+  `LenB(X)` or `N * LenB(A(1))`, and take pointer sizes from `#If Win64`.
+  Offsets inside an array of numbers (`VarPtr(A(1)) + 8`) are fine and not
+  flagged.
+
+```vba
+#If VBA7 Then
+    Private Declare PtrSafe Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" ( _
+        ByRef Destination As Any, ByRef Source As Any, ByVal Length As LongPtr)
+#Else
+    Private Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" ( _
+        ByRef Destination As Any, ByRef Source As Any, ByVal Length As Long)
+#End If
+
+CopyMemory Target(1), Source(1), N * LenB(Source(1))
+```
+
+When it pays off (run G): one call costs about 1.7 us and then moves bytes
+at memory speed, while a VBA loop costs about 20 ns per `Double`, so the
+break-even is about 100 elements per call.
+
+| Task | VBA | `CopyMemory` | Verdict |
+| --- | --- | --- | --- |
+| Copy a whole array (1,000,000 `Double`) | `B = A`: 0.8 ms | 0.8 ms | `B = A`: as fast, no API |
+| Copy a slice (1,000,000 of 2,000,000) | `For` loop: 20 ms | 0.9 ms (24x) | Only when repeated many times |
+| Insert 500 values into a sorted array of 100,000 | `For` loop shift: 516 ms | 8.7 ms (59x) | The clear case: large overlapping moves, repeated |
+
+Before the inserts, check whether collecting the values and sorting once
+avoids them. Pass array elements `ByRef` (`CopyMemory B(1), A(1), N *
+LenB(A(1))`) and addresses `ByVal`, keep addresses in `LongPtr` variables,
+and copy numeric element types only. A zero length is harmless (run G).
+
+Traps
+- Swapping strings by copying their pointers is 300x slower than swapping
+  two indices (run G), even written 64-bit safe: swap indices.
+- `RtlZeroMemory` or `CopyMemory` over `String`, `Object` or `Variant`
+  elements copies pointers, not values, and corrupts memory.
+- `PERF032` reads names, not meaning: a `ByVal Handle As Long` that really
+  is a 32-bit id is a false positive; a pointer named `Buffer` is missed.
+
+## B11. Searching and sorting
+
+These costs grow with the data, so the figures give the size measured (run
+E). A search inside a loop is `PERF036` (B3).
+
+| Need | Slow form | Fast form | Measured |
+| --- | --- | --- | --- |
+| Find a value once per item | linear scan, 650 us per search in 100,000 values | binary search on a sorted array, 0.6 us | 1,100x |
+| Duplicates, matching two lists | every pair, 0.12 s for 5,000 items | one pass with a `Dictionary` | 19x |
+| Drop duplicates | `Collection` + `On Error Resume Next`, 2.6 us per item | `Dictionary.Exists` | 2.2x |
+| Sort numbers | QuickSort on a `Variant` array, 2.6 us per element | QuickSort on `Double()` | 4.4x |
+| Sort dates (integer keys in a narrow range) | comparison sort, 0.48 us per element | CountSort, one counter per day | 7x |
+| Sort long strings | swap the strings, 190 ns per swap (run D) | sort an index array | 12x |
+
+Lookups by key, 100,000 lookups among 100,000 string keys: a binary search
+on a sorted `String` array 0.76 us, `Scripting.Dictionary.Exists` 1.6 us
+early bound (`As Scripting.Dictionary`, run F) and 2.2-2.9 us late bound, a
+`Collection` key with `On Error` 2.7 us. So:
+
+- A fixed table read many times (a holiday calendar, curve pillars): a
+  sorted typed array and a binary search, about 2x an early-bound
+  `Dictionary` and 3-4x a late-bound one.
+- Building a set, counting or grouping as the data arrives: a `Dictionary`.
+- One `WorksheetFunction.Sort` call is 1.14x QuickSort on a typed array, and
+  fine when the data is already on the sheet.
+
+```vba
+'Position of Key in Keys (sorted ascending with the same comparison), or
+'LBound(Keys) - 1 when it is missing (0 is a valid index of a Split result)
+Lo = LBound(Keys): Hi = UBound(Keys): Found = Lo - 1
+Do While Lo <= Hi
+    Middle = (Lo + Hi) \ 2
+    Order = StrComp(Keys(Middle), Key, vbBinaryCompare)
+    If Order = 0 Then Found = Middle: Exit Do
+    If Order < 0 Then Lo = Middle + 1 Else Hi = Middle - 1
+Loop
+```
+
+Traps
+- A binary search must compare the way the array was sorted. Excel sorts
+  without case and with accented letters beside their base letter
+  (`apple`, `Banana`, `élan`, `zebra`), while VBA's `<` and `vbBinaryCompare`
+  put capitals first and `é` after `z`: the search misses keys. Sort in VBA
+  with the comparison you search with, or search with `vbTextCompare` and
+  test it on mixed-case and accented keys.
+- `Collection` keys ignore case (`"a"` and `"A"` are the same key), while a
+  `Dictionary` compares with case by default: replacing one with the other
+  changes which items count as duplicates. Set `CompareMode =
+  vbTextCompare` before the first `Add` to keep the `Collection` behavior.
+- `Set Col = Nothing` and `Set Col = New Collection` empty a collection only
+  for that variable: another variable, a class field or a `ByRef` holder
+  still sees the old items.
+- A multi-key sort on keys concatenated with `Format$(Number, "0000000.00")`
+  sorts negative numbers wrongly as text: compare key by key.
+- A collection built with `On Error Resume Next` hides every other error
+  raised in the loop.
+
+## B12. Numbers: conversion, rounding, division
+
+No checker rule: these are the traps of moving a calculation between VBA,
+the sheet and text, which a speed fix often does.
+
+- `WorksheetFunction.Round` costs about 2.2 us per call, like any
+  `WorksheetFunction` call (runs A-C). VBA's own `Round`, `CLng` and `CInt` round
+  half to even: `CLng(2.5) = 2`, `Round(-2.5) = -2`, while
+  `WorksheetFunction.Round(2.5, 0) = 3`. On 200,000 values rounded to 2
+  decimals, the totals differed by 99.98 (run B).
+- Half away from zero in `Double` (`Sgn(X) * Int(Abs(X) * 100 + 0.5) / 100`)
+  gives 2.67 for 2.675. Through `CDec` it matches `WorksheetFunction.Round`
+  on all 200,000 values and is 3.7x faster (run B):
+
+```vba
+'Rounds X to Digits decimals half away from zero, as the sheet's ROUND
+Factor = 10 ^ Digits
+Rounded = CDbl(Sgn(X) * Int(CDec(Abs(X)) * Factor + 0.5) / Factor)
+```
+
+Traps
+- `A \ B` truncates toward zero (`-7 \ 2 = -3`), `Int(A / B)` floors (`-4`),
+  `CLng(A / B)` rounds half to even (`CLng(7 / 2) = 4`, `CLng(5 / 2) = 2`).
+  `\` also rounds each operand to a whole number first: `4.5 \ 1.5` is 2,
+  while `4.5 / 1.5` is 3. Swap them only for whole-number operands within
+  `Long`, non-negative, with an exact division.
+- `Double` is not exact: `1E18 + 1 = 1E18`, `0.1 + 0.2 <> 0.3`. Amounts that
+  must reconcile to the cent need `Currency` or `Decimal`.
+- Small literals are `Integer`: `Const SECONDS = 60 * 60 * 24` overflows.
+  Write `60& * 60 * 24`.
+- `CDbl` follows the system locale: with an Italian locale `CDbl("1.5") =
+  15`, silently. `Val` ignores the locale and stops at a comma: `Val("1,5") =
+  1`. Convert text only after checking its exact format, or parse the digits.
+- `IsNumeric` accepts `"1e5"`, `"1.000,5"`, `" 42 "`, `"&H10"`, `"(5)"`,
+  `"5-"` and a currency sign: it answers "can VBA coerce this", not "is this
+  a plain number".
+- `And`, `Or` and `Xor` round non-integer operands to `Long` first:
+  `-0.4 Or 1` is not negative, and values beyond about 2.1e9 overflow.

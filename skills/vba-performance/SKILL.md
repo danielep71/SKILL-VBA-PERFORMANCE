@@ -57,16 +57,18 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
 
    The report groups each file's findings by category (workbook
    interaction first, then pure VBA) and by severity. `--list-rules` prints
-   every rule with its category and fix. It reads text, not a
-   compiled project: it doesn't know types or data sizes, and loop bounds
-   it sees only lexically (a sheet read in a helper called from a loop is
-   invisible to it; a guard such as `ScreenUpdating` turned off by the
-   calling procedure is just as invisible, so check the callers before
-   reporting `PERF021` / `PERF022`). A finding inside a loop drops one
-   severity level when every open loop is small and fixed (literal bounds
-   and at most 10 passes, or `For Each` over an `Array(...)` of at most 10
-   items); a small loop inside a large one keeps its level. Treat each
-   finding as a lead.
+   every rule with its category and fix. It reads text, not a compiled
+   project: it doesn't know types or data sizes (a `.Value` read on a
+   variable of a user class is flagged as `PERF002` like a cell), and it
+   sees loop bounds only lexically (a sheet read in a helper called from a
+   loop is invisible to it). It reads one procedure at a time: a guard
+   such as `ScreenUpdating` turned off by the calling procedure is
+   invisible, so `PERF021` flags a loop whose caller set the guards; check
+   the callers before reporting `PERF021` / `PERF022`. A finding inside a
+   loop drops one severity level when every open loop is small and fixed
+   (literal bounds and at most 10 passes, or `For Each` over an
+   `Array(...)` of at most 10 items); a small loop inside a large one keeps
+   its level. Treat each finding as a lead.
 3. **Triage by hot path.** For each finding, decide: is it on the slow path,
    and how many times does it run? A `S = S & X` over 5 menu items is
    irrelevant; the same line over 50,000 rows is the bottleneck. Discard
@@ -176,35 +178,46 @@ outside Excel, use `--category vba`.
 | Rule | Severity | Pattern |
 |---|---|---|
 | PERF001 | MEDIUM (HIGH in loop) | `.Select` / `.Activate`; `Selection` / `ActiveCell` reads are LOW |
-| PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` ... inside a loop (in a `.frm`, only `Range(` / `Cells(`) |
+| PERF002 | HIGH | `Range` / `Cells` / `.Value` / `.Font` / `.UsedRange` ... inside a loop (in a `.frm`, only `Range(` / `Cells(` / `.UsedRange`) |
 | PERF005 | HIGH | rows / cells `Delete` or `Insert` inside a loop |
-| PERF006 | MEDIUM (HIGH in a loop) | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard) |
-| PERF007 | HIGH | `VLookup` / `Match` / `CountIf` / `.Find` inside a loop |
-| PERF008 | MEDIUM | `Evaluate` / `[A1]` inside a loop |
+| PERF006 | LOW (HIGH in a loop) | `.Copy` / `.Paste` / `.PasteSpecial` (clipboard; no speed cost measured outside loops, only side effects) |
+| PERF007 | HIGH (MEDIUM for any other `WorksheetFunction.*`) | `VLookup` / `Match` / `CountIf` / `.Find`, or any `WorksheetFunction` call, inside a loop |
+| PERF008 | HIGH | `Evaluate` / `[A1]` inside a loop |
 | PERF010 | HIGH | `Calculate` inside a loop |
-| PERF012 | MEDIUM | whole column / row (`Range("A:A")`, `Rows("1:1")`, `.EntireColumn.Value`); formatting only (`.ColumnWidth`, `.AutoFit`, ...) is not flagged |
-| PERF013 | MEDIUM | `Application.Volatile` |
+| PERF012 | MEDIUM | whole column / row (`Range("A:A")`, `Rows("1:1")`, `.EntireColumn.Value`); not flagged: formatting only (`.ColumnWidth`, `.AutoFit`, ...), or a whole column passed to a worksheet function (`Match`, `CountIf`, ...) |
+| PERF013 | HIGH | `Application.Volatile` |
 | PERF021 | MEDIUM | sheet writes in a loop with no `ScreenUpdating = False` |
 | PERF022 | MEDIUM | `ScreenUpdating` / `Calculation` / `EnableEvents` off, never restored |
+| PERF030 | MEDIUM | `Application.StatusBar` set inside a loop; not flagged under a `Mod` or clock test |
+| PERF034 | HIGH | `End` in a procedure that turns `ScreenUpdating` / `EnableEvents` / `Calculation` off (the restore never runs) |
 
 ### Pure VBA (`vba`)
 
 | Rule | Severity | Pattern |
 |---|---|---|
-| PERF003 | HIGH (LOW if `S` is reset on every pass before the append) | `S = S & X` inside a loop; one finding per variable per loop |
-| PERF004 | HIGH | `ReDim Preserve` inside a loop, unless it grows capacity by a factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound` check) |
-| PERF009 | MEDIUM | `DoEvents` on every iteration |
-| PERF011 | LOW | `CreateObject` / `New` inside a loop |
-| PERF014 | LOW | implicit Variant (`Dim A, B As Long`) |
+| PERF003 | HIGH (LOW if `S` is reset on every pass before the append) | `S = S & X`, or `S = S + X` on a `String` (or an untyped / `Variant` `S` given text), inside a loop; one finding per variable per loop; not flagged: buffer growth `S = S & Space$(Len(S))`, or by a size the loop doubles |
+| PERF004 | MEDIUM | `ReDim Preserve` inside a loop, unless it grows capacity by a factor (`2 * UBound(A)`, or `N * 2` under an `If ... UBound` check) or grows a capacity variable by a factor or a chunk under a capacity check (`If K > Cap Then Cap = Cap * 2: ReDim Preserve A(Cap)`) |
+| PERF009 | HIGH | `DoEvents` on every iteration; not flagged under a `Mod`, `GetInputState` or clock (`Timer`, `GetTickCount`) test |
+| PERF011 | LOW (HIGH for `CreateObject("Scripting.Dictionary")`; MEDIUM for `RegExp` and `FileSystemObject`) | `CreateObject` / `New` inside a loop; `New Collection` is not flagged |
+| PERF014 | LOW | implicit Variant: `Dim A, B As Long`, an untyped parameter, a `Function` / `Property Get` with no result type; not flagged: a name covered by `DefLng`, `DefStr`... |
 | PERF015 | LOW | `As Integer` |
 | PERF016 | LOW | `Left` / `Mid` / `Trim` ... without `$` in a loop |
 | PERF017 | LOW | `Dim X As New T` |
-| PERF018 | LOW | `IIf` in a loop |
-| PERF019 | MEDIUM | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
-| PERF020 | LOW | `Debug.Print` in a loop |
+| PERF018 | LOW | `IIf` / `Choose` / `Switch` in a loop |
+| PERF019 | HIGH | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
+| PERF020 | MEDIUM | `Debug.Print` in a loop, outside `#If` blocks |
 | PERF023 | INFO | three or more nested loops |
-| PERF024 | LOW | `Do While` / `While` condition with `.Count` / `UBound` / `Len` |
+| PERF024 | LOW (HIGH for a bound read from the sheet: `UsedRange`, `.End(`, `CurrentRegion`; MEDIUM for `.Count` on a variable `As Object`) | `Do While` / `While` / `Loop Until` condition with `.Count`; `UBound`, `Len` and `.Count` on a variable `As Collection` are not flagged |
 | PERF025 | LOW (HIGH when the procedure walks the array or indexes it in 2-D and is called inside a loop in the same file) | `ByVal X As Variant` (or untyped `ByVal X`) that the body indexes: `X(...)`, `UBound(X)`, `LBound(X)` |
+| PERF026 | MEDIUM | method call or property read on a variable declared `As Object` inside a loop |
+| PERF027 | LOW (MEDIUM for `Sleep`, or in a loop that polls with `DoEvents`) | a function declared with `Declare` called inside a loop |
+| PERF028 | MEDIUM | `Join` inside a loop of the array the loop fills, or inside `InStr` (membership) |
+| PERF029 | LOW | `DateDiff` / `DatePart` / `Format$` inside a loop |
+| PERF031 | LOW | `.ReadText` of an `ADODB.Stream` whose `Charset` was last set to UTF-8 |
+| PERF032 | HIGH (MEDIUM for a handle or pointer parameter `ByVal ... As Long`: `hWnd`, `lpBuffer`, `pData`) | `Declare` without `PtrSafe`; not flagged in the `#Else` branch of `#If VBA7` / `#If Win64` |
+| PERF033 | MEDIUM | `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(X) + n` offset |
+| PERF035 | LOW | module without `Option Explicit` |
+| PERF036 | MEDIUM | inner `For` comparing its element with a value of the outer pass (`If A(i) = A(j)`, `If A(j) = Key` with `Key = A(i)`); not flagged: an inner loop with literal bounds, `M(i, j)`, or no comparison with the outer pass |
 
 Severities are the defaults. Rules that report a statement inside a loop
 drop one level (HIGH to MEDIUM, MEDIUM to LOW, LOW to INFO) when every open

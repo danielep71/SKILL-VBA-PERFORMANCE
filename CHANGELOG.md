@@ -65,6 +65,79 @@ entry moves out of `[Unreleased]`.
   `python -X dev -W error`, so a warning fails the build, and
   `CONTRIBUTING.md` states that a change adds its tests in the same pull
   request. The plugin ZIP is byte-identical.
+- Checker severities and hints set from the measurement runs A-K (#49, first
+  part). Severities: `PERF008`, `PERF009`, `PERF013` and `PERF019` to HIGH;
+  `PERF004` and `PERF020` to MEDIUM; `PERF006` to LOW outside loops (HIGH in
+  a loop as before). The hints of `PERF002`, `PERF003`, `PERF004`,
+  `PERF006`-`PERF010`, `PERF013`, `PERF017`-`PERF021` give the measured cost
+  and the run it comes from; `PERF010` and `patterns.md` A6 no longer
+  suggest `Range.Calculate`, which left dependants stale in run J.
+  `patterns.md` gives the same figures in each rule's section, and
+  `SKILL.md` documents two known limits: `PERF002` on a `.Value` of a user
+  class, and `PERF021` on a loop whose caller set the guards. Detection is
+  unchanged; findings that were reported keep being reported, at the new
+  level. `M_PerfTimer.bas` marks its two report lines with
+  `'perf-ignore: PERF020`: printing is what those loops do, and the timed
+  span excludes it, so the CI gate `--fail-on MEDIUM` on `references` keeps
+  passing.
+- Checker detection set from the measurement runs (#49, second part).
+  No longer reported: a buffer grown by its own length or by a size the
+  loop doubles (`PERF003`); `ReDim Preserve` under a capacity check to a
+  variable grown by a factor or a chunk (`PERF004`); `DoEvents` under a
+  `Mod`, `GetInputState` or clock test, also as an `If` block (`PERF009`);
+  a whole column passed to a worksheet function (`PERF012`); `Debug.Print`
+  inside `#If` (`PERF020`); `New Collection` in a loop (`PERF011`);
+  `UBound`, `Len` and `Count` on a `Collection` in a loop condition
+  (`PERF024`). Now reported: `.UsedRange` in a loop (`PERF002`); any other
+  `WorksheetFunction` call in a loop (`PERF007`, MEDIUM); `Choose` and
+  `Switch` in a loop (`PERF018`). New levels: `PERF011` HIGH for
+  `CreateObject("Scripting.Dictionary")`, MEDIUM for `RegExp` and
+  `FileSystemObject`; `PERF024` HIGH for a bound read from the sheet,
+  MEDIUM for `Count` on a variable `As Object`. The slow fixture's loop
+  condition reads `UsedRange`, so the README example lists 13 findings.
+- Six new checker rules for costs paid on every loop pass (#50, first
+  part), each with its measured cost and a recipe in `patterns.md`:
+  `PERF026` late-bound call through an `As Object` variable (MEDIUM, run
+  F); `PERF027` `Declare`d API call (LOW; MEDIUM for `Sleep` or polling
+  with `DoEvents`, run G); `PERF028` `Join` of the array the loop fills, or
+  inside `InStr` (MEDIUM, runs D and E); `PERF029` `DateDiff`, `DatePart`,
+  `Format$` (LOW, run B); `PERF030` `Application.StatusBar` without a
+  throttle (MEDIUM, workbook, run K); and, outside loops, `PERF031`
+  `ReadText` of an `ADODB.Stream` set to UTF-8 (LOW, run H). `PERF003`
+  also reports `S = S + X` when `S` is a `String`, or an untyped or
+  `Variant` variable given text. The checker now has 31 rules;
+  `M_PerfTimer.bas` adds `PERF029` to the suppression on its two report
+  lines.
+- Four new checker rules for declarations and correctness traps (#50,
+  second part), with recipes in `patterns.md` (A1, B5, new B10):
+  `PERF032` `Declare` without `PtrSafe` (HIGH), or a handle or pointer
+  parameter `ByVal ... As Long` (MEDIUM), outside the `#Else` branch of
+  `#If VBA7` / `#If Win64`; `PERF033` `CopyMemory` with a length of 4 or a
+  `VarPtr(X) + n` offset (MEDIUM); `PERF034` `End` in a procedure that turns
+  `ScreenUpdating`, `EnableEvents` or `Calculation` off (HIGH, workbook);
+  `PERF035` module without `Option Explicit` (LOW). `PERF014` also reports
+  untyped parameters and `Function` / `Property Get` results, and skips
+  names a `DefLng`, `DefStr`... line types. The checker now has 35 rules.
+  Also: `PERF028` ignores an index an inner loop steps and the row loop
+  resets, `PERF031` ignores `Charset` text inside a string, and `PERF024`
+  reads `.Count` of a `With` receiver in a loop condition.
+- `PERF036`: an inner `For` that compares its element with a value of the
+  outer pass, a quadratic search (MEDIUM, S1 and S3), with a `Dictionary`
+  recipe and its traps in `patterns.md` B3 (#50, third part). Not flagged:
+  inner loops with literal bounds, 2-D walks, sort comparisons. `PERF033`
+  also checks the `Else` branch of a single-line `If`. The checker now has
+  36 rules.
+- `patterns.md` part B gets the run A-H figures and traps (#51, first
+  part): text scanning with `InStr`, `Like` and `Byte` arrays and the
+  `RegExp` costs (B1); `ParamArray`, `Property Get`, `Public` fields passed
+  `ByRef` and circular references (B6); the UTF-8 decode and CSV import and
+  export recipes (B9); when `CopyMemory` pays off (B10); a new B11 on
+  searching and sorting (binary search, `Dictionary`, CountSort, index
+  sort, with the comparison and key-case traps) and a new B12 on number
+  conversion, rounding (`CDec`, half away from zero) and division. In
+  `docs/RECOMMENDATIONS.md`, S4 says when `Set col = New Collection` is
+  safe. `PERF036` no longer reports an operand that mixes an outer value
+  with an inner term (`B(I) + A(J + 1)`).
 
 ### Fixed
 
