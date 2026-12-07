@@ -124,6 +124,20 @@ class Schedule(unittest.TestCase):
                          ["#10: Schedule says milestone due 2027-02-28, the milestone "
                           "is due 2027-01-31"])
 
+    def test_milestone_title_with_brackets(self):
+        milestone = dict(MILESTONE, title="v1.1.0 - Measured rules (final)")
+        item = issue(text=body(title=milestone["title"]))
+        item["milestone"] = dict(milestone)
+        self.assertEqual(ci.check([item], [milestone])[0], [])
+        other = issue(text=body(title="v1.1.0 - Measured rules (draft)"))
+        other["milestone"] = dict(milestone)
+        self.assertEqual(ci.check([other], [milestone])[0],
+                         ["#10: Schedule names milestone 'v1.1.0 - Measured rules "
+                          "(draft)', the issue is in 'v1.1.0 - Measured rules (final)'"])
+
+    def test_windows_line_endings(self):
+        self.assertEqual(run(issue(text=body().replace("\n", "\r\n"))), [])
+
     def test_milestone_title_differs(self):
         self.assertEqual(run(issue(text=body(title="v1.0.0 - First release"))),
                          ["#10: Schedule names milestone 'v1.0.0 - First release', "

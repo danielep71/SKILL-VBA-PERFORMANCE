@@ -43,7 +43,7 @@ SECTION = re.compile(r"^## (?P<title>.+?)\s*$", re.M)
 SCHEDULE = re.compile(r"^## 📅 Schedule — aligned (?P<date>\d{4}-\d{2}-\d{2})\s*$", re.M)
 START = re.compile(r"^- Start date: (?P<date>\d{4}-\d{2}-\d{2})\s*$", re.M)
 TARGET = re.compile(r"^- Target date: (?P<date>\d{4}-\d{2}-\d{2})\s*$", re.M)
-DUE = re.compile(r"^- Milestone due date: (?P<date>\d{4}-\d{2}-\d{2}) \((?P<title>[^)]+)\)\s*$",
+DUE = re.compile(r"^- Milestone due date: (?P<date>\d{4}-\d{2}-\d{2}) \((?P<title>[^\r\n]+)\)\s*$",
                  re.M)
 ZONE = re.compile(r"^- Time zone: Europe/Rome\s*$", re.M)
 BLOCKED_BY = re.compile(r"\bBlocked by (?P<refs>#\d+(?:(?:,\s*|,?\s+and\s+)#\d+)*)")
