@@ -295,7 +295,8 @@ vba-performance/
 │   ├── marketplace.json            🛒 lets claude.ai sync the plugin from this repo
 │   └── plugin.json                 📦 name, version, description, icon
 ├── .github/
-│   ├── workflows/                  ⚙️ CI, label sync and drift, release signing, daily traffic export
+│   ├── workflows/                  ⚙️ CI, label sync and drift, release signing, daily traffic export, issue milestone
+│   ├── ISSUE_TEMPLATE/             🗂️ task template, problem-report form
 │   ├── scripts/                    🏷️ label sync and drift scripts
 │   ├── dependabot.yml              🔄 weekly updates of the pinned actions
 │   ├── labels.json                 🏷️ the issue-label catalogue
