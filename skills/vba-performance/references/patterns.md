@@ -18,7 +18,7 @@ Part A - Workbook interaction (`workbook`)
 - A8. Status bar (PERF030)
 
 Part B - Pure VBA (`vba`)
-- B1. Building strings (PERF003, PERF028)
+- B1. Building and scanning strings (PERF003, PERF028)
 - B2. Growing arrays (PERF004)
 - B3. Nested loops (PERF023, PERF036)
 - B4. DoEvents and loop conditions (PERF009, PERF024)
@@ -26,8 +26,10 @@ Part B - Pure VBA (`vba`)
 - B6. Results recomputed, costly helpers, large ByVal arrays (PERF025)
 - B7. Late binding and API calls in loops (PERF026, PERF027)
 - B8. Dates and format strings (PERF029)
-- B9. Reading UTF-8 files (PERF031)
+- B9. UTF-8 and CSV files (PERF031)
 - B10. 64-bit declarations and memory copies (PERF032, PERF033)
+- B11. Searching and sorting (see also B3)
+- B12. Numbers: conversion, rounding, division
 
 # Part A - Workbook interaction
 
@@ -304,7 +306,7 @@ Traps
 
 # Part B - Pure VBA
 
-## B1. Building strings
+## B1. Building and scanning strings
 
 ```vba
 'Slow: copies the whole string every pass
@@ -342,6 +344,39 @@ test: that rebuilds the whole string for each check, 1.2x slower than a plain
 scan, while a `Dictionary` built once is 4x faster than the scan (run E).
 Joining a small array rebuilt on each pass, such as the fields of one CSV
 line, is cheap and not flagged.
+
+Scanning text: `Mid$` one character at a time costs 62 ns per character,
+16x `InStr` to find a character and 5x a `Byte` array to process each one
+(run D). To find, jump with `InStr` / `InStrRev`, or test a fixed shape with
+`Like` (`"###-####"`). To process every character, copy the string into a
+`Byte` array (two bytes per character, low byte first) and step through it:
+
+```vba
+Dim Bytes() As Byte
+Dim Pos     As Long
+Dim Digits  As Long
+Bytes = Text
+For Pos = 0 To UBound(Bytes) Step 2
+    If Bytes(Pos + 1) = 0 And Bytes(Pos) >= 48 And Bytes(Pos) <= 57 Then Digits = Digits + 1
+Next Pos
+```
+
+`VBScript.RegExp` costs 3.6 us to create and 0.8 us per `Test`: created per
+call it is 61x `Like`, created once 13x, and twelve `InStr` loops beat one
+alternation `Execute` 24x (run D). Use it only for a pattern `Like` and
+`InStr` cannot express, created once outside the loop. A CSV parser that
+jumps with `InStr` is 5.2x one that reads `Mid$` character by character
+(run H, B9). To sort long strings, sort an index instead: swapping two
+1,500-character strings costs 190 ns, 12x two `Long` indices (run D, B11).
+
+Traps
+- `Like` under `Option Compare Binary` (the default) is case-sensitive, and
+  `[A-Za-z]` does not match accented letters.
+- `Left$` and the other `$` functions raise error 94 on `Null`, where `Left`
+  returns `Null`. Cells give `Empty`; database fields can give `Null`.
+- A `RegExp` pattern built with `Join(Words, "|")` breaks when a word holds
+  `.`, `(`, `+`, `$` or `\`: escape each word first.
+- Converting text to numbers: B12.
 
 ## B2. Growing arrays
 
@@ -485,6 +520,21 @@ and only its shape (`PERF025`): it cannot know how large the array is.
   (`For ... To UBound(X)`) or indexes it in 2-D and is called inside a loop
   in the same file; a 2-3 item tuple read by constant index stays LOW.
 
+Smaller call costs, which matter only past millions of passes (run A): a
+`ParamArray` helper (the maximum of three values) costs 415 ns, 6x an inline
+`If`, while a typed function with a fixed argument list is 2.2x; a value
+read through `Property Get`, or a `Sub` called per pass, costs 45 ns, 5x a
+local variable. Copy the value to a local before the loop.
+
+Traps
+- A class's `Public` field passed `ByRef` is a hidden property pair: the
+  callee changes a copy, so `Increment Obj.Number` leaves `Number` unchanged
+  (run F). Copy it to a local, pass that, and assign it back.
+- Two objects that refer to each other (parent and child, or an object
+  holding a UserForm control) are never released: `Class_Terminate` ran 0 of
+  2 times (run F), so memory grows on every run. Break the link
+  (`Set Child.Parent = Nothing`) before releasing them.
+
 ## B7. Late binding and API calls in loops
 
 - A call or property read through a variable declared `As Object` costs
@@ -529,22 +579,69 @@ Traps
 - `Format$` output depends on the locale for names and separators; a key
   built with `CStr(CLng(d))` does not, but it is not human-readable.
 
-## B9. Reading UTF-8 files
+## B9. UTF-8 and CSV files
 
 `ADODB.Stream` with `Charset = "utf-8"`, `LoadFromFile` and `ReadText` took
 11.3 s on a 10 MB file; reading the bytes with `Get` and decoding them with
-one `MultiByteToWideChar` call took 16 ms, 700x faster (run H). `PERF031`
-reports `ReadText` of a stream whose `Charset` was last set to UTF-8 (by
-name, or inside a `With` block). For small files the
-stream is fine; above a few MB, read the bytes and decode them with
-`MultiByteToWideChar` (`CP_UTF8`, `MB_ERR_INVALID_CHARS`).
+one `MultiByteToWideChar` call took 16 ms, 700x faster, and 70x a VBA byte
+loop (run H). `PERF031` reports `ReadText` of a stream whose `Charset` was
+last set to UTF-8 (by name, or inside a `With` block). For small files the
+stream is fine; above a few MB, read the bytes and decode them once:
+
+```vba
+Private Const CP_UTF8 As Long = 65001
+Private Const MB_ERR_INVALID_CHARS As Long = 8
+Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" ( _
+    ByVal CodePage As Long, ByVal dwFlags As Long, _
+    ByVal lpMultiByteStr As LongPtr, ByVal cbMultiByte As Long, _
+    ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long) As Long
+
+'Bytes() holds the file (Get of a Byte array sized to LOF), without the
+'EF BB BF mark at its start; First and Count say which bytes to decode
+If Count <= 0 Then
+    Text = vbNullString                 'empty file, or only the mark: valid
+Else
+    Chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(Bytes(First)), Count, 0, 0)
+    If Chars = 0 Then Err.Raise vbObjectError + 1, , "Invalid UTF-8 (" & Err.LastDllError & ")"
+    Text = String$(Chars, vbNullChar)
+    MultiByteToWideChar CP_UTF8, MB_ERR_INVALID_CHARS, VarPtr(Bytes(First)), Count, StrPtr(Text), Chars
+End If
+```
+
+CSV import, 10 MB, 150,001 lines of 8 fields (run H): the whole file goes
+from disk to a 2-D array in about 0.55 s, against about 14 s with
+`ADODB.Stream` and a `Mid$` parser.
+
+| Step | Slow form | Fast form | Ratio |
+| --- | --- | --- | --- |
+| Read and decode | `ADODB.Stream` `ReadText`, 11.3 s | `Get` + `MultiByteToWideChar`, 16 ms | 700x |
+| Parse into a 2-D array | `Mid$` per character, 2.5 s | `InStr` to the next comma, quote or line break, 0.52 s | 5.2x |
+| Write 5,000 x 8 values | `Cells(r, c).Value` per cell, 1.1 s | one `Range.Value` = 2-D array, 51 ms | 22x |
+| Export 10,000 lines | `S = S & Line`, 0.50 s | `Join`, then encode once and `Put`, 93 ms | 5.3x |
+
+The parser reads a field up to the next comma or `vbCr` with `InStr`; a
+field that starts with a quote runs to the closing quote, a doubled quote
+standing for one (RFC 4180). `ParseInStr` in `docs/benchmarks/M_BookBench7.bas`
+is the measured version. `Split` of lines, then of fields, is only 1.08x
+faster and gives a wrong result on a quoted field with a comma: not worth
+it. For the export, `Join` matters more than the encoder: `WideCharToMultiByte`
+was 1.3x a VBA loop and on par with `ADODB.Stream` `SaveToFile`, which is
+fine for writing.
 
 Traps
 - Invalid UTF-8 through `ADODB.Stream` raises no error and cuts the text
   (run H). With `MB_ERR_INVALID_CHARS` the API returns 0 and
   `Err.LastDllError` is 1113: check it and report the file as invalid.
-- `Get`, `Input$` and `Line Input` read bytes as ANSI: decode them, never
-  use the result as text directly.
+- `Get`, `Input$` and `Line Input` read bytes as ANSI: one accented letter
+  became two characters. Decode them, never use the result as text directly.
+- `Input$(LOF(f), f)` in `Input` mode stops at a Ctrl-Z character: open the
+  file `For Binary` and use `Get`.
+- Text written to cells through `Range.Value` is converted with US rules
+  whatever the system locale: under an Italian locale `"1234.56"` became the
+  number 1234.56 and `"1,5"` stayed text, `"007"` became 7, `"2026-11-29"` a
+  date, and the next numbers took that date format (run H). Convert each
+  field to its type in VBA before the write, set `NumberFormat = "@"` on
+  text columns (codes, IDs) first, and set every column's number format.
 
 ## B10. 64-bit declarations and memory copies
 
@@ -578,10 +675,121 @@ Office, and API code is where speed tricks live.
 CopyMemory Target(1), Source(1), N * LenB(Source(1))
 ```
 
+When it pays off (run G): one call costs about 1.7 us and then moves bytes
+at memory speed, while a VBA loop costs about 20 ns per `Double`, so the
+break-even is about 100 elements per call.
+
+| Task | VBA | `CopyMemory` | Verdict |
+| --- | --- | --- | --- |
+| Copy a whole array (1,000,000 `Double`) | `B = A`: 0.8 ms | 0.8 ms | `B = A`: as fast, no API |
+| Copy a slice (1,000,000 of 2,000,000) | `For` loop: 20 ms | 0.9 ms (24x) | Only when repeated many times |
+| Insert 500 values into a sorted array of 100,000 | `For` loop shift: 516 ms | 8.7 ms (59x) | The clear case: large overlapping moves, repeated |
+
+Before the inserts, check whether collecting the values and sorting once
+avoids them. Pass array elements `ByRef` (`CopyMemory B(1), A(1), N *
+LenB(A(1))`) and addresses `ByVal`, keep addresses in `LongPtr` variables,
+and copy numeric element types only. A zero length is harmless (run G).
+
 Traps
 - Swapping strings by copying their pointers is 300x slower than swapping
   two indices (run G), even written 64-bit safe: swap indices.
-- `CopyMemory` pays off only for large, repeated block moves of numbers
-  (break-even near 100 elements, run G); see `docs/RECOMMENDATIONS.md`.
+- `RtlZeroMemory` or `CopyMemory` over `String`, `Object` or `Variant`
+  elements copies pointers, not values, and corrupts memory.
 - `PERF032` reads names, not meaning: a `ByVal Handle As Long` that really
   is a 32-bit id is a false positive; a pointer named `Buffer` is missed.
+
+## B11. Searching and sorting
+
+These costs grow with the data, so the figures give the size measured (run
+E). A search inside a loop is `PERF036` (B3).
+
+| Need | Slow form | Fast form | Measured |
+| --- | --- | --- | --- |
+| Find a value once per item | linear scan, 650 us per search in 100,000 values | binary search on a sorted array, 0.6 us | 1,100x |
+| Duplicates, matching two lists | every pair, 0.12 s for 5,000 items | one pass with a `Dictionary` | 19x |
+| Drop duplicates | `Collection` + `On Error Resume Next`, 2.6 us per item | `Dictionary.Exists` | 2.2x |
+| Sort numbers | QuickSort on a `Variant` array, 2.6 us per element | QuickSort on `Double()` | 4.4x |
+| Sort dates (integer keys in a narrow range) | comparison sort, 0.48 us per element | CountSort, one counter per day | 7x |
+| Sort long strings | swap the strings, 190 ns per swap (run D) | sort an index array | 12x |
+
+Lookups by key, 100,000 lookups among 100,000 string keys: a binary search
+on a sorted `String` array 0.76 us, `Scripting.Dictionary.Exists` 1.6 us
+early bound (`As Scripting.Dictionary`, run F) and 2.2-2.9 us late bound, a
+`Collection` key with `On Error` 2.7 us. So:
+
+- A fixed table read many times (a holiday calendar, curve pillars): a
+  sorted typed array and a binary search, about 2x an early-bound
+  `Dictionary` and 3-4x a late-bound one.
+- Building a set, counting or grouping as the data arrives: a `Dictionary`.
+- One `WorksheetFunction.Sort` call is 1.14x QuickSort on a typed array, and
+  fine when the data is already on the sheet.
+
+```vba
+'Position of Key in Keys (sorted ascending with the same comparison), or
+'LBound(Keys) - 1 when it is missing (0 is a valid index of a Split result)
+Lo = LBound(Keys): Hi = UBound(Keys): Found = Lo - 1
+Do While Lo <= Hi
+    Middle = (Lo + Hi) \ 2
+    Order = StrComp(Keys(Middle), Key, vbBinaryCompare)
+    If Order = 0 Then Found = Middle: Exit Do
+    If Order < 0 Then Lo = Middle + 1 Else Hi = Middle - 1
+Loop
+```
+
+Traps
+- A binary search must compare the way the array was sorted. Excel sorts
+  without case and with accented letters beside their base letter
+  (`apple`, `Banana`, `élan`, `zebra`), while VBA's `<` and `vbBinaryCompare`
+  put capitals first and `é` after `z`: the search misses keys. Sort in VBA
+  with the comparison you search with, or search with `vbTextCompare` and
+  test it on mixed-case and accented keys.
+- `Collection` keys ignore case (`"a"` and `"A"` are the same key), while a
+  `Dictionary` compares with case by default: replacing one with the other
+  changes which items count as duplicates. Set `CompareMode =
+  vbTextCompare` before the first `Add` to keep the `Collection` behavior.
+- `Set Col = Nothing` and `Set Col = New Collection` empty a collection only
+  for that variable: another variable, a class field or a `ByRef` holder
+  still sees the old items.
+- A multi-key sort on keys concatenated with `Format$(Number, "0000000.00")`
+  sorts negative numbers wrongly as text: compare key by key.
+- A collection built with `On Error Resume Next` hides every other error
+  raised in the loop.
+
+## B12. Numbers: conversion, rounding, division
+
+No checker rule: these are the traps of moving a calculation between VBA,
+the sheet and text, which a speed fix often does.
+
+- `WorksheetFunction.Round` costs about 2.2 us per call, like any
+  `WorksheetFunction` call (runs A-C). VBA's own `Round`, `CLng` and `CInt` round
+  half to even: `CLng(2.5) = 2`, `Round(-2.5) = -2`, while
+  `WorksheetFunction.Round(2.5, 0) = 3`. On 200,000 values rounded to 2
+  decimals, the totals differed by 99.98 (run B).
+- Half away from zero in `Double` (`Sgn(X) * Int(Abs(X) * 100 + 0.5) / 100`)
+  gives 2.67 for 2.675. Through `CDec` it matches `WorksheetFunction.Round`
+  on all 200,000 values and is 3.7x faster (run B):
+
+```vba
+'Rounds X to Digits decimals half away from zero, as the sheet's ROUND
+Factor = 10 ^ Digits
+Rounded = CDbl(Sgn(X) * Int(CDec(Abs(X)) * Factor + 0.5) / Factor)
+```
+
+Traps
+- `A \ B` truncates toward zero (`-7 \ 2 = -3`), `Int(A / B)` floors (`-4`),
+  `CLng(A / B)` rounds half to even (`CLng(7 / 2) = 4`, `CLng(5 / 2) = 2`).
+  `\` also rounds each operand to a whole number first: `4.5 \ 1.5` is 2,
+  while `4.5 / 1.5` is 3. Swap them only for whole-number operands within
+  `Long`, non-negative, with an exact division.
+- `Double` is not exact: `1E18 + 1 = 1E18`, `0.1 + 0.2 <> 0.3`. Amounts that
+  must reconcile to the cent need `Currency` or `Decimal`.
+- Small literals are `Integer`: `Const SECONDS = 60 * 60 * 24` overflows.
+  Write `60& * 60 * 24`.
+- `CDbl` follows the system locale: with an Italian locale `CDbl("1.5") =
+  15`, silently. `Val` ignores the locale and stops at a comma: `Val("1,5") =
+  1`. Convert text only after checking its exact format, or parse the digits.
+- `IsNumeric` accepts `"1e5"`, `"1.000,5"`, `" 42 "`, `"&H10"`, `"(5)"`,
+  `"5-"` and a currency sign: it answers "can VBA coerce this", not "is this
+  a plain number".
+- `And`, `Or` and `Xor` round non-integer operands to `Long` first:
+  `-0.4 Or 1` is not negative, and values beyond about 2.1e9 overflow.

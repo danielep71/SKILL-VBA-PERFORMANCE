@@ -127,6 +127,17 @@ entry moves out of `[Unreleased]`.
   inner loops with literal bounds, 2-D walks, sort comparisons. `PERF033`
   also checks the `Else` branch of a single-line `If`. The checker now has
   36 rules.
+- `patterns.md` part B gets the run A-H figures and traps (#51, first
+  part): text scanning with `InStr`, `Like` and `Byte` arrays and the
+  `RegExp` costs (B1); `ParamArray`, `Property Get`, `Public` fields passed
+  `ByRef` and circular references (B6); the UTF-8 decode and CSV import and
+  export recipes (B9); when `CopyMemory` pays off (B10); a new B11 on
+  searching and sorting (binary search, `Dictionary`, CountSort, index
+  sort, with the comparison and key-case traps) and a new B12 on number
+  conversion, rounding (`CDec`, half away from zero) and division. In
+  `docs/RECOMMENDATIONS.md`, S4 says when `Set col = New Collection` is
+  safe. `PERF036` no longer reports an operand that mixes an outer value
+  with an inner term (`B(I) + A(J + 1)`).
 
 ### Fixed
 

@@ -120,7 +120,7 @@ size. Figures at the larger size are estimates from the growth rate.
 | S1 | Linear scan to find a value, once per item (`For j ... If a(j) = x`) | 650 us per search in 100,000 sorted values | 1,100x a binary search | 100,000 searches: about 65 s | Binary search on a sorted array (0.6 us), or a `Dictionary` built once |
 | S2 | `col(i)` inside `For i = 1 To col.Count` (`PERF019`) | 27 us per read at 20,000 items: 0.54 s for one pass | 520x `For Each` | 100,000 items: about 13 s per pass (estimate, quadratic) | `For Each`, or copy to an array once |
 | S3 | Nested loops comparing every pair (duplicates, matching two lists) | 0.12 s for 5,000 items | 19x a `Dictionary` pass | 50,000 items: about 12 s (estimate, quadratic) | One pass with a `Dictionary`; copying `a(i)` to a variable saves only 22% |
-| S4 | Emptying a `Collection` with `Remove` from the end | about 15 us per `Remove` at 10,000 items (17.7 us with the build) | 7.7x `Remove 1`; `Set col = New Collection` costs nothing | | `Set col = New Collection` |
+| S4 | Emptying a `Collection` with `Remove` from the end | about 15 us per `Remove` at 10,000 items (17.7 us with the build) | 7.7x `Remove 1`; `Set col = New Collection` costs nothing | | `Set col = New Collection`, when no other variable, field or `ByRef` holder refers to the same collection (they keep the old items) |
 | S5 | Sorting a `Variant` array | 2.6 us per element (50,000 values) | 4.4x QuickSort on `Double()`; ShellSort on `Double()` is 2.5x | | QuickSort on a typed array, or one `WorksheetFunction.Sort` call (1.14x QuickSort) |
 | S6 | Sorting dates (or any integer keys in a narrow range) with a comparison sort | 0.48 us per element | 7x CountSort | | CountSort: one counter per day |
 | S7 | Loops over `Variant` arrays, as `Range.Value` returns | 34 ns per element | 2x a `Double()`; 2.8x when a `Double()` is passed `As Variant` | 1,000,000 elements: about 16 ms extra per pass | Copy to a typed array when the data is read several times |
@@ -404,7 +404,7 @@ turns seconds into minutes as the data grows.
 | `Debug.Assert False` left in code | VBA always runs in the IDE: it stops the user's macro | Correctness |
 | `CLng`, `CInt`, `Round` round half to even | `CLng(2.5) = 2`, `Round(-2.5) = -2`, while `WorksheetFunction.Round(2.5, 0) = 3`. Moving a calculation between VBA and the sheet changes results at exact halves (run B: 200,000 values to 2 decimals differ by 99.98 in total) | Measured |
 | Rounding half away from zero in `Double` | `Sgn(x) * Int(Abs(x) * 100 + 0.5) / 100` gives 2.67 for 2.675. The same formula through `CDec` matches `WorksheetFunction.Round` on all 200,000 values and is 3.7x faster than it | Measured |
-| `a \ b` against `Int(a / b)` against `CLng(a / b)` | `\` truncates toward zero (`-7 \ 2 = -3`), `Int` floors (`-4`), `CLng(7 / 2)` rounds half to even (`4`, but `CLng(5 / 2) = 2`). Swap them only where operands are non-negative and the division is exact | Measured |
+| `a \ b` against `Int(a / b)` against `CLng(a / b)` | `\` truncates toward zero (`-7 \ 2 = -3`), `Int` floors (`-4`), `CLng(7 / 2)` rounds half to even (`4`, but `CLng(5 / 2) = 2`). `\` also rounds each operand to a whole number first (`4.5 \ 1.5 = 2`; VBA reference, not measured). Swap them only for whole-number operands within `Long`, non-negative, with an exact division | Measured |
 | `Double` precision | `1E18 + 1 = 1E18`; `0.1 + 0.2 <> 0.3`. Sums of amounts that must reconcile to the cent need `Currency` or `Decimal` | Measured |
 | Literal arithmetic overflows | `Const SECONDS = 60 * 60 * 24` overflows: small literals are `Integer`. Write `60& * 60 * 24` | Correctness |
 | `Timer` at midnight | Resets to 0: a wait loop on `Timer` may never end. A busy wait also holds a CPU at 100%: use `Application.Wait` or `Sleep` | Correctness |
@@ -505,27 +505,27 @@ or carry a risk larger than the gain.
 | Lower the severity of in-loop findings in small fixed loops, unless nested in a large loop | R12 | #11 |
 | `PERF003`: no finding for capacity growth such as `buf = buf & Space$(cap)` inside a doubling loop (runs about log2(n) times); hint to name `Join` and the `Mid$` buffer with the measured ratios | R2 | #49, done in v1.1.0 |
 | `PERF011` to MEDIUM when the object is `VBScript.RegExp` (3.6 us per creation) | R4 | #49, done in v1.1.0 |
-| `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | v1.1.0, #51 |
+| `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | #51, done in v1.1.0 (B1, B11, B12) |
 | `PERF019` to HIGH: `col(i)` in a counted loop measured 520x `For Each` at 20,000 items | S2 | #49, done in v1.1.0 |
 | New rule: method or property access on a variable declared `As Object` inside a loop (MEDIUM), hint to declare the class or library type | R14 | #50, done in v1.1.0 (`PERF026`) |
 | New rule: a call to a `Declare`d function inside a loop (LOW; MEDIUM for `Sleep` or `DoEvents` polling), hint to call once outside the loop | R15 | #50, done in v1.1.0 (`PERF027`) |
 | New rule: `Declare` without `PtrSafe`, or a handle or pointer parameter typed `Long` under `#If VBA7` | traps | #50, done in v1.1.0 (`PERF032`) |
-| `patterns.md`: `CopyMemory` for large repeated block moves in numeric arrays, with the 64-bit rules and the 100-element break-even | `CopyMemory` section | v1.1.0, #51 |
+| `patterns.md`: `CopyMemory` for large repeated block moves in numeric arrays, with the 64-bit rules and the 100-element break-even | `CopyMemory` section | #51, done in v1.1.0 (B10) |
 | `PERF017` hint: the cost of `As New` is correctness, not speed (no measurable cost per call) | traps | #49, done in v1.1.0 |
 | Known limit to document: `PERF002` flags `.Value` on a variable of a user class, since the checker cannot see types | run F module | #49, done in v1.1.0 |
-| `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `MultiByteToWideChar` (not `ADODB.Stream` for large reads); `Public` fields passed `ByRef` | traps, run H | v1.1.0, #51 |
+| `patterns.md`: circular references and `Class_Terminate`; UTF-8 files through `MultiByteToWideChar` (not `ADODB.Stream` for large reads); `Public` fields passed `ByRef` | traps, run H | #51, done in v1.1.0 (B6, B9) |
 | `patterns.md` A4 and the `PERF005` hint: the array rebuild first for an isolated block of values, sort and delete one block otherwise; `Union` or `AutoFilter` only when the rows form a few blocks; state the measured 3.5x against the loop for 2,500 scattered rows | run I | #19, done in v1.0.0 |
 | `patterns.md` A2: format the whole block or whole columns in one call; drop `Union` of many cells, measured 2.1x slower than per row at 1,000 areas | run I | #19, done in v1.0.0 |
 | `PERF006` to LOW outside loops; hint: no speed cost measured, avoid the clipboard for its side effects (user's clipboard, `CutCopyMode`, failures when another program holds it); `Copy Destination:=` is fine | run I | #49, done in v1.1.0 |
 | `PERF012`: no finding for a whole column passed to a worksheet function (`Match`, `CountIf`, `Sum`, ...); keep it for `.Value`/`.Value2` reads and loops over the column (43x, read and scan together) | run I | #49, done in v1.1.0 |
 | `PERF002` hint: the measured cost, about 30 us per row read and written (27 us per write), ratio 42-46x at any size | R19 | #49, done in v1.1.0 |
 | `patterns.md` A2: `.Value` rounds currency cells to 4 decimals; `.Value2` is exact | traps | #19, done in v1.0.0 |
-| `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | v1.1.0, #51 |
+| `patterns.md`: CSV import recipe (`Get`, `MultiByteToWideChar` with error check, `InStr` parser, one `Range.Value` write with typed values and column formats) and export recipe (`Join`, then encode once) | run H | #51, done in v1.1.0 (B9) |
 | New LOW rule: `ReadText` of an `ADODB.Stream` opened with a UTF-8 charset, hint to read the bytes and call `MultiByteToWideChar` for files above a few MB | run H | #50, done in v1.1.0 (`PERF031`) |
 | New rule: a nested `For` loop whose inner body compares elements of the outer array (`If a(i) = a(j)` / `= b(j)`): quadratic search, suggest a `Dictionary` or a sorted array | S1, S3 | #50, done in v1.1.0 (`PERF036`) |
 | New rule: `Join(` inside a loop | traps, R2 | #50, done in v1.1.0 (`PERF028`) |
 | New rule: `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(...) + n` offset | traps | #50, done in v1.1.0 (`PERF033`) |
-| `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | v1.1.0, #51 |
+| `patterns.md` B: lookups in a fixed table (holiday calendar, curve pillars) through a sorted typed array and binary search; `Dictionary` for building sets and grouping; CountSort for dates | S1-S6, lookups | #51, done in v1.1.0 (B11) |
 | `Application.Run` target must be a `Public Sub` | | #13 |
 | `PERF009` to HIGH; no finding for `DoEvents` under a multi-line `If ... Mod` block or `If GetInputState() Then`; mention a clock-based variant in the hint | R3 | #49, done in v1.1.0 |
 | `PERF007` to cover any `WorksheetFunction.*` in a loop (MEDIUM) | R5 | #49, done in v1.1.0 |
@@ -533,8 +533,8 @@ or carry a risk larger than the gain.
 | `PERF018` to cover `Choose` and `Switch` | R10, traps | #49, done in v1.1.0 |
 | New rule: `End` in a procedure that turns Excel state off | traps | #50, done in v1.1.0 (`PERF034`) |
 | New rule: module without `Option Explicit`; `PERF014` to cover untyped parameters and `Function` results, and to honour `DefXxx` | | #50, done in v1.1.0 (`PERF035`, `PERF014`) |
-| `patterns.md` B6: the measured figures for R1, R6, R9, R13 | R1-R13 | #11 for R1; the rest in v1.1.0, #51 |
-| `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | v1.1.0, #51 |
+| `patterns.md` B6: the measured figures for R1, R6, R9, R13 | R1-R13 | #11 for R1; the rest #51, done in v1.1.0 |
+| `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | #51, done in v1.1.0 (B12) |
 | `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, #51 |
 | `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | v1.1.0, #51 |
 | `PERF007` hint: `Find` 50-100x `VLookup` and never in a loop; Dictionary only above about 250 lookups (build 1.4 us per row); on sorted keys `Match(k, keys, 1)` with a check of the key found, or a binary search | run J | #49, done in v1.1.0 |

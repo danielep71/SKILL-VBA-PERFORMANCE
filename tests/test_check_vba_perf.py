@@ -844,6 +844,9 @@ class QuadraticCompare(unittest.TestCase):
                      self.nest("If A(J) = 0 And Enabled(I) Then T = T + 1"),
                      self.nest("If A(J) = K Then K = A(I)"),
                      self.nest("K = A(I) + A(J + 1)\nIf A(J) = K Then T = 1"),
+                     self.nest("If A(J) = B(I) + A(J + 1) Then T = 1"),
+                     self.nest("If A(J) = B(I) + J Then T = 1"),
+                     self.nest("If A(J) = B(J, I) Then T = 1"),
                      self.nest("If A(J) = K Then T = T + 1",
                                "K = A(I)\n").replace(
                                    "If A(J) = K", "K = A(J + 1)\nIf A(J) = K"),
