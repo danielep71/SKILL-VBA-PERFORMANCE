@@ -1,0 +1,184 @@
+{
+ "issues": [
+  {
+   "number": 52,
+   "title": "Finish the benchmark follow-ups of runs I and K",
+   "state": "open",
+   "labels": [
+    {
+     "name": "P3"
+    },
+    {
+     "name": "tests"
+    }
+   ],
+   "assignees": [
+    {
+     "login": "maintainer"
+    }
+   ],
+   "milestone": {
+    "number": 2,
+    "title": "v1.1.0 - Measured rules",
+    "due_on": "2027-01-31T00:00:00Z"
+   },
+   "body": "## 🎯 Objective\nClose the measurement gaps left by runs I and K, so that the rule changes in #49 rest on complete figures.\n\n## 🔍 Finding\n`docs/RECOMMENDATIONS.md` lists four \"next benchmark change\" rows, and #33 records what run K did not measure.\n\n## 📦 Scope\n- `M_BookBench10` G5: `Debug.Print` with the VBA editor closed; G10: `New Scripting.Dictionary` with a reference, and creation timed apart from release.\n- `M_BookBench8` G10: the `Range(\"A:A\").Value2` read timed apart from the scan.\n- `M_BookBench` to `M_BookBench7` and `M_BookBench5_Early`: compare every run with the first variant and keep the first difference, as `M_BookBench8` does.\n- `M_BookBench`: the clock-based `DoEvents` variant moves from `Timer` to `QueryPerformanceCounter`.\n- 2-D arrays: growing the last dimension with `ReDim Preserve`, against sizing once.\n\n## ✅ Acceptance criteria\n- [ ] The modules compile in Excel and run with the usual method (1 warm-up, 5 timed runs, median, order alternated, results checked).\n- [ ] Raw output in `docs/benchmarks/`, with the host (Excel version and build, bitness, Windows version) and no path or machine name.\n- [ ] `docs/RECOMMENDATIONS.md`: the runs table, the figures and the \"next benchmark change\" rows updated; the `PERF020` decision for #49 recorded.\n- [ ] `CHANGELOG.md` `[Unreleased]` records the change; unit tests, `tools/check_release.py` and the checker run on `skills/vba-performance/references/` pass.\n- [ ] CI is green and Codex has reviewed the exact final head; the PR's final-head record is filled.\n\n## 🔗 Dependencies\nNone.\n\n## 📅 Schedule — aligned 2026-12-05\n\n- Start date: 2026-12-14\n- Target date: 2026-12-20\n- Milestone due date: 2027-01-31 (v1.1.0 - Measured rules)\n- Time zone: Europe/Rome"
+  },
+  {
+   "number": 53,
+   "title": "Measure run L: cross-process calls, ADO, UserForm lists and arithmetic",
+   "state": "open",
+   "labels": [
+    {
+     "name": "P2"
+    },
+    {
+     "name": "tests"
+    }
+   ],
+   "assignees": [
+    {
+     "login": "maintainer"
+    }
+   ],
+   "milestone": {
+    "number": 2,
+    "title": "v1.1.0 - Measured rules",
+    "due_on": "2027-01-31T00:00:00Z"
+   },
+   "body": "## 🎯 Objective\nMeasure in Excel the claims of a second VB6 book (language, ADO, components) that runs A-K did not cover, before any of them reaches the skill or the checker.\n\n## 🔍 Finding\nMost of the book's language advice is already measured in runs A-K. These claims are not:\n- a call to an out-of-process component costs about 500x an in-process call, so values should be passed in batches;\n- `GetRows` is \"noticeably faster\" than a `MoveNext` loop; `AddNew` with arrays of names and values is about 3x faster; `Prepared` speeds up repeated parameterized queries;\n- hiding a list control while it is filled is \"10 times or more\" faster;\n- `x * x * x` is about 20x faster than `x ^ 3` (run B found `^` faster than repeated multiplication, but only in a loop with a general exponent);\n- `\\` is about 4x faster than `/` on whole numbers;\n- `Currency` multiplication and division are about 5x slower than `Double`; `Single` is not faster than `Double`.\n\nFrom a review of older VB tip collections (2026-12-05), also not measured:\n- each dot of a long reference chain is a separate lookup, so a variable or a `With` is faster;\n- splitting `If a And b` into nested `If`s avoids evaluating `b`;\n- a binary comparison is much faster than `StrComp` or `StrConv` with a text compare;\n- wrapping a call argument in extra parentheses passes it by value, copying it;\n- reassigning a string to a shorter piece of itself per token, and removing an array element by moving the tail, are slow;\n- reading a file one byte at a time is slow, against one `Get`;\n- removing items from a `Collection` one by one is slower than copying the kept ones;\n- a `Variant` loop counter is slower than `Long` (run K's \"Variant not slower\" came from an unbalanced test and is marked to be repeated).\n\n## 📦 Scope\nA new module `M_BookBench11` under `docs/benchmarks/`, same method as runs J and K:\n- **Cross-process**: per-cell writes and reads, and one block write, in a second Excel instance (`CreateObject(\"Excel.Application\")`, hidden, closed at the end) against the same in the running instance.\n- **ADO** on a disconnected `ADODB.Recordset` built in memory (no provider needed): `MoveNext` loop with `Fields(\"name\")`, with `Fields(index)` and with cached `Field` objects; `GetRows`; `Range.CopyFromRecordset`; `AddNew` per field against `AddNew` with arrays. `Prepared` only if the ACE provider is present; otherwise recorded as not measured.\n- **UserForm list**: `AddItem` per item against `.List = array`, on a ListBox and a ComboBox, with the form hidden and shown (a `.frm` in `docs/benchmarks/`).\n- **Arithmetic**: `x ^ 2` and `x ^ 3` against `x * x` and `x * x * x`; `a \\ b` against `Int(a / b)` and `CLng(a / b)`; `Currency` against `Double` for `+`, `*`, `/`; `Single` against `Double`.\n\n- **References**: reading one cell through `ThisWorkbook.Worksheets(\"Data\").Cells(r, 1).Value2`, through a hoisted `Set ws`, through `With ws`, and through one block read, 100,000 passes.\n- **Condition operand**: `If a And Cond` against nested `If`, where `Cond` is a plain comparison, a `Range.Value` read and a UDF call, with `a` true and false.\n- **String compare**: `=` under `Option Compare Binary`, `StrComp(..., vbTextCompare)`, `LCase$` on both sides, `InStr(..., vbTextCompare)` and a module under `Option Compare Text`, on 1,000,000 strings; a mixed-case and accented binary-search check against a `Range.Sort`.\n- **Parentheses**: `Foo (x)` and `Call Foo((x))` against a plain call, for a 10,000 x 20 `Variant` array, a 100,000-character string and a `Range`; time and what the callee receives.\n- **Shrinking a string**: head-chopping with `X = Mid$(X, k)` per token, a moving `InStr` start and `Split`, on a 1 MB string with 100,000 tokens; `Mid$` overwriting a same-length piece against rebuilding it, at 1,000, 100,000 and 1,000,000 characters (the statement truncates silently).\n- **Removing an array element**: a shifting loop, swap with the last element plus `ReDim Preserve`, and swap plus a count variable, for n = 1,000 to 100,000.\n- **File I/O**: one byte at a time against one `Get` of 6 MB; a whole `Long` array of 1,000,000 elements with `Put` and `Get`, with a round-trip check.\n- **Collection**: removing 20,000 items by a backward `Remove(i)` loop, by copying the kept items to a new `Collection` and by a typed array.\n- **Variant counter**: `For i As Variant`, `As Long` and an implicit `Variant`, 10,000,000 passes, same operand types in every variant.\n\n## ✅ Acceptance criteria\n- [ ] Every variant returns the same result as the first one of its group, or the group says why it may differ.\n- [ ] The second Excel instance is closed even when a group fails; no scratch file or sheet is left.\n- [ ] All groups run in one session; a group that fails is recorded and skipped, not rerun. Each group above is measured or dropped with a reason in `docs/RECOMMENDATIONS.md`, and a candidate rule (nested `If`, head-chopping, byte-wise file reads, parenthesised arguments) goes to #54.\n- [ ] Raw output in `docs/benchmarks/`, with the host and no path or machine name.\n- [ ] `docs/RECOMMENDATIONS.md`: run L in the runs table, its rows ranked with the others, the book's claims that do not hold listed, and the v1.1.0 candidates for #54.\n- [ ] `CHANGELOG.md` `[Unreleased]` records the change; unit tests, `tools/check_release.py` and the checker run on `skills/vba-performance/references/` pass.\n- [ ] CI is green and Codex has reviewed the exact final head; the PR's final-head record is filled.\n\n## 🔗 Dependencies\nNone. #54 waits for it.\n\n## 📅 Schedule — aligned 2026-12-05\n\n- Start date: 2026-12-21\n- Target date: 2027-01-10\n- Milestone due date: 2027-01-31 (v1.1.0 - Measured rules)\n- Time zone: Europe/Rome"
+  },
+  {
+   "number": 54,
+   "title": "Apply the run L figures to the checker and the skill",
+   "state": "open",
+   "labels": [
+    {
+     "name": "enhancement"
+    },
+    {
+     "name": "blocked"
+    },
+    {
+     "name": "P2"
+    }
+   ],
+   "assignees": [
+    {
+     "login": "maintainer"
+    }
+   ],
+   "milestone": {
+    "number": 2,
+    "title": "v1.1.0 - Measured rules",
+    "due_on": "2027-01-31T00:00:00Z"
+   },
+   "body": "## 🎯 Objective\nBring into the skill and the checker only what run L (#53) shows to be worth it.\n\n## 📦 Scope\nCandidates, each kept or dropped on the figures of run L:\n- `patterns.md`: Excel driven from another process (batch the values, one block per call); a recipe for ADO into a sheet (`GetRows` or `CopyFromRecordset`, field access outside the loop);\n- a rule for `Fields(...)` access or a cell write inside a `Do Until rs.EOF` loop;\n- a rule for `AddItem` inside a loop, with `.List = array` as the fix;\n- arithmetic rows in `patterns.md` B5, only if a ratio is large enough to matter in a hot loop.\n\n## ✅ Acceptance criteria\n- [ ] Each candidate is done, or dropped in `docs/RECOMMENDATIONS.md` with the figure that decided it.\n- [ ] New rules and changed hints have positive and negative tests and cite run L.\n- [ ] `CHANGELOG.md` `[Unreleased]` records the change; unit tests, `tools/check_release.py` and the checker run on `skills/vba-performance/references/` pass.\n- [ ] CI is green and Codex has reviewed the exact final head; the PR's final-head record is filled.\n\n## 🔗 Dependencies\nBlocked by #53: remove `blocked` once it is closed.\n\n## 📅 Schedule — aligned 2026-12-05\n\n- Start date: 2027-01-11\n- Target date: 2027-01-20\n- Milestone due date: 2027-01-31 (v1.1.0 - Measured rules)\n- Time zone: Europe/Rome"
+  },
+  {
+   "number": 55,
+   "title": "Add the issue checker and the deferred governance workflows",
+   "state": "open",
+   "labels": [
+    {
+     "name": "ci"
+    },
+    {
+     "name": "P3"
+    },
+    {
+     "name": "repository"
+    }
+   ],
+   "assignees": [
+    {
+     "login": "maintainer"
+    }
+   ],
+   "milestone": {
+    "number": 2,
+    "title": "v1.1.0 - Measured rules",
+    "due_on": "2027-01-31T00:00:00Z"
+   },
+   "body": "## 🎯 Objective\nCheck issue metadata with a script instead of by hand, and decide on the governance workflows deferred from v1.0.0.\n\n## 🔍 Finding\nThe v1.0.0 audit found by hand a `blocked` label left on #5 after its dependencies were closed (`docs/release-audits/2026-12-04-v1.0.0.md`). #24 deferred issue forms, CodeQL, Scorecard, closing-keywords and milestone workflows, and settings drift to v1.1.0.\n\n## 📦 Scope\n- `tools/check_issues.py`, read-only, standard library and `gh api` REST: the Schedule section (Start ≤ Target ≤ milestone due date, time zone Europe/Rome); exactly one priority label; an assignee; a milestone; `blocked` present exactly when an open dependency remains; no cycle among blocked issues. Unit tests on recorded API responses.\n- `RELEASING.md` step 1 and `CONTRIBUTING.md`: run it in the audit and before closing an issue.\n- Each deferred workflow adopted or dropped with a reason. A milestone workflow sets milestones on issues only: pull requests have none.\n\n## ✅ Acceptance criteria\n- [ ] `tools/check_issues.py` passes on every open issue, and its tests cover each check with a passing and a failing case.\n- [ ] Every new workflow pins actions to full commit SHAs with a version comment, declares least `permissions`, and passes `actionlint`.\n- [ ] Nothing in the scripts, workflows or texts names an assistant or another project.\n- [ ] `CHANGELOG.md` `[Unreleased]` records the change; unit tests, `tools/check_release.py` and the checker run on `skills/vba-performance/references/` pass.\n- [ ] CI is green and Codex has reviewed the exact final head; the PR's final-head record is filled.\n\n## 🔗 Dependencies\nNone.\n\n## 📅 Schedule — aligned 2026-12-05\n\n- Start date: 2027-01-11\n- Target date: 2027-01-20\n- Milestone due date: 2027-01-31 (v1.1.0 - Measured rules)\n- Time zone: Europe/Rome"
+  },
+  {
+   "number": 56,
+   "title": "Release v1.1.0",
+   "state": "open",
+   "labels": [
+    {
+     "name": "blocked"
+    },
+    {
+     "name": "P2"
+    },
+    {
+     "name": "release"
+    }
+   ],
+   "assignees": [
+    {
+     "login": "maintainer"
+    }
+   ],
+   "milestone": {
+    "number": 2,
+    "title": "v1.1.0 - Measured rules",
+    "due_on": "2027-01-31T00:00:00Z"
+   },
+   "body": "## 🎯 Objective\nPublish vba-performance 1.1.0 as `RELEASING.md` describes: an exact candidate on `main`, checked, tagged and published with the plugin ZIP, its checksum and signatures.\n\n## ✅ Acceptance criteria\n- [ ] Merge the work of the milestone (#49, #50, #51, #52, #53, #54, #55, #57, #60, #62, #63, #66, #69, #71, #74, #78) into `release/1.1.0`, each after CI is green and Codex has reviewed its exact final head; anything not done is moved out of the milestone with a reason.\n- [ ] Run the maintenance audit (step 1) and merge its report under `docs/release-audits/`.\n- [ ] Fold `[Unreleased]` into `[1.1.0]` with the release date; `plugin.json`, the README badge and the CHANGELOG all state 1.1.0.\n- [ ] Record the release candidate: the full SHA of the integration merge commit in `main`; previous tag `v1.0.0`.\n- [ ] CI green on the candidate.\n- [ ] Run the Excel check on the candidate (`M_PerfTest_Run`), with the output and the host.\n- [ ] Build `vba-performance-plugin-1.1.0.zip` from the candidate and record its SHA-256; it matches the CI artifact of the same commit.\n- [ ] Create the annotated tag `v1.1.0` on the candidate and publish the GitHub release with the ZIP and `SHA256SUMS.txt`, after owner authorization; the signing workflow attaches the two bundles.\n- [ ] Step 9 checks: checksums and signatures, a clean clone of the tag, the plugin on claude.ai, label drift, the wiki Skill-Rules page.\n- [ ] On claude.ai, the skill run on `tests/fixtures/M_Slow.bas` gives for each finding the fix of the rule's hint (for `PERF005`: array rebuild or one sorted block, not a `Union` first); moved here from #51.\n\n## 🔗 Dependencies\nBlocked by #52, #53, #54, #55: remove `blocked` once each is closed or moved out of the milestone. Closed: #49, #50, #51, #57, #60, #62, #63, #66, #69, #71, #74, #78.\n\n## 📅 Schedule — aligned 2026-12-05\n\n- Start date: 2027-01-21\n- Target date: 2027-01-27\n- Milestone due date: 2027-01-31 (v1.1.0 - Measured rules)\n- Time zone: Europe/Rome"
+  },
+  {
+   "number": 74,
+   "title": "Link the website and the wiki from the README",
+   "state": "closed",
+   "labels": [
+    {
+     "name": "documentation"
+    },
+    {
+     "name": "enhancement"
+    },
+    {
+     "name": "P3"
+    }
+   ],
+   "assignees": [
+    {
+     "login": "maintainer"
+    }
+   ],
+   "milestone": {
+    "number": 2,
+    "title": "v1.1.0 - Measured rules",
+    "due_on": "2027-01-31T00:00:00Z"
+   },
+   "body": "## 🎯 Objective\nLink the project website and the wiki from the root README, so a reader of the repository front page finds both.\n\n## 🔍 Finding\nThe README links neither the GitHub Pages site (added in #72) nor the wiki. The wiki holds the long-form pages (rules, measurement method, working with Excel) and the site is the short landing page; today they are reachable only from the repository sidebar.\n\n## 📦 Scope\n- `README.md`: a `Website` and a `Wiki` link in the navigation row under the badges, and a row for each in the documentation table.\n- `CHANGELOG.md` `[Unreleased]` > `### Changed`: one line.\n- Out of scope: the content of the site and of the wiki, the plugin, the skill and the checker.\n\n## ✅ Acceptance criteria\n- [x] The links point to https://danielep71.github.io/SKILL-VBA-PERFORMANCE/ and https://github.com/danielep71/SKILL-VBA-PERFORMANCE/wiki.\n- [x] The plugin ZIP is byte-identical to the one before the change; `tools/check_release.py` and the unit tests pass.\n- [x] CI is green and Codex has reviewed the exact final head; the PR's final-head record is filled.\n\n## 📝 Progress\n- Done in #75 (squash-merged into `release/1.1.0` as 22fb834), reviewed by Codex on its final head 9bbd221 with no findings, CI green; it reached `main` with the integration #76.\n- `README.md` links the website and the wiki in the navigation row and in the documentation table; `CHANGELOG.md` `[Unreleased]` > `### Changed` records it.\n- The plugin ZIP was unchanged by the PR; `tools/check_release.py` and the unit tests passed.\n- 2026-12-07: the website link returns 200 now that Pages is deployed from `main`; the wiki link was checked at #75.\n\n## 🔗 Dependencies\nStarts from `release/1.1.0`. The site link works once `release/1.1.0` reaches `main` and Pages is deployed.\n\n## 📅 Schedule — aligned 2026-12-05\n\n- Start date: 2026-12-05\n- Target date: 2026-12-07\n- Milestone due date: 2027-01-31 (v1.1.0 - Measured rules)\n- Time zone: Europe/Rome"
+  },
+  {
+   "number": 92,
+   "title": "Verify release bundles with --new-bundle-format and note the VB6 claims",
+   "state": "closed",
+   "labels": [],
+   "assignees": [],
+   "milestone": null,
+   "body": "## Summary\nThird and last part of #51: the release verification command, the claims from a second VB6 book, and the `Collection` caveats from a review of older VB tip collections.\n- `RELEASING.md` step 9: `cosign verify-blob --new-bundle-format`, with the reason. The signing workflow attaches Sigstore bundles in format v0.3, which cosign 2.4.1 rejects without the option (\"bundle does not contain cert for verification\").\n- `docs/RECOMMENDATIONS.md` \"Discarded advice\": the VB6 native-code compiler options (Remove Array Bounds Checks, Remove Integer Overflow Checks, Assume No Aliasing), which do not exist in VBA; the \"about 200x\" late-binding claim against the 19x measured (R14, run F).\n- `SKILL.md` \"What not to do\": never propose VB6 compiler options.\n- S1: search strings with the comparison the array was sorted with; S4, `patterns.md` B5 and B11: `Remove 1` in a loop empties a `Collection` that other holders share; S8: `Collection` keys ignore case, so set `CompareMode = vbTextCompare` to keep the same duplicates.\n- History and `CHANGELOG.md` entries.\n\nRefs #51\n\n## Validation\n- `python -X dev -W error -m unittest discover -s tests`: 120 tests pass locally.\n- `check_vba_perf.py skills/vba-performance/references --fail-on MEDIUM`: 0 findings; no checker code changed.\n- `tools/check_release.py` passes; `tools/build_plugin.py` builds the ZIP.\n- The S4 figure (`Remove 1` at 1.06x the build) checked against the run E results.\n\n## Not validated\n- The `cosign` command was not run in this environment; the 2026-12-05 release check in #51 verified both v1.0.0 assets with the option. To be run again as written before #51 closes.\n- The v1.0.0 release notes carry the old command; they are a published page, changed only by the owner.\n\n## Final-head record\n- Head: b3736436fa18a4ef594bab438c1bd6fc8638bdb8\n- CI on head: green (tests 3.11, 3.12, 3.13, check)\n- Automated review on head: Codex completed on b373643, no findings",
+   "pull_request": {}
+  }
+ ],
+ "milestones": [
+  {
+   "number": 1,
+   "title": "v1.0.0 - First release",
+   "due_on": "2026-12-31T00:00:00Z",
+   "state": "closed"
+  },
+  {
+   "number": 2,
+   "title": "v1.1.0 - Measured rules",
+   "due_on": "2027-01-31T00:00:00Z",
+   "state": "open"
+  }
+ ]
+}

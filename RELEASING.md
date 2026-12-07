@@ -20,7 +20,7 @@ The branch model and day-to-day changes are in
 | Released versions | 1.0.0 (2026-12-05), tag `v1.0.0`, the first tagged release (#5). Plugin 1.0.0 was installed from `main` through the marketplace from 2026-11-23, before the tag |
 | Active branch | `release/1.1.0` ([branch model](CONTRIBUTING.md#branches)) |
 | Version | `version` in `.claude-plugin/plugin.json`, shown by the **plugin** badge in `README.md` |
-| Checks | `python tools/check_release.py` (changelog and version), `python -m unittest discover -s tests`, the checker on `references/`, the plugin build; all run in **CI** |
+| Checks | `python tools/check_release.py` (changelog and version), `python -m unittest discover -s tests`, the checker on `references/`, the plugin build; all run in **CI**. `python tools/check_issues.py --all` (issue metadata) runs by hand: it reads GitHub |
 | Excel check | `M_PerfTest_Run` from `tests/modules/` ([step 6](#6-check-in-excel)) |
 
 <a id="versioning"></a>
@@ -91,7 +91,9 @@ every acceptance criterion is met.
    labels (one priority; `blocked` only while a named prerequisite is open),
    assignee, milestone, checkboxes, the `## Schedule` section, linked PRs and
    follow-ups, as [closing an issue](CONTRIBUTING.md#closing-an-issue)
-   describes. Reopen an issue closed too early and say what remains. Tell
+   describes. Start with `python tools/check_issues.py --all`: it checks the
+   Schedule dates against the milestone, the priority, the assignee, the
+   milestone and the `blocked` label; the rest is judged by hand. Reopen an issue closed too early and say what remains. Tell
    completed work apart from duplicates, rejected proposals and work deferred
    on purpose, and close each with the matching reason; for a duplicate, name
    the issue it duplicates and carry over any requirement only the duplicate

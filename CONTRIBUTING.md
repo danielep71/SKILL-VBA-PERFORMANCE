@@ -53,7 +53,9 @@ Done only when the owner asks. This is an integration, not a release.
    dependencies, and a `## 📅 Schedule — aligned YYYY-MM-DD` section with start
    date ≤ target date ≤ milestone due date, time zone Europe/Rome. One priority
    label, the type labels that fit ([labels](docs/ISSUE_LABELS.md)), an
-   assignee and the milestone.
+   assignee and the milestone. `python tools/check_issues.py` checks these
+   fields, and the `blocked` label, on every open issue (it needs `gh`,
+   logged in; it changes nothing).
 2. **Branch** from the active release branch, named after the issue.
 3. **Commit** with a subject line and a body that says what changed, why, and
    what was validated at that commit. Commit messages, code and documentation
@@ -95,7 +97,8 @@ it, or when a closed issue lacks this record:
    changed or replaced it.
 4. **Stale notes.** Update any sentence that is no longer true ("still to
    do", "after the owner's setup"), with the date and the evidence.
-5. **Metadata.** Labels, assignee and milestone match the work done. The
+5. **Metadata.** Labels, assignee and milestone match the work done, and
+   `python tools/check_issues.py --all` reports nothing for the issue. The
    `## 📅 Schedule` section keeps its planned dates; the resolution line
    gives the actual ones.
 6. **Public text.** No names of other projects, employers, clients,
