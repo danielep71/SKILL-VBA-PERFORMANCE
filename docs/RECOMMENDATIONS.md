@@ -535,22 +535,22 @@ or carry a risk larger than the gain.
 | New rule: module without `Option Explicit`; `PERF014` to cover untyped parameters and `Function` results, and to honour `DefXxx` | | #50, done in v1.1.0 (`PERF035`, `PERF014`) |
 | `patterns.md` B6: the measured figures for R1, R6, R9, R13 | R1-R13 | #11 for R1; the rest #51, done in v1.1.0 |
 | `patterns.md`: rounding and division traps, Excel-identical rounding through `CDec` | traps | #51, done in v1.1.0 (B12) |
-| `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | v1.1.0, #51 |
-| `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | v1.1.0, #51 |
+| `SKILL.md` step 5: the `Optional` and `And`/`Or` traps | traps | #51, done in v1.1.0 |
+| `SKILL.md` step 6 and `M_PerfTimer`: time blocks of at least about 10 ms, or subtract an empty-`Sub` baseline (24 us per `Application.Run`) | measurement notes | #51, done in v1.1.0 in `SKILL.md`; the `M_PerfTimer` header note waits for the next change to the module |
 | `PERF007` hint: `Find` 50-100x `VLookup` and never in a loop; Dictionary only above about 250 lookups (build 1.4 us per row); on sorted keys `Match(k, keys, 1)` with a check of the key found, or a binary search | run J | #49, done in v1.1.0 |
 | `PERF008` to HIGH: 30 us per call, as much as a cell write; hint: `[A1]` evaluates on the active sheet | run J | #49, done in v1.1.0 |
 | `PERF010` hint: 11x per write against once on 2,000 formulas, 13.5x more with volatile cells; `Range.Calculate` leaves dependants stale, `Worksheet.Calculate` leaves other sheets stale | run J | #49, done in v1.1.0 |
 | `PERF013` to HIGH: every change anywhere recalculates every cell of a volatile UDF, about 10 us each (5 ms per write for 500 cells) | run J | #49, done in v1.1.0 |
 | `PERF021` hint: calculation manual first (3.9x alone), then `ScreenUpdating` and `EnableEvents` (1.2x each); all three 17.5x; one block write 350x | run J | #49, done in v1.1.0 |
 | Known limit to document: `PERF021` flags a loop whose guards are set by the calling procedure (run J module, groups 5-7), since the checker reads one procedure at a time | run J module | #49, done in v1.1.0 |
-| `patterns.md` A3 and A6: the run J figures for lookups, `Evaluate`, `Calculate` and volatile functions; the traps above | run J, traps | v1.1.0, #51 |
+| `patterns.md` A3 and A6: the run J figures for lookups, `Evaluate`, `Calculate` and volatile functions; the traps above | run J, traps | #51, done in v1.1.0 (A2, A3, A6) |
 | `PERF004` to MEDIUM; no finding when `ReDim Preserve` grows a capacity variable by a factor or a fixed chunk under a capacity check (`If n = cap Then cap = cap * 2`, or `cap + 1000`), which the checker flags today (run K module); hint: size to an upper bound and trim once, never a `Collection` as a buffer (4-6.5x) | R31 | #49, done in v1.1.0 |
 | `PERF020` to MEDIUM, HIGH if the cost with the editor closed proves close; no finding inside an `#If` block | R25 | #49, done in v1.1.0; HIGH waits for #52 |
 | New MEDIUM rule: `Application.StatusBar` set inside a loop without a `Mod` or clock throttle | R28 | #50, done in v1.1.0 (`PERF030`) |
 | `PERF024`: HIGH when the condition reads the sheet (`UsedRange`, `.End(`, `Cells`, `Range`); MEDIUM for `.Count` on a variable `As Object`; no finding for `UBound`, `Len` or `Count` on a typed `Collection`. `PERF002` to cover `UsedRange` in a loop (not flagged in the run K module) | R27, R29 | #49, done in v1.1.0 |
 | `PERF011`: HIGH for `CreateObject("Scripting.Dictionary")` (0.4 ms per creation), MEDIUM for `Scripting.FileSystemObject` (7-10 us); no finding for `New Collection` (0.25 us); hint: `RemoveAll` keeps `CompareMode` | R26, R30 | #49, done in v1.1.0 |
 | `PERF018` hint: 3.2-3.7x `If`, about 0.1 us per call; both branches run | R32 | #49, done in v1.1.0 |
-| `patterns.md` B2, B4 and B5: the run K figures and traps (`ReDim Preserve` bounds, hoisted bounds, reused Dictionary settings) | run K, traps | v1.1.0, #51 |
+| `patterns.md` B2, B4 and B5: the run K figures and traps (`ReDim Preserve` bounds, hoisted bounds, reused Dictionary settings) | run K, traps | #51, done in v1.1.0 |
 | `M_BookBench10` G5: time `Debug.Print` with the VBA editor closed; G10: time `New Scripting.Dictionary` with a reference, and creation apart from release | run K | next benchmark change |
 | `M_BookBench8` G10: time the `Range("A:A").Value2` read apart from the scan, so the whole-column cost of the read alone is known | run I review | next benchmark change |
 | `M_BookBench` to `M_BookBench7` and `M_BookBench5_Early`: compare every run with the first variant and keep the first difference, as `M_BookBench8` does | result checks | next benchmark change |

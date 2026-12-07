@@ -138,6 +138,10 @@ Traps
   original per-cell code may have raised a type mismatch there; keep the
   same outcome.
 - Multi-area ranges (`Union`) return only the first area.
+- A block write fires one `Change` event whose `Target` holds every cell
+  written (run J: 1 event with 10 cells, against 10 events for 10 single
+  writes). A handler that reads `Target.Value` as one value breaks: check
+  the workbook's `Worksheet_Change` handlers and loop over `Target.Cells`.
 - The checker cannot see types: a `.Value` read on a variable of a user
   class is flagged as `PERF002` like a cell. Dismiss it after reading the
   declaration.
@@ -200,8 +204,17 @@ Traps
   or `CDbl` on both sides if the original lookup matched across types.
 - `Scripting.Dictionary` is Windows-only. On Mac, use a sorted array plus
   binary search or a Collection with keys.
-- Approximate-match lookups (`VLookup(..., True)`) need a sorted array and a
-  binary search instead.
+- Approximate lookups (`VLookup(..., True)`, `Match(..., 1)`) assume keys
+  sorted ascending: on keys 10 down to 1, `VLookup(3, ..., True)` returned
+  `#N/A` where the exact form found the row (run J). Use them only on
+  ascending keys. When one replaces an exact lookup, check that the key
+  found equals the one sought; in VBA, the exact binary search of B11 does
+  the same. When the original lookup is genuinely approximate (a threshold
+  table: keys 0 and 10, a lookup of 5 takes the row of 0), keep that: no
+  equality check, and a binary search that returns the last key not above
+  the one sought.
+- `.Find` cost 0.57 s for 1,000 lookups in 1,000 rows, 595x one read and a
+  binary search, and 3,760x for 100 lookups in 100,000 rows (run J).
 
 ## A4. Deleting rows
 
@@ -264,9 +277,21 @@ selection.
   read the active sheet: use `Ws.Evaluate` or a `Range`.
 - `Calculate` once after the loop: `Application.Calculate` per write cost
   11x that on 2,000 formulas, and 13.5x more with 500 volatile UDF cells in
-  the workbook (run J). `Range.Calculate` recalculates only that range
-  (dependants outside it stay stale) and `Worksheet.Calculate` leaves other
-  sheets stale: use them only when nothing outside depends on the change.
+  the workbook (run J); one block write and one `Calculate` cost 137x less.
+
+Traps
+- `[A1]` and `Application.Evaluate` read the **active** sheet: with another
+  sheet active, `[A1]` returned 3 where `Ws.Evaluate("A1")` returned 1
+  (run J). Code that relied on an `Activate` changes result when the
+  `Activate` goes.
+- `Range.Calculate` on the cells just written was 4x faster than
+  `Application.Calculate`, and wrong: a `SUM` over the column kept its old
+  value (run J). Use it only when nothing outside the range depends on the
+  change.
+- `Worksheet.Calculate` recalculated 0 of 500 volatile UDF cells on another
+  sheet (run J), and on a workbook with no volatile cells it cost the same
+  as `Application.Calculate`: it is no speed fix, and it leaves other
+  sheets stale.
 
 ## A7. UDFs
 
@@ -399,8 +424,14 @@ costs 80-420 ns per input item, 2.4-6.7x sizing once, so `PERF004` is
 MEDIUM. Doubling or chunks of 1,000 come within 1.5x of sizing once.
 Filling a `Collection` and copying it into an array is no fix: 4-6.5x.
 
-Only the **last** dimension of a multi-dimensional array can be preserved;
-build rows-as-columns or use a 1-D array per column if needed.
+Traps
+- `ReDim Preserve` changes only the upper bound of the **last** dimension:
+  changing the first dimension, or a lower bound, raised error 9 and left
+  the array as it was (run K). Build rows as columns, or one 1-D array per
+  column.
+- Trim once at the end, and keep the empty case: `ReDim Preserve
+  Buffer(1 To 0)` raises error 9 (VBA reference, not measured), so return
+  an empty result another way when nothing was kept.
 
 ## B3. Nested loops
 
@@ -452,6 +483,9 @@ Traps
   on a variable `As Object` about 0.5 us (MEDIUM), `UBound`, `Len` and
   `Count` on a `Collection` a few nanoseconds (not flagged). Read a sheet
   bound once before the loop, unless the loop changes it.
+- Trap: hoisting changes the result when the body changes the bound.
+  `Do While i <= UBound(a)` sees the array grow inside the loop; a local
+  copy and a `For` bound (read once) do not: 6 passes against 3 (run K).
 
 ## B5. Collections and small costs
 
@@ -472,7 +506,13 @@ Traps
   `RemoveAll` (run K, HIGH); `VBScript.RegExp` 3.6 us (run D) and
   `Scripting.FileSystemObject` 7-10 us (run K, MEDIUM); `New Collection`
   about 0.25 us (not flagged). Create the object once before the loop.
-  `RemoveAll` keeps `CompareMode`: set it once, to what every pass needs.
+  `RemoveAll` keeps `CompareMode`: after `CompareMode = vbTextCompare` and
+  `RemoveAll`, `Exists("a")` still found `"A"`, where a new Dictionary did
+  not (run K). Set it once, before the loop, to what every pass needs.
+- To empty a `Collection`, `Set Col = New Collection` costs nothing;
+  `Remove` from the last item costs about 15 us per call at 10,000 items,
+  7.7x building it (run E), and `Remove 1` repeatedly almost nothing. Other
+  holders of the same collection keep the old items (B11).
 - `Debug.Print` costs 0.45-1.8 ms per line with the VBA editor open,
   10,700-24,000x the loop without it (run K; not measured with the editor
   closed). Behind a `Const` or `#Const` debug flag it costs nothing
