@@ -175,9 +175,9 @@
             <thead><tr><th scope="col">Pattern</th><th scope="col">Rule</th><th scope="col">Cost</th><th scope="col">Against the fix</th></tr></thead>
             <tbody>
               <tr><td>Large array passed <code>ByVal ... As Variant</code> (10,000 x 20)</td><td><code>PERF025</code></td><td>3.4 ms per call</td><td class="num">26,000x <code>ByRef</code></td></tr>
-              <tr><td><code>Debug.Print</code> on every loop pass</td><td><code>PERF020</code></td><td>0.45-1.8 ms per line</td><td class="num">10,700-24,000x</td></tr>
+              <tr><td><code>Debug.Print</code> on every loop pass</td><td><code>PERF020</code></td><td>0.45-1.8 ms per line</td><td class="num">10,700-46,000x</td></tr>
               <tr><td><code>ws.UsedRange.Rows.Count</code> in a loop condition</td><td><code>PERF024</code></td><td>0.21 ms per pass</td><td class="num">7,200-10,600x</td></tr>
-              <tr><td><code>DoEvents</code> on every loop pass</td><td><code>PERF009</code></td><td>46 us per pass</td><td class="num">1,700x</td></tr>
+              <tr><td><code>DoEvents</code> on every loop pass</td><td><code>PERF009</code></td><td>46 us-0.3 ms per pass</td><td class="num">1,700-11,900x</td></tr>
               <tr><td>A row deleted per loop pass (2,500 of 5,000 rows)</td><td><code>PERF005</code></td><td>0.86 ms per delete</td><td class="num">152x an array rebuild</td></tr>
               <tr><td><code>.Select</code> then <code>ActiveCell</code> per cell, <code>ScreenUpdating</code> on</td><td><code>PERF001</code></td><td>1.6 ms per cell</td><td class="num">55x a direct write</td></tr>
               <tr><td><code>Cells(r, c).Value</code> read and write per row</td><td><code>PERF002</code></td><td>31 us per row</td><td class="num">42-46x one block read and write</td></tr>

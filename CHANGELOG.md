@@ -168,6 +168,15 @@ entry moves out of `[Unreleased]`.
   options, which VBA does not have; `docs/RECOMMENDATIONS.md` discards them
   and the "200x" late-binding claim (19x measured), and S1, S4 and S8 get
   the string-comparison, shared-`Collection` and key-case caveats.
+- Measurement run M, the follow-ups of runs A, I and K (#52): `PERF020` to
+  HIGH, as `Debug.Print` costs 1.7 ms per line with the VBA editor closed
+  against 1.1 ms open on the same machine. The hints of `PERF009`,
+  `PERF011` and `PERF020`, `patterns.md` B4 and B5, the README and the
+  website give the new figures: `DoEvents` 46 us-0.3 ms per call, with a
+  clock read every N passes; `CreateObject("Scripting.Dictionary")`
+  0.28-0.42 ms per pass, `New Scripting.Dictionary` with a reference 5 us.
+  The benchmark modules of runs A-H now compare every run with the first
+  variant; `docs/RECOMMENDATIONS.md` records run M and its module.
 
 ### Fixed
 

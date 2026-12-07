@@ -383,7 +383,7 @@ class MeasuredSeverities(unittest.TestCase):
         for rule in ("PERF002", "PERF003", "PERF004", "PERF006", "PERF007",
                      "PERF008", "PERF009", "PERF010", "PERF013", "PERF017",
                      "PERF018", "PERF019", "PERF020", "PERF021"):
-            self.assertRegex(cvp.RULES[rule][1], r"\brun [A-K]\b", rule)
+            self.assertRegex(cvp.RULES[rule][1], r"\bruns? [A-M]\b", rule)
 
 
 class NoFindingCases(unittest.TestCase):
