@@ -148,6 +148,12 @@ entry moves out of `[Unreleased]`.
   `Or` traps and asks for the fix of the rule's hint (for `PERF005`, not
   a `Union` first); step 6 asks for timed blocks of at least about 10 ms,
   as `Application.Run` costs about 24 us per call.
+- `RELEASING.md` step 9 verifies the signature with
+  `cosign verify-blob --new-bundle-format`, which the v0.3 Sigstore bundles
+  need (#51, third part). `SKILL.md` never proposes the VB6 compiler
+  options, which VBA does not have; `docs/RECOMMENDATIONS.md` discards them
+  and the "200x" late-binding claim (19x measured), and S1, S4 and S8 get
+  the string-comparison, shared-`Collection` and key-case caveats.
 
 ### Fixed
 

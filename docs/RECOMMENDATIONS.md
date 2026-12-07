@@ -117,14 +117,14 @@ size. Figures at the larger size are estimates from the growth rate.
 
 | # | Pattern | Measured | Ratio | At a larger size | Fix |
 | --- | --- | --- | --- | --- | --- |
-| S1 | Linear scan to find a value, once per item (`For j ... If a(j) = x`) | 650 us per search in 100,000 sorted values | 1,100x a binary search | 100,000 searches: about 65 s | Binary search on a sorted array (0.6 us), or a `Dictionary` built once |
+| S1 | Linear scan to find a value, once per item (`For j ... If a(j) = x`) | 650 us per search in 100,000 sorted values | 1,100x a binary search | 100,000 searches: about 65 s | Binary search on a sorted array (0.6 us), or a `Dictionary` built once; over strings, search with the comparison the array was sorted with (`patterns.md` B11) |
 | S2 | `col(i)` inside `For i = 1 To col.Count` (`PERF019`) | 27 us per read at 20,000 items: 0.54 s for one pass | 520x `For Each` | 100,000 items: about 13 s per pass (estimate, quadratic) | `For Each`, or copy to an array once |
 | S3 | Nested loops comparing every pair (duplicates, matching two lists) | 0.12 s for 5,000 items | 19x a `Dictionary` pass | 50,000 items: about 12 s (estimate, quadratic) | One pass with a `Dictionary`; copying `a(i)` to a variable saves only 22% |
-| S4 | Emptying a `Collection` with `Remove` from the end | about 15 us per `Remove` at 10,000 items (17.7 us with the build) | 7.7x `Remove 1`; `Set col = New Collection` costs nothing | | `Set col = New Collection`, when no other variable, field or `ByRef` holder refers to the same collection (they keep the old items) |
+| S4 | Emptying a `Collection` with `Remove` from the end | about 15 us per `Remove` at 10,000 items (17.7 us with the build) | 7.7x `Remove 1`; `Set col = New Collection` costs nothing | | `Set col = New Collection`, when no other variable, field or `ByRef` holder refers to the same collection (they keep the old items); to empty the object they all see, `Remove 1` in a loop (1.06x the build) |
 | S5 | Sorting a `Variant` array | 2.6 us per element (50,000 values) | 4.4x QuickSort on `Double()`; ShellSort on `Double()` is 2.5x | | QuickSort on a typed array, or one `WorksheetFunction.Sort` call (1.14x QuickSort) |
 | S6 | Sorting dates (or any integer keys in a narrow range) with a comparison sort | 0.48 us per element | 7x CountSort | | CountSort: one counter per day |
 | S7 | Loops over `Variant` arrays, as `Range.Value` returns | 34 ns per element | 2x a `Double()`; 2.8x when a `Double()` is passed `As Variant` | 1,000,000 elements: about 16 ms extra per pass | Copy to a typed array when the data is read several times |
-| S8 | `Collection` plus `On Error Resume Next` to drop duplicates | 2.6 us per item | 2.2x `Dictionary.Exists` | | `Dictionary.Exists`; also stops the error trap hiding real errors |
+| S8 | `Collection` plus `On Error Resume Next` to drop duplicates | 2.6 us per item | 2.2x `Dictionary.Exists` | | `Dictionary.Exists`; also stops the error trap hiding real errors. `Collection` keys ignore case: set `CompareMode = vbTextCompare` before the first `Add` to keep the same duplicates |
 
 Lookups by key, 100,000 lookups among 100,000 string keys:
 
@@ -489,6 +489,13 @@ or carry a risk larger than the gain.
 | `Input$` as "the fastest way" to read a text file | 2.1x slower than `Get` in binary, and slower than `Line Input` (run F) |
 | `ObjPtr(a) = ObjPtr(b)` "40% faster" than `Is` | Nanoseconds, and wrong when the same object is seen through two interfaces |
 
+From a second VB6 book on performance (no measurement needed):
+
+| Advice | Reason |
+| --- | --- |
+| Native-code compilation and its options (Remove Array Bounds Checks, Remove Integer Overflow Checks, Assume No Aliasing) | They do not exist in VBA, which runs p-code: the skill never proposes them |
+| Late binding "about 200x" slower than early binding | 19x measured, 1.4 us per call (R14, run F): worth fixing in a hot loop (`PERF026`), not the order of magnitude claimed |
+
 ## Field evidence
 
 | Date | Scope | Result |
@@ -580,3 +587,6 @@ or carry a risk larger than the gain.
 - 2026-12-01: growing arrays, output and conditions in hot loops, objects
   created in a loop (`PERF004`, `PERF011`, `PERF018`, `PERF020`,
   `PERF024`), run K on two machines.
+- 2026-12-07: claims from a second VB6 book added to the discarded advice,
+  and the `Collection` traps from a review of older VB tip collections
+  added to S1, S4 and S8 (#51).
