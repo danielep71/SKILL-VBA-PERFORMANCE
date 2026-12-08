@@ -312,7 +312,7 @@ Public Sub BENCH11_RunRetry()
 
 '
 '------------------------------------------------------------------------------
-'                   TIME AGAIN THE GROUPS NOT MEASURED BEFORE
+'                  TIME AGAIN THE GROUPS NOT MEASURED BEFORE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Runs the FACTS section and group 25 only, with the busy check
@@ -513,7 +513,7 @@ Private Sub RunGroup(ByVal g As Long, ByVal CounterFrequency As Currency)
 
 '
 '------------------------------------------------------------------------------
-'                         TIME, CHECK AND REPORT A GROUP
+'                        TIME, CHECK AND REPORT A GROUP
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Opens one group, times every variant, prints its table and closes it
@@ -864,7 +864,7 @@ Private Sub FactLine(ByVal FactIndex As Long)
 
 '
 '------------------------------------------------------------------------------
-'                              PRINT ONE FACT
+'                                PRINT ONE FACT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Computes and prints one fact of the FACTS section
@@ -1023,6 +1023,8 @@ Private Sub FactLine(ByVal FactIndex As Long)
                 Say "  binary search on that list of " & (UBound(Words) + 1) & " words: found " & _
                     FoundText & " with StrComp vbTextCompare, " & FoundBinary & _
                     " with < and = under Option Compare Binary"
+            Case Else
+                'Facts 1 to 8 only
         End Select
 
 '------------------------------------------------------------------------------
@@ -1044,7 +1046,7 @@ Private Sub ProbeArg(ByRef Arg As Variant)
 
 '
 '------------------------------------------------------------------------------
-'                        RECORD WHAT AN ARGUMENT IS
+'                          RECORD WHAT AN ARGUMENT IS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Records the type of its argument and, when m_ProbeEdit is True,
@@ -1093,10 +1095,9 @@ Private Function BinFind( _
     ByRef Sorted As Variant, _
     ByVal Key As String, _
     ByVal UseText As Boolean) As Boolean
-
 '
 '------------------------------------------------------------------------------
-'                     FIND A WORD IN A SORTED COLUMN
+'                        FIND A WORD IN A SORTED COLUMN
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Binary search of one word in a 1-column block sorted by Range.Sort
@@ -1138,6 +1139,8 @@ Private Function BinFind( _
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.BinFind"
+
     Dim LowIndex        As Long     'First row still possible
     Dim HighIndex       As Long     'Last row still possible
     Dim MidIndex        As Long     'Row compared
@@ -1433,7 +1436,7 @@ Private Sub Setup()
 
 '
 '------------------------------------------------------------------------------
-'                             DEFINE THE GROUPS
+'                              DEFINE THE GROUPS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Stores the title, size, variant labels and reference variants of every
@@ -1608,7 +1611,7 @@ Private Function CondLabels() As Variant
 
 '
 '------------------------------------------------------------------------------
-'                          LABELS OF GROUPS 11-13
+'                            LABELS OF GROUPS 11-13
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns the four variant labels shared by groups 11-13
@@ -1635,7 +1638,7 @@ Private Function ParenLabels() As Variant
 
 '
 '------------------------------------------------------------------------------
-'                          LABELS OF GROUPS 15-17
+'                            LABELS OF GROUPS 15-17
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns the four variant labels shared by groups 15-17
@@ -1662,7 +1665,7 @@ Private Function SplitLabels() As Variant
 
 '
 '------------------------------------------------------------------------------
-'                          LABELS OF GROUPS 18-19
+'                            LABELS OF GROUPS 18-19
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns the three variant labels shared by groups 18-19
@@ -1688,7 +1691,7 @@ Private Function DeleteSize(ByVal g As Long) As Long
 
 '
 '------------------------------------------------------------------------------
-'                        ARRAY SIZE OF GROUPS 21-23
+'                          ARRAY SIZE OF GROUPS 21-23
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns the number of elements of group 21, 22 or 23
@@ -1723,7 +1726,7 @@ Private Function MidSize(ByVal v As Long) As Long
 
 '
 '------------------------------------------------------------------------------
-'                         STRING SIZE OF GROUP 20
+'                           STRING SIZE OF GROUP 20
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns the length of the string of one variant of group 20
@@ -1844,7 +1847,7 @@ Private Sub CleanupAll()
 
 '
 '------------------------------------------------------------------------------
-'                 CLOSE EVERY GROUP AND DELETE THE SCRATCH SHEETS
+'               CLOSE EVERY GROUP AND DELETE THE SCRATCH SHEETS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Closes every group, so that no sheet, file, form or second Excel
@@ -1978,7 +1981,7 @@ Private Sub OpenGroup(ByVal g As Long)
 
 '
 '------------------------------------------------------------------------------
-'                       BUILD WHAT ONE GROUP NEEDS
+'                          BUILD WHAT ONE GROUP NEEDS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Untimed: builds the data, sheet, file, form or second Excel instance
@@ -2134,7 +2137,7 @@ Private Sub OpenSecondExcel()
 
 '
 '------------------------------------------------------------------------------
-'                      START A SECOND, HIDDEN EXCEL INSTANCE
+'                    START A SECOND, HIDDEN EXCEL INSTANCE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Group 1: starts a second Excel instance with one workbook
@@ -2197,7 +2200,7 @@ Private Sub OpenAce()
 
 '
 '------------------------------------------------------------------------------
-'                     CREATE A TEMPORARY ACE DATABASE
+'                       CREATE A TEMPORARY ACE DATABASE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Group 4: creates a temporary .accdb with one table of ACE_ROWS rows and
@@ -2234,6 +2237,8 @@ Private Sub OpenAce()
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.OpenAce"
+
     Dim Catalog         As Object       'ADOX.Catalog that creates the file
     Dim Providers       As Variant      'Provider names to try
     Dim ProviderIndex   As Long         'Provider tried
@@ -2287,7 +2292,7 @@ Private Sub OpenForm(ByVal g As Long)
 
 '
 '------------------------------------------------------------------------------
-'                     LOAD THE USERFORM AND ADD THE LIST
+'                      LOAD THE USERFORM AND ADD THE LIST
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Groups 5-6: loads the UserForm fBench11List and adds a ListBox or a
@@ -2326,6 +2331,8 @@ Private Sub OpenForm(ByVal g As Long)
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.OpenForm"
+
     Dim ItemIndex       As Long         'Current item
     Dim Items()         As Variant      'Items, 0-based
 
@@ -2370,7 +2377,7 @@ Private Function NewRecordset() As ADODB.Recordset
 
 '
 '------------------------------------------------------------------------------
-'                     CREATE AN EMPTY DISCONNECTED RECORDSET
+'                    CREATE AN EMPTY DISCONNECTED RECORDSET
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns an open, empty Recordset with the fields Id, Name, Amount and
@@ -2418,7 +2425,7 @@ Private Function TempName(ByVal Extension As String) As String
 
 '
 '------------------------------------------------------------------------------
-'                         NAME A TEMPORARY FILE
+'                            NAME A TEMPORARY FILE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns a file name in the TEMP folder for groups 4 and 24-25
@@ -2449,7 +2456,7 @@ Private Sub CloseGroup(ByVal g As Long)
 
 '
 '------------------------------------------------------------------------------
-'                     FREE WHAT ONE GROUP BUILT
+'                          FREE WHAT ONE GROUP BUILT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Quits the second Excel instance, closes the connection, unloads the
@@ -2557,7 +2564,7 @@ Private Sub Prepare(ByVal g As Long, ByVal v As Long)
 
 '
 '------------------------------------------------------------------------------
-'                    RESET THE STATE BEFORE ONE TIMED RUN
+'                     RESET THE STATE BEFORE ONE TIMED RUN
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Untimed: resets what the last run changed and builds what the next run
@@ -2890,7 +2897,7 @@ Private Function G1_Process(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                  WRITE AND READ CELLS IN ONE OF TWO INSTANCES
+'                 WRITE AND READ CELLS IN ONE OF TWO INSTANCES
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: writes the values 1 to XP_CELLS to column A and reads them back,
@@ -3079,7 +3086,7 @@ Private Function G3_AdoAdd(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                        ADD ROWS TO A RECORDSET
+'                           ADD ROWS TO A RECORDSET
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: adds ADO_ROWS rows of 4 fields to the empty m_Rs
@@ -3238,7 +3245,7 @@ Private Function G5_ListBox(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                              FILL A LISTBOX
+'                                FILL A LISTBOX
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: fills the empty ListBox with the LIST_N items
@@ -3311,7 +3318,7 @@ Private Function G6_ComboBox(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                              FILL A COMBOBOX
+'                               FILL A COMBOBOX
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: fills the empty ComboBox with the LIST_N items
@@ -3391,7 +3398,7 @@ Private Function G7_Power(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                          SQUARES AND CUBES
+'                              SQUARES AND CUBES
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: adds up x ^ 2 or x ^ 3, by the operator or by products
@@ -3432,7 +3439,7 @@ Private Function G7_Power(ByVal v As Long) As Double
 ' DECLARE
 '------------------------------------------------------------------------------
     Dim PassIndex   As Long     'Current pass
-    Dim x           As Double   'Base of the pass
+    Dim BaseValue   As Double   'Base of the pass, x of the labels
     Dim PowerSum    As Double   'Running sum
 
 '------------------------------------------------------------------------------
@@ -3442,23 +3449,23 @@ Private Function G7_Power(ByVal v As Long) As Double
         Select Case v
             Case 1
                 For PassIndex = 1 To ARITH_N
-                    x = PassIndex And 1023
-                    PowerSum = PowerSum + x ^ 2
+                    BaseValue = PassIndex And 1023
+                    PowerSum = PowerSum + BaseValue ^ 2
                 Next PassIndex
             Case 2
                 For PassIndex = 1 To ARITH_N
-                    x = PassIndex And 1023
-                    PowerSum = PowerSum + x * x
+                    BaseValue = PassIndex And 1023
+                    PowerSum = PowerSum + BaseValue * BaseValue
                 Next PassIndex
             Case 3
                 For PassIndex = 1 To ARITH_N
-                    x = PassIndex And 1023
-                    PowerSum = PowerSum + x ^ 3
+                    BaseValue = PassIndex And 1023
+                    PowerSum = PowerSum + BaseValue ^ 3
                 Next PassIndex
             Case 4
                 For PassIndex = 1 To ARITH_N
-                    x = PassIndex And 1023
-                    PowerSum = PowerSum + x * x * x
+                    BaseValue = PassIndex And 1023
+                    PowerSum = PowerSum + BaseValue * BaseValue * BaseValue
                 Next PassIndex
         End Select
 
@@ -3474,7 +3481,7 @@ Private Function G8_IntDiv(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                          WHOLE-NUMBER DIVISION
+'                            WHOLE-NUMBER DIVISION
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: adds up a divided by 7 as a whole number, three ways
@@ -3547,7 +3554,7 @@ Private Function G9_Types(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                     ADD, MULTIPLY AND DIVIDE BY TYPE
+'                       ADD, MULTIPLY AND DIVIDE BY TYPE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: a running sum of a, a * b or a / c in Double, Currency or
@@ -3677,7 +3684,7 @@ Private Function G10_Refs(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                    READ CELLS THROUGH A REFERENCE CHAIN
+'                     READ CELLS THROUGH A REFERENCE CHAIN
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: adds up REF_N cells of column A of the scratch sheet
@@ -3760,7 +3767,7 @@ Private Function G_Cond(ByVal g As Long, ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                      AND AGAINST NESTED IF
+'                            AND AGAINST NESTED IF
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: counts the passes where a flag and a condition are both True,
@@ -3866,7 +3873,7 @@ Private Function IsKept(ByVal PassIndex As Long) As Boolean
 
 '
 '------------------------------------------------------------------------------
-'                        THE CONDITION OF GROUP 13
+'                          THE CONDITION OF GROUP 13
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns (PassIndex And 3) <> 0, through a function call
@@ -3902,7 +3909,7 @@ Private Function G14_Compare(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                          COUNT EQUAL STRINGS
+'                             COUNT EQUAL STRINGS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: counts the strings of m_Strs equal to m_Target, five ways
@@ -3984,7 +3991,7 @@ Private Function G_Paren(ByVal g As Long, ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                     PASS AN ARGUMENT IN EXTRA PARENTHESES
+'                    PASS AN ARGUMENT IN EXTRA PARENTHESES
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: calls TakeArg with an array, a string or a Range, with and
@@ -4108,7 +4115,7 @@ Private Sub TakeArg(ByRef Arg As Variant)
 
 '
 '------------------------------------------------------------------------------
-'                         THE CALLEE OF GROUPS 15-17
+'                          THE CALLEE OF GROUPS 15-17
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Adds one value of its argument to m_Acc
@@ -4167,7 +4174,7 @@ Private Function G_Split(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                     SPLIT A STRING INTO TOKENS
+'                          SPLIT A STRING INTO TOKENS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: reads every comma-ended token of m_Text and adds up its value
@@ -4253,7 +4260,7 @@ Private Function G20_MidPut(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                REPLACE A PIECE IN PLACE OR BY REBUILDING
+'                  REPLACE A PIECE IN PLACE OR BY REBUILDING
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: replaces MID_OPS pieces of 10 characters of m_Text
@@ -4325,7 +4332,7 @@ Private Function G_Remove(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                     REMOVE ELEMENTS FROM AN ARRAY
+'                        REMOVE ELEMENTS FROM AN ARRAY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: removes every element of m_Work that is a multiple of 100
@@ -4445,7 +4452,7 @@ Private Function G24_FileBytes(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                          READ A FILE OF BYTES
+'                             READ A FILE OF BYTES
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: reads the FILE_BYTES file of OpenGroup and adds up its bytes
@@ -4532,7 +4539,7 @@ Private Function G25_FileLongs(ByVal v As Long) As Double
 
 '
 '------------------------------------------------------------------------------
-'                     WRITE AND READ BACK A LONG ARRAY
+'                       WRITE AND READ BACK A LONG ARRAY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Timed: writes m_Src to a new file and reads it back into m_Back

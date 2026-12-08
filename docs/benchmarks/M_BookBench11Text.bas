@@ -44,10 +44,9 @@ Option Explicit
 Public Function BENCH11T_CountEqual( _
     ByRef Items() As String, _
     ByVal Target As String) As Long
-
 '
 '------------------------------------------------------------------------------
-'                      COUNT ITEMS EQUAL TO A TARGET
+'                        COUNT ITEMS EQUAL TO A TARGET
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Counts the items equal to Target, ignoring case (Option Compare Text)
@@ -107,10 +106,13 @@ Public Function BENCH11T_IsEqual(ByVal Left1 As String, ByVal Right1 As String) 
 
 '
 '------------------------------------------------------------------------------
-'                          COMPARE TWO STRINGS
+'                             COMPARE TWO STRINGS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns Left1 = Right1 under Option Compare Text
+'
+' WHY THIS EXISTS
+'   Fact 6 of M_BookBench11 shows the same compare under both modes
 '
 ' INPUTS
 '   Left1
@@ -121,6 +123,19 @@ Public Function BENCH11T_IsEqual(ByVal Left1 As String, ByVal Right1 As String) 
 '
 ' RETURNS
 '   True when they are equal, ignoring case
+'
+' BEHAVIOR
+'   One = under the compare mode of this module
+'
+' ERROR POLICY
+'   None of its own
+'
+' DEPENDENCIES
+'   None
+'
+' NOTES
+'   Fact 6 of M_BookBench11 compares its result with = in that module
+'   (Option Compare Binary)
 '
 ' UPDATED
 '   2026-12-08
