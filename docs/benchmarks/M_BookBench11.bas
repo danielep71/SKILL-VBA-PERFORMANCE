@@ -30,7 +30,8 @@ Option Explicit
 '   prints a FACTS section, times every group (1 warm-up + 5 measured runs,
 '   order alternated) and writes everything to the Immediate window and a
 '   new sheet. BENCH11_RunAllForce skips the busy check. Expect 5-15
-'   minutes
+'   minutes. BENCH11_RunRetry times again only groups 5, 6 and 25, which
+'   the first run of 2026-12-08 did not measure, in 1-2 minutes
 '
 '   Every group builds its data, sheet, file, form or second Excel instance
 '   when it starts and frees them when it ends. A group whose resource is
@@ -210,6 +211,7 @@ Option Explicit
 
     'FACTS, what the probed callee saw
     Private m_ProbeType As String       'TypeName of the argument inside the callee
+    Private m_ProbeEdit As Boolean      'True: the callee changes the first element of a 1-D array
 
 
 '
@@ -239,8 +241,8 @@ Public Sub BENCH11_RunAll()
 '   Nothing
 '
 ' BEHAVIOR
-'   Calls BENCH11_Run with Force = False: on a busy machine the run stops
-'   after the pre-flight line
+'   Calls BENCH11_Run with Force = False and every group: on a busy
+'   machine the run stops after the pre-flight line
 '
 ' ERROR POLICY
 '   None raised: BENCH11_Run reports errors in its output
@@ -259,7 +261,7 @@ Public Sub BENCH11_RunAll()
 ' RUN
 '------------------------------------------------------------------------------
     'Run every group with the busy check
-        BENCH11_Run False
+        BENCH11_Run False, Empty
 
 End Sub
 
@@ -283,7 +285,7 @@ Public Sub BENCH11_RunAllForce()
 '   Nothing
 '
 ' BEHAVIOR
-'   Calls BENCH11_Run with Force = True
+'   Calls BENCH11_Run with Force = True and every group
 '
 ' ERROR POLICY
 '   None raised: BENCH11_Run reports errors in its output
@@ -302,7 +304,52 @@ Public Sub BENCH11_RunAllForce()
 ' RUN
 '------------------------------------------------------------------------------
     'Run every group without the busy check
-        BENCH11_Run True
+        BENCH11_Run True, Empty
+
+End Sub
+
+Public Sub BENCH11_RunRetry()
+
+'
+'------------------------------------------------------------------------------
+'                   TIME AGAIN THE GROUPS NOT MEASURED BEFORE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Runs the FACTS section and groups 5, 6 and 25 only, with the busy
+'   check
+'
+' WHY THIS EXISTS
+'   The first run of 2026-12-08 did not measure them: the UserForm was
+'   missing (5-6) and the input of group 25 overflowed a Long. The other
+'   groups need not run again
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   Calls BENCH11_Run with Force = False and the groups 5, 6 and 25
+'
+' ERROR POLICY
+'   None raised: BENCH11_Run reports errors in its output
+'
+' DEPENDENCIES
+'   BENCH11_Run
+'
+' NOTES
+'   Expect 1-2 minutes
+'
+' UPDATED
+'   2026-12-08
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RUN
+'------------------------------------------------------------------------------
+    'Run groups 5, 6 and 25 with the busy check
+        BENCH11_Run False, Array(5, 6, 25)
 
 End Sub
 
@@ -314,7 +361,7 @@ End Sub
 '------------------------------------------------------------------------------
 '
 
-Private Sub BENCH11_Run(ByVal Force As Boolean)
+Private Sub BENCH11_Run(ByVal Force As Boolean, ByVal GroupList As Variant)
 
 '
 '------------------------------------------------------------------------------
@@ -332,6 +379,9 @@ Private Sub BENCH11_Run(ByVal Force As Boolean)
 '   Force
 '     True to run even when the pre-flight finds the machine busy
 '
+'   GroupList
+'     Empty for every group, or an array of the group numbers to run
+'
 ' RETURNS
 '   Nothing
 '
@@ -342,8 +392,8 @@ Private Sub BENCH11_Run(ByVal Force As Boolean)
 '     False
 '   - turns screen updating and events off and calculation to manual,
 '     defines the groups and prints FACTS
-'   - runs every group through RunGroup, which reports a failed group and
-'     goes on
+'   - runs every group, or those of GroupList, through RunGroup, which
+'     reports a failed group and goes on
 '   - at the end frees every group, clears the status bar, restores the
 '     three settings and writes every line to a new sheet
 '
@@ -357,7 +407,8 @@ Private Sub BENCH11_Run(ByVal Force As Boolean)
 '   WriteSheet, QueryPerformanceFrequency
 '
 ' NOTES
-'   The pre-flight runs before group 1 starts its second Excel instance
+'   The pre-flight runs before group 1 starts its second Excel instance.
+'   GroupList is passed ByVal As Variant: the checker reports PERF025 here
 '
 ' UPDATED
 '   2026-12-08
@@ -372,6 +423,8 @@ Private Sub BENCH11_Run(ByVal Force As Boolean)
     Dim SavedEnableEvents       As Boolean      'EnableEvents on entry
     Dim SavedCalculation        As Long         'Calculation mode on entry
     Dim GroupIndex              As Long         'Current group
+    Dim ListIndex               As Long         'Position in GroupList
+    Dim GroupsText              As String       'Groups named in the first line
     Dim CounterFrequency        As Currency     'Counter ticks per second
 
 '------------------------------------------------------------------------------
@@ -389,7 +442,8 @@ Private Sub BENCH11_Run(ByVal Force As Boolean)
 '------------------------------------------------------------------------------
     'Start the output with the date, the Excel version and the VBA editor
         Set m_Lines = New Collection
-        Say "M_BookBench11  " & Format$(Now, "yyyy-mm-dd hh:nn:ss") & "  groups 1-" & GROUPS
+        If IsArray(GroupList) Then GroupsText = Join(GroupList, ", ") Else GroupsText = "1-" & GROUPS
+        Say "M_BookBench11  " & Format$(Now, "yyyy-mm-dd hh:nn:ss") & "  groups " & GroupsText
         Say "Excel " & Application.Version & " build " & Application.Build & _
             "  " & Bitness() & "  " & Application.OperatingSystem
         Say "VBA editor: " & VbeState()
@@ -412,9 +466,15 @@ Private Sub BENCH11_Run(ByVal Force As Boolean)
 ' TIME AND REPORT EVERY GROUP
 '------------------------------------------------------------------------------
     'One group at a time; a failed group is reported and skipped
-        For GroupIndex = 1 To GROUPS
-            RunGroup GroupIndex, CounterFrequency
-        Next GroupIndex
+        If IsArray(GroupList) Then
+            For ListIndex = LBound(GroupList) To UBound(GroupList)
+                RunGroup GroupList(ListIndex), CounterFrequency
+            Next ListIndex
+        Else
+            For GroupIndex = 1 To GROUPS
+                RunGroup GroupIndex, CounterFrequency
+            Next GroupIndex
+        End If
 
 '------------------------------------------------------------------------------
 ' PRINT THE LEGEND
@@ -914,6 +974,7 @@ Private Sub FactLine(ByVal FactIndex As Long)
                     " in M_BookBench11Text (Option Compare Text)"
             Case 7
                 'An array: does a change made by the callee reach the caller?
+                m_ProbeEdit = True
                 ProbeArray = Array(1, 2, 3)
                 ProbeArg ProbeArray
                 FactText = "  callee gets: array a: ProbeArg a -> " & m_ProbeType & ", change kept " & _
@@ -925,7 +986,8 @@ Private Sub FactLine(ByVal FactIndex As Long)
                 Call ProbeArg((ProbeArray))
                 Say FactText & "; Call ProbeArg((a)) -> " & m_ProbeType & ", change kept " & _
                     (ProbeArray(0) = -1)
-                'A Range: what type does the callee see?
+                'A Range: what type does the callee see? It changes nothing
+                m_ProbeEdit = False
                 DeleteSheet FACT_SHEET
                 Set FactSheet = AddSheet(FACT_SHEET)
                 Set ProbeRange = FactSheet.Range("A1:B2")
@@ -986,8 +1048,8 @@ Private Sub ProbeArg(ByRef Arg As Variant)
 '                        RECORD WHAT AN ARGUMENT IS
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Records the type of its argument and, for an array, changes its first
-'   element
+'   Records the type of its argument and, when m_ProbeEdit is True,
+'   changes the first element of a 1-D array
 '
 ' WHY THIS EXISTS
 '   Fact 7 shows what a callee receives when the argument is wrapped in
@@ -1001,16 +1063,19 @@ Private Sub ProbeArg(ByRef Arg As Variant)
 '   Nothing; sets m_ProbeType
 '
 ' BEHAVIOR
-'   Stores TypeName(Arg); sets the first element of an array to -1
+'   Stores TypeName(Arg); with m_ProbeEdit, sets the first element of the
+'   1-D array to -1
 '
 ' ERROR POLICY
 '   None of its own
 '
 ' DEPENDENCIES
-'   m_ProbeType
+'   m_ProbeType, m_ProbeEdit
 '
 ' NOTES
-'   A Range argument is never changed
+'   The Range probe passes m_ProbeEdit = False: with extra parentheses the
+'   callee gets the 2-D values of the Range, which a 1-D change would not
+'   fit (error 9 in the first run of 2026-12-08)
 '
 ' UPDATED
 '   2026-12-08
@@ -1021,9 +1086,7 @@ Private Sub ProbeArg(ByRef Arg As Variant)
 '------------------------------------------------------------------------------
     'The type, and a change the caller may or may not see
         m_ProbeType = TypeName(Arg)
-        If Not IsObject(Arg) Then
-            If IsArray(Arg) Then Arg(LBound(Arg)) = -1
-        End If
+        If m_ProbeEdit Then Arg(LBound(Arg)) = -1
 
 End Sub
 
@@ -2059,7 +2122,7 @@ Private Sub OpenGroup(ByVal g As Long)
             Case 25
                 ReDim m_Src(1 To LONG_N)
                 For ItemIndex = 1 To LONG_N
-                    m_Src(ItemIndex) = (ItemIndex * 7919&) Mod 100003
+                    m_Src(ItemIndex) = ((ItemIndex Mod 100003) * 7919&) Mod 100003
                 Next ItemIndex
                 m_TempFile = TempName("bin")
             Case Else
