@@ -2497,7 +2497,10 @@ Private Sub CloseGroup(ByVal g As Long)
 '   DeleteSheet
 '
 ' NOTES
-'   Safe to call for a group that never opened
+'   Safe to call for a group that never opened. Close with no argument
+'   closes every file opened with Open: a group 24-25 error between Open
+'   and Close would otherwise keep the temporary file open and undeletable;
+'   the module runs alone in an empty workbook
 '
 ' UPDATED
 '   2026-12-08
@@ -2545,7 +2548,8 @@ Private Sub CloseGroup(ByVal g As Long)
         Set m_Rs = Nothing
         Set m_Rng = Nothing
         Set m_Coll = Nothing
-    'The temporary file
+    'The temporary file: close what a failed Put or Get left open, so Kill works
+        Close
         If Len(m_TempFile) > 0 Then
             If Len(Dir$(m_TempFile)) > 0 Then Kill m_TempFile
         End If
