@@ -30,8 +30,8 @@ Option Explicit
 '   prints a FACTS section, times every group (1 warm-up + 5 measured runs,
 '   order alternated) and writes everything to the Immediate window and a
 '   new sheet. BENCH11_RunAllForce skips the busy check. Expect 5-15
-'   minutes. BENCH11_RunRetry times again only groups 5, 6 and 25, which
-'   the first run of 2026-12-08 did not measure, in 1-2 minutes
+'   minutes. BENCH11_RunRetry prints FACTS and times group 25 only, which
+'   failed in the runs of 2026-12-08, in about 3 minutes
 '
 '   Every group builds its data, sheet, file, form or second Excel instance
 '   when it starts and frees them when it ends. A group whose resource is
@@ -315,13 +315,11 @@ Public Sub BENCH11_RunRetry()
 '                   TIME AGAIN THE GROUPS NOT MEASURED BEFORE
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Runs the FACTS section and groups 5, 6 and 25 only, with the busy
-'   check
+'   Runs the FACTS section and group 25 only, with the busy check
 '
 ' WHY THIS EXISTS
-'   The first run of 2026-12-08 did not measure them: the UserForm was
-'   missing (5-6) and the input of group 25 overflowed a Long. The other
-'   groups need not run again
+'   The two runs of 2026-12-08 measured every other group; group 25
+'   failed on its input, which overflowed a Long, and fact 7 on its probe
 '
 ' INPUTS
 '   None
@@ -330,7 +328,7 @@ Public Sub BENCH11_RunRetry()
 '   Nothing
 '
 ' BEHAVIOR
-'   Calls BENCH11_Run with Force = False and the groups 5, 6 and 25
+'   Calls BENCH11_Run with Force = False and group 25
 '
 ' ERROR POLICY
 '   None raised: BENCH11_Run reports errors in its output
@@ -339,7 +337,8 @@ Public Sub BENCH11_RunRetry()
 '   BENCH11_Run
 '
 ' NOTES
-'   Expect 1-2 minutes
+'   Expect about 3 minutes: the per-element variant does 2,000,000 file
+'   operations per run
 '
 ' UPDATED
 '   2026-12-08
@@ -348,8 +347,8 @@ Public Sub BENCH11_RunRetry()
 '------------------------------------------------------------------------------
 ' RUN
 '------------------------------------------------------------------------------
-    'Run groups 5, 6 and 25 with the busy check
-        BENCH11_Run False, Array(5, 6, 25)
+    'Run group 25 with the busy check
+        BENCH11_Run False, Array(25)
 
 End Sub
 
