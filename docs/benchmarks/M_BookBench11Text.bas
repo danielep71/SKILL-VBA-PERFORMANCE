@@ -74,7 +74,8 @@ Public Function BENCH11T_CountEqual( _
 '   None
 '
 ' NOTES
-'   Timed code: no Const PROC_NAME is added here
+'   Timed code: Const PROC_NAME is resolved when the module compiles and
+'   adds no work to the loop
 '
 ' UPDATED
 '   2026-12-08
@@ -83,6 +84,8 @@ Public Function BENCH11T_CountEqual( _
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11Text.BENCH11T_CountEqual"
+
     Dim ItemIndex   As Long     'Current item
     Dim Hits        As Long     'Items equal to Target
 

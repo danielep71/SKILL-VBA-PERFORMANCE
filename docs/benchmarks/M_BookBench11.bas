@@ -1289,6 +1289,8 @@ Private Function ProcessCount(ByVal ExeName As String) As Long
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.ProcessCount"
+
     Dim WmiService  As Object   'WMI service, late bound
     Dim Processes   As Object   'Processes found
 
@@ -1780,6 +1782,8 @@ Private Function AddSheet(ByVal SheetName As String) As Worksheet
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.AddSheet"
+
     Dim NewSheet    As Worksheet    'Sheet just added
 
 '------------------------------------------------------------------------------
@@ -1821,6 +1825,8 @@ Private Sub DeleteSheet(ByVal SheetName As String)
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.DeleteSheet"
+
     Dim TargetSheet     As Worksheet    'Sheet to delete, Nothing if missing
 
 '------------------------------------------------------------------------------
@@ -1883,6 +1889,8 @@ Private Sub CleanupAll()
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.CleanupAll"
+
     Dim GroupIndex      As Long     'Group being closed
 
 '------------------------------------------------------------------------------
@@ -1955,6 +1963,8 @@ Private Sub DefineGroup( _
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.DefineGroup"
+
     Dim LabelIndex  As Long     'Variant whose label is stored
 
 '------------------------------------------------------------------------------
@@ -2399,6 +2409,8 @@ Private Function NewRecordset() As ADODB.Recordset
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.NewRecordset"
+
     Dim NewRs       As ADODB.Recordset      'Recordset built
 
 '------------------------------------------------------------------------------
@@ -2829,8 +2841,9 @@ Private Function RunCase(ByVal g As Long, ByVal v As Long) As Double
 '   G25_FileLongs, G26_Collection, G27_Counter
 '
 ' NOTES
-'   Inside the timed span: no Const PROC_NAME and no Case Else are added
-'   here
+'   Inside the timed span. Const PROC_NAME is resolved when the module
+'   compiles and Case Else is reached only by an unknown group, so neither
+'   adds work to a timed run; the group functions follow the same rule
 '
 ' UPDATED
 '   2026-12-08
@@ -2881,6 +2894,8 @@ Private Function RunCase(ByVal g As Long, ByVal v As Long) As Double
                 RunCase = G26_Collection(v)
             Case 27
                 RunCase = G27_Counter(v)
+            Case Else
+                'No other group
         End Select
 
 End Function
@@ -2939,6 +2954,8 @@ Private Function G1_Process(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G1_Process"
+
     Dim Target      As Worksheet    'Sheet of the instance used
     Dim CellIndex   As Long         'Current cell
     Dim Block()     As Variant      'Values written as one block
@@ -2969,6 +2986,8 @@ Private Function G1_Process(ByVal v As Long) As Double
                 For CellIndex = 1 To XP_CELLS
                     CellSum = CellSum + ReadBack(CellIndex, 1)
                 Next CellIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3024,6 +3043,8 @@ Private Function G2_AdoRead(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.G2_AdoRead"
+
     Dim IdField         As ADODB.Field      'Cached Id field
     Dim NameField       As ADODB.Field      'Cached Name field
     Dim AmountField     As ADODB.Field      'Cached Amount field
@@ -3072,6 +3093,8 @@ Private Function G2_AdoRead(ByVal v As Long) As Double
                     RowSum = RowSum + Block(RowIndex, 1) + Len(Block(RowIndex, 2)) + _
                         Block(RowIndex, 3) + Block(RowIndex, 4)
                 Next RowIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3126,6 +3149,8 @@ Private Function G3_AdoAdd(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.G3_AdoAdd"
+
     Dim FieldNames      As Variant      'Variant 3, the field names
     Dim RowIndex        As Long         'Current row
 
@@ -3157,6 +3182,8 @@ Private Function G3_AdoAdd(ByVal v As Long) As Double
                 For RowIndex = 1 To ADO_ROWS
                     m_Rs.AddNew FieldNames, Array(RowIndex, m_Names(RowIndex), RowIndex * 0.25, RowIndex Mod 97)
                 Next RowIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3209,6 +3236,8 @@ Private Function G4_Prepared(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.G4_Prepared"
+
     Dim Result          As ADODB.Recordset  'Rows of one query
     Dim QueryIndex      As Long             'Current query
     Dim AmountSum       As Double           'Running sum
@@ -3231,6 +3260,8 @@ Private Function G4_Prepared(ByVal v As Long) As Double
                     AmountSum = AmountSum + Result.Fields(0).Value
                     Result.Close
                 Next QueryIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3285,6 +3316,8 @@ Private Function G5_ListBox(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G5_ListBox"
+
     Dim ItemIndex   As Long     'Current item
 
 '------------------------------------------------------------------------------
@@ -3304,6 +3337,8 @@ Private Function G5_ListBox(ByVal v As Long) As Double
                 m_ListBox.Visible = True
             Case 3, 5
                 m_ListBox.List = m_Items
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3357,6 +3392,8 @@ Private Function G6_ComboBox(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G6_ComboBox"
+
     Dim ItemIndex   As Long     'Current item
 
 '------------------------------------------------------------------------------
@@ -3376,6 +3413,8 @@ Private Function G6_ComboBox(ByVal v As Long) As Double
                 m_ComboBox.Visible = True
             Case 3, 5
                 m_ComboBox.List = m_Items
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3438,6 +3477,8 @@ Private Function G7_Power(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G7_Power"
+
     Dim PassIndex   As Long     'Current pass
     Dim BaseValue   As Double   'Base of the pass, x of the labels
     Dim PowerSum    As Double   'Running sum
@@ -3467,6 +3508,8 @@ Private Function G7_Power(ByVal v As Long) As Double
                     BaseValue = PassIndex And 1023
                     PowerSum = PowerSum + BaseValue * BaseValue * BaseValue
                 Next PassIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3518,6 +3561,8 @@ Private Function G8_IntDiv(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G8_IntDiv"
+
     Dim PassIndex   As Long     'Current pass, the dividend
     Dim Divisor     As Long     'The divisor, 7
     Dim QuotientSum As Double   'Running sum
@@ -3540,6 +3585,8 @@ Private Function G8_IntDiv(ByVal v As Long) As Double
                 For PassIndex = 1 To ARITH_N
                     QuotientSum = QuotientSum + CLng(PassIndex / Divisor)
                 Next PassIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3593,6 +3640,8 @@ Private Function G9_Types(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G9_Types"
+
     Dim PassIndex   As Long         'Current pass
     Dim DoubleA     As Double       'a in Double
     Dim DoubleB     As Double       'b in Double
@@ -3662,6 +3711,8 @@ Private Function G9_Types(ByVal v As Long) As Double
                 For PassIndex = 1 To ARITH_N
                     SingleSum = SingleSum + SingleA / SingleC
                 Next PassIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3723,6 +3774,8 @@ Private Function G10_Refs(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G10_Refs"
+
     Dim Sheet       As Worksheet    'Variant 2, the hoisted sheet
     Dim Block       As Variant      'Variant 4, the values
     Dim RowIndex    As Long         'Current row
@@ -3753,6 +3806,8 @@ Private Function G10_Refs(ByVal v As Long) As Double
                 For RowIndex = 1 To REF_N
                     CellSum = CellSum + Block(RowIndex, 1)
                 Next RowIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -3812,6 +3867,8 @@ Private Function G_Cond(ByVal g As Long, ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G_Cond"
+
     Dim PassIndex   As Long         'Current pass
     Dim Flag        As Boolean      'a
     Dim Hits        As Long         'Passes where both are True
@@ -3859,6 +3916,8 @@ Private Function G_Cond(ByVal g As Long, ByVal v As Long) As Double
                         End If
                     Next PassIndex
                 End If
+            Case Else
+                'No other group
         End Select
 
 '------------------------------------------------------------------------------
@@ -3951,6 +4010,8 @@ Private Function G14_Compare(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G14_Compare"
+
     Dim ItemIndex   As Long     'Current string
     Dim Hits        As Long     'Strings found equal
 
@@ -3977,6 +4038,8 @@ Private Function G14_Compare(ByVal v As Long) As Double
                 Next ItemIndex
             Case 5
                 Hits = BENCH11T_CountEqual(m_Strs, m_Target)
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -4036,6 +4099,8 @@ Private Function G_Paren(ByVal g As Long, ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G_Paren"
+
     Dim CallIndex   As Long     'Current call
 
 '------------------------------------------------------------------------------
@@ -4062,6 +4127,8 @@ Private Function G_Paren(ByVal g As Long, ByVal v As Long) As Double
                         For CallIndex = 1 To PAREN_CALLS
                             Call TakeArg(m_Arr)
                         Next CallIndex
+                    Case Else
+                        'No other variant
                 End Select
             Case 16
                 Select Case v
@@ -4081,6 +4148,8 @@ Private Function G_Paren(ByVal g As Long, ByVal v As Long) As Double
                         For CallIndex = 1 To TEXT_CALLS
                             Call TakeArg(m_Text)
                         Next CallIndex
+                    Case Else
+                        'No other variant
                 End Select
             Case 17
                 Select Case v
@@ -4100,7 +4169,11 @@ Private Function G_Paren(ByVal g As Long, ByVal v As Long) As Double
                         For CallIndex = 1 To PAREN_CALLS
                             Call TakeArg(m_Rng)
                         Next CallIndex
+                    Case Else
+                        'No other variant
                 End Select
+            Case Else
+                'No other group
         End Select
 
 '------------------------------------------------------------------------------
@@ -4214,6 +4287,8 @@ Private Function G_Split(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G_Split"
+
     Dim Work        As String       'Variant 1, the string being chopped
     Dim Parts()     As String       'Variant 3, the tokens
     Dim StartPos    As Long         'Variant 2, start of the next token
@@ -4246,6 +4321,8 @@ Private Function G_Split(ByVal v As Long) As Double
                 For PartIndex = 0 To UBound(Parts) - 1
                     TokenSum = TokenSum + CLng(Parts(PartIndex))
                 Next PartIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -4299,6 +4376,8 @@ Private Function G20_MidPut(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G20_MidPut"
+
     Dim TextSize    As Long     'Length of the string
     Dim OpIndex     As Long     'Current replacement
     Dim StartPos    As Long     'Start of the piece replaced
@@ -4372,6 +4451,8 @@ Private Function G_Remove(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G_Remove"
+
     Dim ItemCount   As Long     'Elements still in the array
     Dim ItemIndex   As Long     'Current element
     Dim ShiftIndex  As Long     'Variant 1, element moved down
@@ -4430,6 +4511,8 @@ Private Function G_Remove(ByVal v As Long) As Double
                 ReDim Preserve Kept(1 To KeptCount)
                 m_Work = Kept
                 ItemCount = KeptCount
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -4491,6 +4574,8 @@ Private Function G24_FileBytes(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G24_FileBytes"
+
     Dim FileNumber  As Integer      'Open file
     Dim OneByte     As Byte         'Variant 1, the byte read
     Dim Bytes()     As Byte         'Variants 2-3, the bytes read
@@ -4524,6 +4609,8 @@ Private Function G24_FileBytes(ByVal v As Long) As Double
                 For ByteIndex = 1 To FILE_BYTES
                     ByteSum = ByteSum + Bytes(ByteIndex)
                 Next ByteIndex
+            Case Else
+                'No other variant
         End Select
         Close #FileNumber
 
@@ -4578,6 +4665,8 @@ Private Function G25_FileLongs(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G25_FileLongs"
+
     Dim FileNumber  As Integer      'Open file
     Dim ItemIndex   As Long         'Current element
 
@@ -4601,6 +4690,8 @@ Private Function G25_FileLongs(ByVal v As Long) As Double
                 For ItemIndex = 1 To LONG_N
                     Get #FileNumber, , m_Back(ItemIndex)
                 Next ItemIndex
+            Case Else
+                'No other variant
         End Select
         Close #FileNumber
 
@@ -4654,6 +4745,8 @@ Private Function G26_Collection(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.G26_Collection"
+
     Dim ItemIndex   As Long             'Current item
     Dim Item        As Variant          'Variant 2, current item
     Dim KeptItems   As Collection       'Variant 2, the copy
@@ -4687,6 +4780,8 @@ Private Function G26_Collection(ByVal v As Long) As Double
                 Next ItemIndex
                 ReDim Preserve Kept(1 To KeptCount)
                 m_Work = Kept
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -4740,6 +4835,8 @@ Private Function G27_Counter(ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME     As String = "M_BookBench11.G27_Counter"
+
     Dim LongIndex       As Long         'Long counter
     Dim VariantIndex    As Variant      'Variant counter
     Dim ImplicitIndex                   'Implicit Variant counter, on purpose
@@ -4774,6 +4871,8 @@ Private Function G27_Counter(ByVal v As Long) As Double
                 For ImplicitIndex = 1 To COUNTER_N
                     Total = Total + 1
                 Next ImplicitIndex
+            Case Else
+                'No other variant
         End Select
 
 '------------------------------------------------------------------------------
@@ -4898,6 +4997,8 @@ Private Function MinOf(ByRef s() As Double, ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.MinOf"
+
     Dim RunIndex    As Long     'Run compared
 
 '------------------------------------------------------------------------------
@@ -4937,6 +5038,8 @@ Private Function MaxOf(ByRef s() As Double, ByVal v As Long) As Double
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_BookBench11.MaxOf"
+
     Dim RunIndex    As Long     'Run compared
 
 '------------------------------------------------------------------------------
