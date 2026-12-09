@@ -177,6 +177,16 @@ entry moves out of `[Unreleased]`.
   0.28-0.42 ms per pass, `New Scripting.Dictionary` with a reference 5 us.
   The benchmark modules of runs A-H now compare every run with the first
   variant; `docs/RECOMMENDATIONS.md` records run M and its module.
+- Measurement run L, the claims of a second VB6 book and of older VB tip
+  collections (#53): `M_BookBench11` and its helper `M_BookBench11Text`,
+  27 groups in one session, with the raw output and the two earlier runs of
+  the day in `docs/benchmarks`. `docs/RECOMMENDATIONS.md` records run L:
+  nine rows in the ranking (R33-R41: parentheses around an argument, a
+  second Excel instance, joined SQL, `AddItem`, nested `If`, reference
+  chains, ADO, per-element file I/O), four size-dependent ones (S9-S12:
+  `Collection.Remove`, shifting an array, head-chopping, rebuilding a
+  string), five traps, the book's claims that do not hold and the
+  candidates for #54. Plugin content unchanged.
 
 ### Fixed
 
