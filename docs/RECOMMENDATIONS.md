@@ -699,18 +699,18 @@ Claims of the same book and of older VB tip collections, measured in run L:
 | `M_BookBench`: the clock-based `DoEvents` variant uses `Timer` without midnight handling; use `QueryPerformanceCounter` before recommending it | traps | #52, done (run M): `QueryPerformanceCounter` read on every pass costs 0.7 us, so read any clock every N passes |
 | `PERF011` hint and `patterns.md` B5: `CreateObject("Scripting.Dictionary")` 0.28-0.42 ms per pass; `New Scripting.Dictionary` with a reference 5 us | R26, run M | #52, done in v1.1.0 |
 | `PERF009` hint and `patterns.md` B4: `DoEvents` 46 us-0.3 ms per call; a clock read every N passes (`QueryPerformanceCounter` 0.7 us per read) | R3, run M | #52, done in v1.1.0 |
-| `patterns.md`: Excel driven from another process, one block per call (a cell costs 8-20 ms, 120-150x in-process) | R33 | #54 |
-| `patterns.md`: ADO recipe: `GetRows` (2.3-4.8x a `MoveNext` loop with `Fields("Name")`), `Field` objects set before a row loop, `AddNew` with arrays (1.6-1.95x), one prepared `Command` with a parameter (1.8-1.9x; 3.0-3.5x the value joined into the SQL) | R35, R39, R40 | #54 |
-| A rule for `Fields(...)` inside a `Do Until rs.EOF` loop: at most LOW, the gain is 1.15-4.8x at 3-10 us per row | R39 | #54, candidate |
-| A rule for `AddItem` inside a loop (MEDIUM), hint `.List = array` (29-128x); hiding the control does not help | R36 | #54 |
-| A rule for an argument in extra parentheses (`Foo (x)`, `Call Foo((x))`): HIGH for an array or a `Range` (3,300-30,000x), MEDIUM for a `String` (74-95x); hint: the callee's changes are lost and a `Range` becomes values | R34, traps | #54 |
-| A rule for `And` or `Or` in an `If` inside a loop when an operand reads the sheet or calls a procedure: nested `If`, cheap test first (770-1,750x with a cell read, 7.5-9.5x with a function) | R37 | #54 |
-| A rule for head-chopping (`s = Mid$(s, k)` or `s = Right$(s, ...)` of a string to itself inside a loop): quadratic, 18-31x at 10,000 tokens, 58-69x at 30,000 | S11 | #54 |
-| A rule for `Get` or `Put` of one element inside a loop: 213-232x a chunked read, 1,300x one statement for the array | R41 | #54 |
-| A rule for `Remove` by index on a `Collection` inside a counted loop: 820-1,150x copying the kept items | S9 | #54 |
-| `patterns.md`: remove array elements in one copy pass or by swap, never by shifting the tail (335-376x at 100,000); the `Mid$` statement for a same-length replacement (21,000-34,000x at 1,000,000 characters), with its truncation trap; the binary-search trap on text sorted by Excel | S10, S12, traps | #54 |
-| `PERF014` hint: a `Variant` loop counter costs 3.1-4.0x when the body uses it | run L | #54 |
-| Arithmetic rows in `patterns.md` B5 (`x ^ 2`, `\`, `Currency`, `Single`): no ratio above 5x and none above 0.2 us per operation | run L | #54, to drop |
+| `patterns.md`: Excel driven from another process, one block per call (a cell costs 8-20 ms, 120-150x in-process) | R33 | #54, done in v1.1.0 (`patterns.md` A2) |
+| `patterns.md`: ADO recipe: `GetRows` (2.3-4.8x a `MoveNext` loop with `Fields("Name")`), `Field` objects set before a row loop, `AddNew` with arrays (1.6-1.95x), one prepared `Command` with a parameter (1.8-1.9x; 3.0-3.5x the value joined into the SQL) | R35, R39, R40 | #54, done in v1.1.0 (`patterns.md` B13) |
+| A rule for `Fields(...)` inside a `Do Until rs.EOF` loop: at most LOW, the gain is 1.15-4.8x at 3-10 us per row | R39 | #54, dropped: 1.15-4.8x at 3-10 us per row is below a rule's bar; `GetRows` is in `patterns.md` B13 |
+| A rule for `AddItem` inside a loop (MEDIUM), hint `.List = array` (29-128x); hiding the control does not help | R36 | #54, done in v1.1.0 (`PERF041`) |
+| A rule for an argument in extra parentheses (`Foo (x)`, `Call Foo((x))`): HIGH for an array or a `Range` (3,300-30,000x), MEDIUM for a `String` (74-95x); hint: the callee's changes are lost and a `Range` becomes values | R34, traps | #54, done in v1.1.0 (`PERF037`) |
+| A rule for `And` or `Or` in an `If` inside a loop when an operand reads the sheet or calls a procedure: nested `If`, cheap test first (770-1,750x with a cell read, 7.5-9.5x with a function) | R37 | #54, done in v1.1.0 (`PERF042`) |
+| A rule for head-chopping (`s = Mid$(s, k)` or `s = Right$(s, ...)` of a string to itself inside a loop): quadratic, 18-31x at 10,000 tokens, 58-69x at 30,000 | S11 | #54, done in v1.1.0 (`PERF040`) |
+| A rule for `Get` or `Put` of one element inside a loop: 213-232x a chunked read, 1,300x one statement for the array | R41 | #54, done in v1.1.0 (`PERF038`) |
+| A rule for `Remove` by index on a `Collection` inside a counted loop: 820-1,150x copying the kept items | S9 | #54, done in v1.1.0 (`PERF039`) |
+| `patterns.md`: remove array elements in one copy pass or by swap, never by shifting the tail (335-376x at 100,000); the `Mid$` statement for a same-length replacement (21,000-34,000x at 1,000,000 characters), with its truncation trap; the binary-search trap on text sorted by Excel | S10, S12, traps | #54, done in v1.1.0 (`patterns.md` B1, B2, B11) |
+| `PERF014` hint: a `Variant` loop counter costs 3.1-4.0x when the body uses it | run L | #54, done in v1.1.0 |
+| Arithmetic rows in `patterns.md` B5 (`x ^ 2`, `\`, `Currency`, `Single`): no ratio above 5x and none above 0.2 us per operation | run L | #54, dropped: no ratio above 5x, about 0.2 us per operation; not added |
 | A reference chain or `With` on `Worksheets(...)`: no new rule; the cell read inside it is already `PERF002` and the larger cost (R19) | R38 | no change |
 
 ## History
@@ -749,3 +749,6 @@ Claims of the same book and of older VB tip collections, measured in run L:
   reference chains, nested `If`, string compares, parentheses around
   arguments, shrinking strings, removing items, file reads, `Variant`
   counters; R33-R41, S9-S12, five traps and the candidates for #54.
+- 2026-12-09: #54 applies run L: `PERF037`-`PERF042`, the `PERF014` hint
+  and the `patterns.md` recipes; the `rs.Fields` rule and the arithmetic
+  rows are dropped.

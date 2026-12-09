@@ -31,6 +31,25 @@ entry moves out of `[Unreleased]`.
   the decision on each workflow deferred from v1.0.0: CodeQL stays on the
   default setup; Scorecard, a PR reference check and settings drift are
   dropped, with the reason. Plugin content unchanged.
+- Six rules from the run L figures (#54), 42 in all: `PERF037` an argument
+  in extra parentheses, `Foo (X)` or `Call Foo((X))`, which passes a copy
+  (HIGH for an array or object, 21,000-30,000x); `PERF038` `Get` / `Put` of
+  one element in a loop (HIGH, 213-1,300x); `PERF039` `Collection.Remove` by
+  a counted index in a loop (HIGH, 820-1,150x); `PERF040` a string
+  head-chopped into itself in a loop (HIGH, 18-69x and quadratic); `PERF041`
+  `AddItem` in a loop (MEDIUM, 29-128x); `PERF042` `And` / `Or` in a loop
+  with an operand that reads the object model or calls a procedure of the
+  file (MEDIUM, 7.5-1,750x). The `PERF014` hint gives the `Variant`
+  counter's cost (3.1-4.0x). `patterns.md` gets Excel driven from another
+  process (A2), the `Mid$` statement and its truncation trap (B1), removing
+  array elements (B2), the list controls (B5), the parentheses (B6), binary
+  reads (B9), the run L figure of the binary-search trap (B11) and a new B13
+  on ADO. `SKILL.md` lists the new rules; the README counts 42 and its
+  cost table and the website's add `PERF037`.
+  Dropped, with the figures in `docs/RECOMMENDATIONS.md`: a rule for
+  `rs.Fields` in an `EOF` loop (1.15-4.8x at a few us per row), the
+  arithmetic rows (no ratio above 5x) and a reference-chain rule
+  (`PERF002` covers the cell read).
 
 ### Changed
 

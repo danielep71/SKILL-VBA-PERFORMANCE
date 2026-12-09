@@ -4,7 +4,7 @@
 
 ### Find what makes VBA slow. Fix it without changing results. Measure the gain.
 
-**36 rules · Hot-path triage · Fix recipes with their traps · Every figure timed in Excel · Plugin for Claude**
+**42 rules · Hot-path triage · Fix recipes with their traps · Every figure timed in Excel · Plugin for Claude**
 
 <br>
 
@@ -77,7 +77,7 @@
 
 | | Step | In short |
 |---|---|---|
-| 🔍 | **Static scan** | 36 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
+| 🔍 | **Static scan** | 42 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
 | 🎯 | **Hot-path triage** | Findings ranked by how often the code runs; a slow line that runs five times is dismissed, with the reason |
 | 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one-block deletes, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
 | 📊 | **Measured rules** | Each rule's cost was timed in Excel (median of five runs): [`docs/RECOMMENDATIONS.md`](docs/RECOMMENDATIONS.md) lists the figures, the benchmark modules in `docs/benchmarks/` reproduce them |
@@ -90,7 +90,7 @@
 
 ```mermaid
 flowchart LR
-    A["1 · Scan<br/>36 rules<br/>check_vba_perf.py"] --> B["2 · Triage<br/>how often<br/>does it run?"]
+    A["1 · Scan<br/>42 rules<br/>check_vba_perf.py"] --> B["2 · Triage<br/>how often<br/>does it run?"]
     B --> C["3 · Fix<br/>recipes in<br/>patterns.md"]
     C --> D["4 · Measure<br/>old vs new<br/>M_PerfTimer.bas"]
     D -. "gain too small" .-> B
@@ -155,6 +155,7 @@ the machines and the raw output:
 | Pattern | Rule | Cost | Against the fix |
 | --- | --- | --- | --- |
 | Large array passed `ByVal ... As Variant` (10,000 x 20) | `PERF025` | 3.4 ms per call | 26,000x `ByRef` |
+| Array in extra parentheses, `Foo (Data)` (10,000 x 20) | `PERF037` | 6.4-17 ms per call | 21,000-30,000x `Foo Data` |
 | `Debug.Print` on every loop pass, editor open or closed | `PERF020` | 0.45-1.8 ms per line | 10,700-46,000x the loop without it |
 | `ws.UsedRange.Rows.Count` in a loop condition | `PERF024` | 0.21 ms per pass | 7,200-10,600x a bound read once |
 | `DoEvents` on every loop pass | `PERF009` | 46 us-0.3 ms per pass | 1,700-11,900x no `DoEvents` |
