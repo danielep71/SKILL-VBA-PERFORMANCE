@@ -302,8 +302,9 @@ RULES: dict[str, tuple[str, str]] = {
                 "whole file, 1,300x one Put and one Get of the array "
                 "(run L). Get or Put the whole array, or large chunks into "
                 "a Byte array, in one statement. MEDIUM for a record or a "
-                "variable whose type is not declared; a whole array per "
-                "statement is not flagged."),
+                "variable whose type is not declared; a String (it moves "
+                "Len(S) bytes) and a whole array per statement are not "
+                "flagged."),
     "PERF039": ("Collection item removed by index in a loop",
                 "Remove by index walks the Collection to the position: "
                 "removing 20,000 of 40,000 items with a backward Remove I "
@@ -1006,8 +1007,30 @@ def declared_kinds(items: str) -> dict[str, tuple[str, str]]:
     return kinds
 
 
+def unwrap_condition(condition: str) -> str:
+    """A condition without a leading Not and enclosing parentheses."""
+    text = condition.strip()
+    while True:
+        negation = re.match(r"Not\b\s*", text, re.I)
+        if negation:
+            text = text[negation.end():].strip()
+            continue
+        if not text.startswith("("):
+            return text
+        depth = 0
+        for index, char in enumerate(text):
+            depth += (char == "(") - (char == ")")
+            if depth == 0:
+                break
+        if index != len(text) - 1:
+            return text
+        text = text[1:-1].strip()
+
+
 def logical_operands(condition: str) -> list[str]:
-    """The operands of the top-level And / Or of a condition."""
+    """The operands of the And / Or of a condition, also inside an
+    enclosing group or a Not: VBA evaluates every one of them."""
+    condition = unwrap_condition(condition)
     parts, depth, start = [], 0, 0
     for index, char in enumerate(condition):
         if char == "(":
@@ -1022,7 +1045,14 @@ def logical_operands(condition: str) -> list[str]:
                 parts.append(condition[start:index])
                 start = word.end()
     parts.append(condition[start:])
-    return [part for part in parts if part.strip()]
+    if len(parts) < 2:
+        return [part for part in parts if part.strip()]
+    operands = []
+    for part in parts:
+        if part.strip():
+            inner = logical_operands(part)
+            operands.extend(inner if len(inner) >= 2 else [part])
+    return operands
 
 
 def check_file(path: Path) -> list[Finding]:
@@ -1687,7 +1717,7 @@ def check_file(path: Path) -> list[Finding]:
                     kind = kind_of(target_name)
                     if kind is None or kind[0] in ("object", "variant"):
                         add_in_loop("PERF038", stmt, "MEDIUM")
-                    elif kind[0] != "array":
+                    elif kind[0] not in ("array", "string"):
                         add_in_loop("PERF038", stmt)
             # PERF039: Remove at an index that a For counter moves.
             removal = REMOVE_CALL.match(body)

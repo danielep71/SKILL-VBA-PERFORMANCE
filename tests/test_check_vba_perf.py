@@ -905,7 +905,8 @@ class RunLRules(unittest.TestCase):
             self.assertNotIn("PERF037", rules(text), body)
 
     def test_perf038_element_io_in_a_loop(self):
-        head = "Dim B As Byte, Arr() As Long, Rec As TRec, V\n"
+        head = ("Dim B As Byte, Arr() As Long, Rec As TRec, V\n"
+                "Dim Buffer As String * 60000, Chunk As String, S$\n")
         for line, severity in (("Get #F, , B", "HIGH"),
                                ("Put #F, , Arr(I)", "HIGH"),
                                ("Get #F, I, Rec", "MEDIUM"),
@@ -913,6 +914,9 @@ class RunLRules(unittest.TestCase):
             self.assertEqual({severity}, severity_of(self.loop(
                 line, head), "PERF038"), line)
         for text in (self.loop("Get #F, , Arr", head),
+                     self.loop("Get #F, , Buffer", head),
+                     self.loop("Get #F, , Chunk", head),
+                     self.loop("Put #F, , S", head),
                      self.proc("Get #F, , B", head),
                      self.loop("Line Input #F, S", head),
                      self.loop("Print #F, S", head)):
@@ -973,6 +977,10 @@ class RunLRules(unittest.TestCase):
         for line in ("If Ok And Cells(I, 1).Value2 > 0 Then N = N + 1",
                      "If Ok And IsKept(I) Then N = N + 1",
                      "If IsKept(I) Or Done Then\nN = N + 1\nEnd If",
+                     "If (Ok And IsKept(I)) Then N = N + 1",
+                     "If Not (Done Or IsKept(I)) Then N = N + 1",
+                     "If Ok And (Done Or IsKept(I)) Then N = N + 1",
+                     "If Not ((Ok And Cells(I, 1).Value2 > 0)) Then X = 1",
                      "If A Then\nX = 1\nElseIf B Or Ws.Range(\"A1\").Value "
                      "= 0 Then\nX = 2\nEnd If"):
             self.assertEqual({"MEDIUM"}, severity_of(self.loop(line) + tail,
@@ -980,6 +988,9 @@ class RunLRules(unittest.TestCase):
         for line in ("If Ok And N > 0 Then X = 1",
                      "If Ok Then If Cells(I, 1).Value2 > 0 Then X = 1",
                      "If (I And 3) <> 0 Then X = 1",
+                     "If (I And Mask) <> 0 Then X = IsKept(I)",
+                     "If Not (Ok And N > 0) Then X = 1",
+                     "If (IsKept(I)) Then X = 1",
                      "If Ok And Len(S) > 0 Then X = 1",
                      "If IsKept(I) Then X = 1",
                      "If Cells(I, 1).Value2 > 0 Then X = 1",
