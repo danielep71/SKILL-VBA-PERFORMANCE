@@ -227,7 +227,7 @@ outside Excel, use `--category vba`.
 | PERF036 | MEDIUM | inner `For` comparing its element with a value of the outer pass (`If A(i) = A(j)`, `If A(j) = Key` with `Key = A(i)`); not flagged: an inner loop with literal bounds, `M(i, j)`, or no comparison with the outer pass |
 | PERF037 | HIGH for an array or object argument (MEDIUM for a `String` / `Variant`, LOW when the type is not declared) | an argument in extra parentheses: `Foo (X)`, `Call Foo((X))` (a copy is passed); not flagged: numbers, dates, constants, a procedure of the file named in the parentheses |
 | PERF038 | HIGH (MEDIUM for a record or an undeclared variable) | `Get` / `Put` of one element or one scalar inside a loop; not flagged: a `String` (it moves `Len(S)` bytes), a whole array per statement |
-| PERF039 | HIGH on a variable `As Collection` (MEDIUM when undeclared) | `.Remove` by an index built from a `For` counter; not flagged: `Remove` by key, a `Dictionary` |
+| PERF039 | HIGH on a variable `As Collection` (MEDIUM when undeclared, or for an element of a `Variant` array) | `.Remove` by an index built from a `For` counter; not flagged: `Remove` by key (a string, an element of a `String` array), a `Dictionary` |
 | PERF040 | HIGH | `S = Mid$(S, ...)`, or `S = Right$` / `Left$(S, ...)` with `Len(S)`, inside a loop (head-chopping); not flagged when `S` was assigned afresh earlier in the pass |
 | PERF041 | MEDIUM | `.AddItem` inside a loop |
 | PERF042 | MEDIUM | `If` / `ElseIf` in a loop with `And` / `Or` where an operand calls the object model or a procedure of the file |

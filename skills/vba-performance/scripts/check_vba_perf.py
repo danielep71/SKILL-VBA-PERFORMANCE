@@ -312,8 +312,10 @@ RULES: dict[str, tuple[str, str]] = {
                 "copying the kept items to a new Collection and "
                 "8,700-11,800x a Long array (run L). Copy the items to "
                 "keep into a new Collection, or an array, in one pass. "
-                "MEDIUM when the receiver is not declared As Collection; "
-                "Remove by key and a Dictionary are not flagged."),
+                "MEDIUM when the receiver is not declared As Collection or "
+                "the index is an element of a Variant array; Remove by key "
+                "(a string, an element of a String array) and a Dictionary "
+                "are not flagged."),
     "PERF040": ("String shortened by copying it to itself in a loop",
                 "S = Mid$(S, P + 1), or Right$ / Left$ with Len(S), copies "
                 "the rest of the string on every pass, so splitting by "
@@ -989,7 +991,8 @@ def declared_kinds(items: str) -> dict[str, tuple[str, str]]:
             continue
         name = match.group(2).lower()
         typed = re.search(r"\bAs\s+(?:New\s+)?([\w.]+)", item, I)
-        kind_of = typed.group(1).lower() if typed else ""
+        kind_of = typed.group(1).lower() if typed else (
+            "string" if match.group(3) == "$" else "")
         if match.group(4) or re.search(r"\bParamArray\b", match.group(1),
                                        I):
             kind = "array"
@@ -1730,12 +1733,21 @@ def check_file(path: Path) -> list[Finding]:
                             if loop.kind == "FOR" and loop.counter
                             and not loop.each}
                 kind = kind_of(receiver) if receiver else None
+                # An element of a String array is a key; of a Variant
+                # array, a key or a position.
+                elements = [kind_of(name) for name in
+                            re.findall(r"(\w+)\s*\(", argument)]
+                elements = [element for element in elements
+                            if element and element[0] == "array"]
                 if counters & {word.lower() for word in
                                re.findall(r"\w+", argument)} and \
                         not KEY_ARGUMENT.search(argument) and not (
-                            kind and kind[1] in DICTIONARY_TYPES):
+                            kind and kind[1] in DICTIONARY_TYPES) and not any(
+                            element[1] == "string" for element in elements):
                     add_in_loop("PERF039", stmt,
                                 None if kind and kind[1] in COLLECTION_TYPES
+                                and not any(element[1] in ("", "variant")
+                                            for element in elements)
                                 else "MEDIUM")
             # PERF040: S = Mid$(S, P) and the like: the rest copied.
             chop = CHOP.match(body)

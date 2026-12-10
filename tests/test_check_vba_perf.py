@@ -929,7 +929,11 @@ class RunLRules(unittest.TestCase):
                 ("Dim Col As New Collection\n", "Col.Remove (I)", "HIGH"),
                 ("", "If Odd(I) Then Items.Remove I", "MEDIUM"),
                 ("Dim Col As Collection\nWith Col\n", ".Remove I - 1",
-                 "HIGH")):
+                 "HIGH"),
+                ("Dim Col As Collection, Pos() As Long\n", "Col.Remove Pos(I)",
+                 "HIGH"),
+                ("Dim Col As Collection, Ids() As Variant\n",
+                 "Col.Remove Ids(I)", "MEDIUM")):
             text = self.loop(line, head, "For I = N To 1 Step -1", footer)
             if head.endswith("With Col\n"):
                 text = text.replace("Next I", "Next I\nEnd With")
@@ -939,6 +943,10 @@ class RunLRules(unittest.TestCase):
                            ("Dim Col As Collection\n", "Col.Remove CStr(I)"),
                            ("Dim Col As Collection\n", 'Col.Remove "K" & I'),
                            ("Dim Col As Collection\n", "Col.Remove 1"),
+                           ("Dim Col As Collection, Keys() As String\n",
+                            "Col.Remove Keys(I)"),
+                           ("Dim Col As Collection, Keys$()\n",
+                            "Col.Remove Keys(I)"),
                            ("Dim Col As Collection\n", "Col.Remove Key")):
             self.assertNotIn("PERF039", rules(self.loop(line, head)), line)
         self.assertNotIn("PERF039", rules(self.loop(
