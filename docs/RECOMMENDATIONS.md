@@ -643,8 +643,8 @@ Claims of the same book and of older VB tip collections, measured in run L:
 
 | Change | From | Where |
 | --- | --- | --- |
-| `PERF025`: `ByVal` Variant indexed as an array; HIGH when called in a loop and walked or indexed in 2-D, LOW otherwise | R1, field evidence | #11 |
-| Lower the severity of in-loop findings in small fixed loops, unless nested in a large loop | R12 | #11 |
+| `PERF025`: `ByVal` Variant indexed as an array; HIGH when called in a loop and walked or indexed in 2-D, LOW otherwise | R1, field evidence | #11, done in v1.0.0 |
+| Lower the severity of in-loop findings in small fixed loops, unless nested in a large loop | R12 | #11, done in v1.0.0 |
 | `PERF003`: no finding for capacity growth such as `buf = buf & Space$(cap)` inside a doubling loop (runs about log2(n) times); hint to name `Join` and the `Mid$` buffer with the measured ratios | R2 | #49, done in v1.1.0 |
 | `PERF011` to MEDIUM when the object is `VBScript.RegExp` (3.6 us per creation) | R4 | #49, done in v1.1.0 |
 | `patterns.md`: `InStr`/`Like`/`Byte` arrays instead of `Mid$` character loops; index sort instead of string swaps; `CDbl`/`Val`/`IsNumeric` traps | R7, R11, traps | #51, done in v1.1.0 (B1, B11, B12) |
