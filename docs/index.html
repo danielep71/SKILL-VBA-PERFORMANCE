@@ -175,6 +175,7 @@
             <thead><tr><th scope="col">Pattern</th><th scope="col">Rule</th><th scope="col">Cost</th><th scope="col">Against the fix</th></tr></thead>
             <tbody>
               <tr><td>Large array passed <code>ByVal ... As Variant</code> (10,000 x 20)</td><td><code>PERF025</code></td><td>3.4 ms per call</td><td class="num">26,000x <code>ByRef</code></td></tr>
+              <tr><td>Array in extra parentheses, <code>Foo (Data)</code> (10,000 x 20)</td><td><code>PERF037</code></td><td>6.4-17 ms per call</td><td class="num">21,000-30,000x <code>Foo Data</code></td></tr>
               <tr><td><code>Debug.Print</code> on every loop pass</td><td><code>PERF020</code></td><td>0.45-1.8 ms per line</td><td class="num">10,700-46,000x</td></tr>
               <tr><td><code>ws.UsedRange.Rows.Count</code> in a loop condition</td><td><code>PERF024</code></td><td>0.21 ms per pass</td><td class="num">7,200-10,600x</td></tr>
               <tr><td><code>DoEvents</code> on every loop pass</td><td><code>PERF009</code></td><td>46 us-0.3 ms per pass</td><td class="num">1,700-11,900x</td></tr>

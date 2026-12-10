@@ -148,7 +148,9 @@ RULES: dict[str, tuple[str, str]] = {
                 "is a parameter or a Function result with no As clause. "
                 "Declare the type of every variable, parameter and result "
                 "(Variants are slower and hide type errors). A name covered "
-                "by DefLng, DefStr... is not flagged."),
+                "by DefLng, DefStr... is not flagged. A Variant loop "
+                "counter was 3.1-4.0x a Long when the body uses it "
+                "(run L)."),
     "PERF015": ("Integer instead of Long",
                 "Integer gives no speed gain on 32/64-bit VBA (it is widened "
                 "to Long) and overflows at 32,767 - a real risk for row "
@@ -283,6 +285,61 @@ RULES: dict[str, tuple[str, str]] = {
                 "slower and a silent bug. Add Option Explicit at the top "
                 "of every module (Tools > Options > Require Variable "
                 "Declaration adds it to new modules)."),
+    "PERF037": ("Argument in extra parentheses",
+                "Parentheses around an argument (Foo (X), Call Foo((X))) "
+                "make VBA evaluate it and pass a copy: a 10,000 x 20 array "
+                "cost 6-17 ms per call, 21,000-30,000x Foo X; a Range "
+                "arrived as a Variant() of its values (3,300-7,100x) and a "
+                "100,000-character String cost 74-95x (run L). The "
+                "callee's changes are lost too. Write Foo X or Call "
+                "Foo(X). HIGH for an array or an object, MEDIUM for a "
+                "String or a Variant, LOW when the type is not declared in "
+                "the file; numbers, dates and Booleans are not flagged."),
+    "PERF038": ("File read or written one element at a time in a loop",
+                "Get or Put of one byte or one element per pass cost "
+                "3.4-7.3 us per byte read and 7.6 us per Long written and "
+                "read back: 213-232x Get of 60,000-byte chunks or of the "
+                "whole file, 1,300x one Put and one Get of the array "
+                "(run L). Get or Put the whole array, or large chunks into "
+                "a Byte array, in one statement. MEDIUM for a record or a "
+                "variable whose type is not declared; a String (it moves "
+                "Len(S) bytes) and a whole array per statement are not "
+                "flagged."),
+    "PERF039": ("Collection item removed by index in a loop",
+                "Remove by index walks the Collection to the position: "
+                "removing 20,000 of 40,000 items with a backward Remove I "
+                "loop took 7.9-20 s, 0.4-1 ms per Remove, 820-1,150x "
+                "copying the kept items to a new Collection and "
+                "8,700-11,800x a Long array (run L). Copy the items to "
+                "keep into a new Collection, or an array, in one pass. "
+                "MEDIUM when the receiver is not declared As Collection or "
+                "the index is an element of a Variant array; Remove by key "
+                "(a string, an element of a String array) and a Dictionary "
+                "are not flagged."),
+    "PERF040": ("String shortened by copying it to itself in a loop",
+                "S = Mid$(S, P + 1), or Right$ / Left$ with Len(S), copies "
+                "the rest of the string on every pass, so splitting by "
+                "head-chopping grows with the square: 18-31x an InStr from "
+                "a moving start at 10,000 tokens, 58-69x at 30,000 "
+                "(run L). Keep S whole and move a start position with "
+                "InStr(Start, S, Sep), or Split once (1.4-2.2x the InStr "
+                "form). A string assigned afresh earlier in the same pass "
+                "is not flagged."),
+    "PERF041": ("AddItem inside a loop",
+                "Each AddItem on a ListBox or ComboBox cost 12-190 us: "
+                "filling 5,000 items was 97-128x (ListBox) and 29-61x "
+                "(ComboBox) one .List = Arr assignment of a Variant array; "
+                "hiding the control while filling saved nothing "
+                "(0.9-1.16x, run L). Fill an array in the loop and assign "
+                ".List once."),
+    "PERF042": ("And / Or in a loop with a costly operand",
+                "And and Or evaluate both sides: If A And Cells(R, "
+                "1).Value2 > 0 reads the cell even when A is False. With A "
+                "False, a nested If was 770-1,750x faster when the other "
+                "operand read a cell and 7.5-9.5x when it called a "
+                "function (run L). Nest the tests, the cheap or most often "
+                "False one first (If A Then If Cond Then), or use ElseIf "
+                "for Or. Built-in functions do not count as costly."),
 }
 
 DEFAULT_SEVERITY = {
@@ -298,6 +355,8 @@ DEFAULT_SEVERITY = {
     "PERF028": "MEDIUM", "PERF029": "LOW", "PERF030": "MEDIUM",
     "PERF031": "LOW", "PERF032": "HIGH", "PERF033": "MEDIUM",
     "PERF034": "HIGH", "PERF035": "LOW", "PERF036": "MEDIUM",
+    "PERF037": "HIGH", "PERF038": "HIGH", "PERF039": "HIGH",
+    "PERF040": "HIGH", "PERF041": "MEDIUM", "PERF042": "MEDIUM",
 }
 
 # Rules that report a statement because it runs inside a loop. Their
@@ -306,7 +365,8 @@ IN_LOOP_RULES = {
     "PERF002", "PERF003", "PERF004", "PERF005", "PERF007", "PERF008",
     "PERF009", "PERF010", "PERF011", "PERF016", "PERF018", "PERF019",
     "PERF020", "PERF021", "PERF024", "PERF026", "PERF027", "PERF028",
-    "PERF029", "PERF030", "PERF036",
+    "PERF029", "PERF030", "PERF036", "PERF038", "PERF039", "PERF040",
+    "PERF041", "PERF042",
 }
 SMALL_LOOP_PASSES = 10
 
@@ -367,6 +427,7 @@ class Loop:
     writes: list = field(default_factory=list)  # (array, index text)
     stepped: set = field(default_factory=set)   # X = X + 1 in this loop
     joins: list = field(default_factory=list)  # PERF028 (stmt, array, sev)
+    each: bool = False         # For Each: no index counter (PERF039)
 
 
 @dataclass
@@ -666,6 +727,40 @@ FOR_LITERAL = re.compile(
 FOR_EACH_ARRAY = re.compile(
     r"^For\s+Each\s+\w+\s+In\s+(?:VBA\.)?Array\s*\((.*)\)\s*$", I)
 FOR_EACH_IN = re.compile(r"^For\s+Each\s+\w+\s+In\s+(\w+)\s*$", I)
+CONST_DECL = re.compile(
+    r"^(?:(?:Public|Private|Global)\s+)?Const\s+(.+)$", I)
+# PERF037: a statement call (Foo (X), Foo A, (X), Call Foo((X))). Names
+# that start a statement other than a call, and built-in statements whose
+# argument is not a VBA procedure's parameter.
+STATEMENT_CALL = re.compile(r"^(Call\s+)?([A-Za-z]\w*)(\s*)(.*)$", I)
+NOT_A_CALL = {
+    "appactivate", "attribute", "beep", "call", "case", "chdir", "chdrive",
+    "close", "const", "debug", "declare", "deletesetting", "dim", "do",
+    "doevents", "else", "elseif", "end", "enum", "erase", "error", "event",
+    "exit", "filecopy", "for", "friend", "function", "get", "global",
+    "gosub", "goto", "if", "implements", "input", "kill", "let", "line",
+    "load", "lock", "loop", "mkdir", "msgbox", "name", "next", "on", "open",
+    "option", "print", "private", "property", "public", "put", "raiseevent",
+    "randomize", "redim", "rem", "reset", "resume", "return", "rmdir",
+    "savesetting", "seek", "select", "sendkeys", "set", "setattr", "shell",
+    "static", "stop", "sub", "type", "unload", "unlock", "wend", "while",
+    "width", "with", "write"}
+PAREN_NAME = re.compile(r"\(\s*([A-Za-z]\w*)\s*\)")
+NOT_A_VARIABLE = {"me", "nothing", "true", "false", "empty", "null"}
+CONSTANT_NAME = re.compile(r"^(?:vb|xl|ad|mso)[A-Z]")
+# PERF038: Get / Put with a record number or an empty one, and a variable.
+FILE_IO = re.compile(r"^(?:Get|Put)\s+#?\s*\w+\s*,[^,]*,\s*(.+?)\s*$", I)
+# PERF039: Remove on a receiver (or the With receiver).
+REMOVE_CALL = re.compile(
+    r"^(?:Call\s+)?(\w*)\s*\.\s*Remove\s*(?:\((.*)\)|\s+(.+))$", I)
+KEY_ARGUMENT = re.compile(r'""|&|\bC?Str\$?\s*\(', I)
+DICTIONARY_TYPES = {"object", "dictionary", "scripting.dictionary"}
+COLLECTION_TYPES = {"collection", "vba.collection"}
+# PERF040: S = Mid$(S, ...) / Right$(S, ...) / Left$(S, ...).
+CHOP = re.compile(
+    r"^(?:Let\s+)?(\w+)\$?\s*=\s*(?:VBA\.)?(Mid|Right|Left)\$?\s*\(", I)
+ADD_ITEM = re.compile(r"\.\s*AddItem\b", I)
+LOGICAL = re.compile(r"\b(?:And|Or)\b", I)
 
 
 # --------------------------------------------------------------------------
@@ -882,6 +977,87 @@ def outside_parentheses(text: str) -> str:
     return "".join(kept)
 
 
+def declared_kinds(items: str) -> dict[str, tuple[str, str]]:
+    """Lower-case name -> (kind, type) for each item of a declaration or
+    parameter list. Kind is 'array', 'string', 'variant', 'scalar' or
+    'object' (any other type: a class, a library object or a UDT)."""
+    kinds = {}
+    for item in split_top_level(items):
+        item = re.sub(r"\s*=.*$", "", item.strip())
+        match = re.match(
+            r"((?:(?:Optional|ByVal|ByRef|ParamArray|WithEvents)\s+)*)"
+            r"(\w+)([%&!#@$^])?\s*(\()?", item, I)
+        if not match:
+            continue
+        name = match.group(2).lower()
+        typed = re.search(r"\bAs\s+(?:New\s+)?([\w.]+)", item, I)
+        kind_of = typed.group(1).lower() if typed else (
+            "string" if match.group(3) == "$" else "")
+        if match.group(4) or re.search(r"\bParamArray\b", match.group(1),
+                                       I):
+            kind = "array"
+        elif match.group(3):
+            kind = "string" if match.group(3) == "$" else "scalar"
+        elif not typed or kind_of == "variant":
+            kind = "variant"
+        elif kind_of == "string":
+            kind = "string"
+        elif kind_of in NUMERIC_TYPES:
+            kind = "scalar"
+        else:
+            kind = "object"
+        kinds[name] = (kind, kind_of)
+    return kinds
+
+
+def unwrap_condition(condition: str) -> str:
+    """A condition without a leading Not and enclosing parentheses."""
+    text = condition.strip()
+    while True:
+        negation = re.match(r"Not\b\s*", text, re.I)
+        if negation:
+            text = text[negation.end():].strip()
+            continue
+        if not text.startswith("("):
+            return text
+        depth = 0
+        for index, char in enumerate(text):
+            depth += (char == "(") - (char == ")")
+            if depth == 0:
+                break
+        if index != len(text) - 1:
+            return text
+        text = text[1:-1].strip()
+
+
+def logical_operands(condition: str) -> list[str]:
+    """The operands of the And / Or of a condition, also inside an
+    enclosing group or a Not: VBA evaluates every one of them."""
+    condition = unwrap_condition(condition)
+    parts, depth, start = [], 0, 0
+    for index, char in enumerate(condition):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif depth == 0:
+            word = LOGICAL.match(condition, index)
+            if word and (index == 0 or not (
+                    condition[index - 1].isalnum()
+                    or condition[index - 1] == "_")):
+                parts.append(condition[start:index])
+                start = word.end()
+    parts.append(condition[start:])
+    if len(parts) < 2:
+        return [part for part in parts if part.strip()]
+    operands = []
+    for part in parts:
+        if part.strip():
+            inner = logical_operands(part)
+            operands.extend(inner if len(inner) >= 2 else [part])
+    return operands
+
+
 def check_file(path: Path) -> list[Finding]:
     findings: list[Finding] = []
     statements = read_statements(path)
@@ -923,6 +1099,15 @@ def check_file(path: Path) -> list[Finding]:
     charsets: dict[tuple[str, str], bool] = {}  # stream -> set to UTF-8
     withs: list[str] = []      # receivers of the open With blocks
     proc_types: dict[str, str] = {}
+    # PERF037-PERF039: what each declared name holds.
+    module_kinds: dict[str, tuple[str, str]] = {}
+    proc_kinds: dict[str, tuple[str, str]] = {}
+    # PERF037, PERF042: procedures of this file, and the functions.
+    file_procedures = {m.group(2).lower(): m.group(1).lower() for m in (
+        PROC_START.match(st.text.strip()) for st in statements) if m}
+    file_functions = {name for name, kind in file_procedures.items()
+                      if re.sub(r"\s+", "", kind) in ("function",
+                                                      "propertyget")}
     is_form = path.suffix.lower() == ".frm"
     object_model = FORM_OBJECT_MODEL if is_form else OBJECT_MODEL
     sheet_write = FORM_SHEET_WRITE if is_form else SHEET_WRITE
@@ -995,6 +1180,11 @@ def check_file(path: Path) -> list[Finding]:
             BITNESS.match(prior) for prior in priors)
             for condition, priors in cond_frames)
 
+    def kind_of(name: str) -> tuple[str, str] | None:
+        """What a name declared in this procedure or module holds."""
+        name = name.lower()
+        return proc_kinds.get(name) or module_kinds.get(name)
+
     # PERF035: Option Explicit anywhere in the module.
     first = next((st for st in statements if st.text.strip()), None)
     if first and not any(OPTION_EXPLICIT.match(st.text.strip())
@@ -1016,6 +1206,9 @@ def check_file(path: Path) -> list[Finding]:
             params = byval_variant_params(code)
             open_index = code.find("(", start.end())
             proc_types = declared_types(
+                parenthesized(code, open_index) or "") \
+                if open_index >= 0 else {}
+            proc_kinds = declared_kinds(
                 parenthesized(code, open_index) or "") \
                 if open_index >= 0 else {}
             byval = ByValProcedure(procedure, stmt, params) if params else None
@@ -1069,12 +1262,24 @@ def check_file(path: Path) -> list[Finding]:
                         add("PERF032", stmt, "MEDIUM")
             continue
 
+        # Constants hold a number or a text: never an array to copy.
+        constant = CONST_DECL.match(code)
+        if constant:
+            for item in split_top_level(constant.group(1)):
+                name = re.match(r"\s*(\w+)", item)
+                if name:
+                    (proc_kinds if procedure else module_kinds)[
+                        name.group(1).lower()] = ("scalar", "const")
+            continue
+
         # Declarations (module level and inside procedures)
         declaration = DECLARATION.match(code)
         if declaration and not PROC_START.match(code):
             body = declaration.group(1)
             (proc_types if procedure else module_types).update(
                 declared_types(body))
+            (proc_kinds if procedure else module_kinds).update(
+                declared_kinds(re.sub(r"^(?:Shared\s+)", "", body)))
             if [name for name in declared_names_without_type(body)
                     if name[0].lower() not in typed_letters]:
                 add("PERF014", stmt)
@@ -1120,7 +1325,8 @@ def check_file(path: Path) -> list[Finding]:
             loops.append(Loop("FOR", counter, count_source,
                               block_depth=len(blocks),
                               small=is_small_loop(code),
-                              fixed=bool(FOR_LITERAL.match(code))))
+                              fixed=bool(FOR_LITERAL.match(code)),
+                              each=bool(match_for.group(1))))
             header_is_for = True
         elif DO_START.match(code):
             loops.append(Loop("DO", block_depth=len(blocks)))
@@ -1188,6 +1394,38 @@ def check_file(path: Path) -> list[Finding]:
                 if (len(args) == 3 and LITERAL_FOUR.match(args[2].strip())) \
                         or any(POINTER_OFFSET.search(arg) for arg in args):
                     add("PERF033", stmt)
+        # PERF037: a variable in extra parentheses as a call argument.
+        call = STATEMENT_CALL.match(INLINE_IF.sub("", code).strip())
+        arguments: list[str] = []
+        if call and call.group(1):
+            open_index = call.group(4).find("(")
+            inside = parenthesized(call.group(4), open_index) \
+                if call.group(4).startswith("(") else None
+            if inside is not None and \
+                    call.group(4)[len(inside) + 2:].strip() == "":
+                arguments = split_top_level(inside)
+        elif call and call.group(3) and call.group(4) and \
+                call.group(2).lower() not in NOT_A_CALL and \
+                "=" not in outside_parentheses(call.group(4)):
+            arguments = split_top_level(call.group(4))
+        levels = []
+        for argument in arguments:
+            wrapped = PAREN_NAME.fullmatch(argument.strip())
+            if not wrapped:
+                continue
+            name = wrapped.group(1)
+            if name.lower() in NOT_A_VARIABLE or CONSTANT_NAME.match(name) \
+                    or name.lower() in file_procedures:
+                continue
+            kind = kind_of(name)
+            if kind is None:
+                levels.append("LOW")
+            elif kind[0] in ("array", "object"):
+                levels.append("HIGH")
+            elif kind[0] in ("string", "variant"):
+                levels.append("MEDIUM")
+        if levels:
+            add("PERF037", stmt, max(levels, key=SEVERITIES.index))
         if SELECT_ACTIVATE.search(code):
             add("PERF001", stmt, "HIGH" if in_loop else None)
         elif SELECTION_READ.search(code):
@@ -1472,6 +1710,73 @@ def check_file(path: Path) -> list[Finding]:
                         loop.keys.add(target.group(1).lower())
                     else:
                         loop.keys.discard(target.group(1).lower())
+            # PERF038: Get / Put of one element or one scalar per pass.
+            file_io = FILE_IO.match(body)
+            if file_io:
+                target_name = file_io.group(1)
+                if re.match(r"\w+\s*\(", target_name):
+                    add_in_loop("PERF038", stmt)
+                elif re.fullmatch(r"\w+", target_name):
+                    kind = kind_of(target_name)
+                    if kind is None or kind[0] in ("object", "variant"):
+                        add_in_loop("PERF038", stmt, "MEDIUM")
+                    elif kind[0] not in ("array", "string"):
+                        add_in_loop("PERF038", stmt)
+            # PERF039: Remove at an index that a For counter moves.
+            removal = REMOVE_CALL.match(body)
+            if removal:
+                receiver = removal.group(1) or (
+                    withs[-1] if withs and not withs[-1].startswith("with@")
+                    else "")
+                argument = removal.group(2) or removal.group(3) or ""
+                counters = {loop.counter.lower() for loop in loops
+                            if loop.kind == "FOR" and loop.counter
+                            and not loop.each}
+                kind = kind_of(receiver) if receiver else None
+                # An element of a String array is a key; of a Variant
+                # array, a key or a position.
+                elements = [kind_of(name) for name in
+                            re.findall(r"(\w+)\s*\(", argument)]
+                elements = [element for element in elements
+                            if element and element[0] == "array"]
+                if counters & {word.lower() for word in
+                               re.findall(r"\w+", argument)} and \
+                        not KEY_ARGUMENT.search(argument) and not (
+                            kind and kind[1] in DICTIONARY_TYPES) and not any(
+                            element[1] == "string" for element in elements):
+                    add_in_loop("PERF039", stmt,
+                                None if kind and kind[1] in COLLECTION_TYPES
+                                and not any(element[1] in ("", "variant")
+                                            for element in elements)
+                                else "MEDIUM")
+            # PERF040: S = Mid$(S, P) and the like: the rest copied.
+            chop = CHOP.match(body)
+            if chop and chop.group(1).lower() not in inner.reset:
+                open_index = body.index("(", chop.end() - 1)
+                inside = parenthesized(body, open_index)
+                if inside is not None and \
+                        body[open_index + len(inside) + 2:].strip() == "":
+                    parts = [part.strip() for part in split_top_level(inside)]
+                    name = re.escape(chop.group(1))
+                    if parts and re.fullmatch(rf"{name}\$?", parts[0], I) \
+                            and ((chop.group(2).lower() == "mid"
+                                  and len(parts) == 2) or any(
+                                re.search(rf"\bLen\s*\(\s*{name}\$?\s*\)",
+                                          part, I) for part in parts[1:])):
+                        add_in_loop("PERF040", stmt)
+            if ADD_ITEM.search(code):
+                add_in_loop("PERF041", stmt)
+            # PERF042: And / Or whose operand reads the sheet or calls a
+            # procedure of this file (both sides always run).
+            if test_text:
+                operands = logical_operands(test_text)
+                if len(operands) >= 2 and any(
+                        object_model.search(operand) or any(
+                            word.lower() in file_functions
+                            for word in re.findall(r"(?<![\w.])(\w+)",
+                                                   operand))
+                        for operand in operands):
+                    add_in_loop("PERF042", stmt)
             if DATE_FORMAT_CALL.search(code):
                 add_in_loop("PERF029", stmt)
             if declared_apis and not DECLARE_NAME.match(code):
