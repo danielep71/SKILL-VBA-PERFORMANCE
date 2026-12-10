@@ -50,6 +50,8 @@ entry moves out of `[Unreleased]`.
   `rs.Fields` in an `EOF` loop (1.15-4.8x at a few us per row), the
   arithmetic rows (no ratio above 5x) and a reference-chain rule
   (`PERF002` covers the cell read).
+- The maintenance audit of 2026-12-10 for v1.1.0 (#56):
+  `docs/release-audits/2026-12-10-v1.1.0.md`. Plugin content unchanged.
 
 ### Changed
 
