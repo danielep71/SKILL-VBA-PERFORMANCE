@@ -277,7 +277,7 @@ RULES: dict[str, tuple[str, str]] = {
                 "linear search costs 650 us in 100,000 values, 1,100x a "
                 "binary search (S1); comparing every pair of 5,000 items "
                 "takes 0.12 s, 19x one Dictionary pass, and grows with the "
-                "square (S3). Build a Dictionary once (key -> position) or "
+                "square (S3, run E). Build a Dictionary once (key -> position) or "
                 "sort and binary-search; copying A(i) to a variable saves "
                 "only 22%."),
     "PERF035": ("Module without Option Explicit",

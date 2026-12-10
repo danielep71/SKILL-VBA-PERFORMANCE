@@ -1,6 +1,6 @@
 {
   "name": "vba-performance",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Find and fix what makes VBA slow: static checker, fix recipes and a timing module to measure the gain.",
   "author": {
     "name": "Daniele Penza"

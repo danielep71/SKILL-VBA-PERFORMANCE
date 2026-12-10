@@ -8,6 +8,14 @@ entry moves out of `[Unreleased]`.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+Measured rules: the severities and hints of the existing rules, 17 new
+rules (`PERF026`-`PERF042`) and the recipes of `patterns.md` rest on the
+figures of benchmark runs A-M in `docs/RECOMMENDATIONS.md`. The checker has
+42 rules, against 25 in 1.0.0; the rule counts below are those of each
+step.
+
 ### Added
 
 - Listing icon for the claude.ai plugin directory: `.claude-plugin/icon.png`
@@ -55,6 +63,7 @@ entry moves out of `[Unreleased]`.
 
 ### Changed
 
+- The `PERF036` hint names run E, where its figures come from (#56).
 - Files brought up to date after 1.0.0 (#62): the README layout, rule table
   and local install command, the ruleset name and the traffic-history
   activation note in `CONTRIBUTING.md`, the issue references in
@@ -345,5 +354,6 @@ Added; the other entries describe what came after that date.
   `Option Private Module` gets a `Public Sub` wrapper. Replaces the
   unverified claim that a `Function` is run the same way.
 
-[Unreleased]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/releases/tag/v1.0.0
