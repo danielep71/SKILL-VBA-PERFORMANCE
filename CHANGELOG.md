@@ -8,6 +8,14 @@ entry moves out of `[Unreleased]`.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+Measured rules: the severities and hints of the existing rules, 17 new
+rules (`PERF026`-`PERF042`) and the recipes of `patterns.md` rest on the
+figures of benchmark runs A-M in `docs/RECOMMENDATIONS.md`. The checker has
+42 rules, against 25 in 1.0.0; the rule counts below are those of each
+step.
+
 ### Added
 
 - Listing icon for the claude.ai plugin directory: `.claude-plugin/icon.png`
@@ -17,9 +25,45 @@ entry moves out of `[Unreleased]`.
 - Project website for GitHub Pages: `docs/index.html` with its sitemap,
   social preview image and `docs/WEBSITE.md` on publishing and upkeep (#71).
   The plugin ZIP is byte-identical.
+- `tools/check_issues.py`: a read-only check of the issues, run before an
+  issue is closed and in the release audit (#55, first part). It reports a
+  Schedule whose dates or milestone disagree, a missing or second priority
+  label, a missing assignee or milestone, a `blocked` label without an open
+  `Blocked by` issue or missing while one is open, and a cycle of blocked
+  issues. Plugin content unchanged.
+- Issue templates and automation (#55, second part): a **Task** template
+  with the sections and Schedule of an issue, a **Checker or skill
+  problem** form for users of the plugin, vulnerability reports sent to the
+  private channel, and a workflow that gives a new issue with no milestone
+  the open milestone with the earliest due date. `CONTRIBUTING.md` records
+  the decision on each workflow deferred from v1.0.0: CodeQL stays on the
+  default setup; Scorecard, a PR reference check and settings drift are
+  dropped, with the reason. Plugin content unchanged.
+- Six rules from the run L figures (#54), 42 in all: `PERF037` an argument
+  in extra parentheses, `Foo (X)` or `Call Foo((X))`, which passes a copy
+  (HIGH for an array or object, 21,000-30,000x); `PERF038` `Get` / `Put` of
+  one element in a loop (HIGH, 213-1,300x); `PERF039` `Collection.Remove` by
+  a counted index in a loop (HIGH, 820-1,150x); `PERF040` a string
+  head-chopped into itself in a loop (HIGH, 18-69x and quadratic); `PERF041`
+  `AddItem` in a loop (MEDIUM, 29-128x); `PERF042` `And` / `Or` in a loop
+  with an operand that reads the object model or calls a procedure of the
+  file (MEDIUM, 7.5-1,750x). The `PERF014` hint gives the `Variant`
+  counter's cost (3.1-4.0x). `patterns.md` gets Excel driven from another
+  process (A2), the `Mid$` statement and its truncation trap (B1), removing
+  array elements (B2), the list controls (B5), the parentheses (B6), binary
+  reads (B9), the run L figure of the binary-search trap (B11) and a new B13
+  on ADO. `SKILL.md` lists the new rules; the README counts 42 and its
+  cost table and the website's add `PERF037`.
+  Dropped, with the figures in `docs/RECOMMENDATIONS.md`: a rule for
+  `rs.Fields` in an `EOF` loop (1.15-4.8x at a few us per row), the
+  arithmetic rows (no ratio above 5x) and a reference-chain rule
+  (`PERF002` covers the cell read).
+- The maintenance audit of 2026-12-10 for v1.1.0 (#56):
+  `docs/release-audits/2026-12-10-v1.1.0.md`. Plugin content unchanged.
 
 ### Changed
 
+- The `PERF036` hint names run E, where its figures come from (#56).
 - Files brought up to date after 1.0.0 (#62): the README layout, rule table
   and local install command, the ruleset name and the traffic-history
   activation note in `CONTRIBUTING.md`, the issue references in
@@ -138,6 +182,41 @@ entry moves out of `[Unreleased]`.
   `docs/RECOMMENDATIONS.md`, S4 says when `Set col = New Collection` is
   safe. `PERF036` no longer reports an operand that mixes an outer value
   with an inner term (`B(I) + A(J + 1)`).
+- The run J and K traps reach the skill (#51, second part): in
+  `patterns.md`, the `Change` event of a block write (A2), approximate
+  lookups on unsorted keys and the cost of `.Find` (A3), `[A1]` on the
+  active sheet and what `Range.Calculate` and `Worksheet.Calculate` leave
+  stale (A6), the `ReDim Preserve` bounds (B2), a hoisted loop bound (B4),
+  a reused `Dictionary` keeping its `CompareMode` and emptying a
+  `Collection` (B5). `SKILL.md` step 5 names the `Optional` and `And` /
+  `Or` traps and asks for the fix of the rule's hint (for `PERF005`, not
+  a `Union` first); step 6 asks for timed blocks of at least about 10 ms,
+  as `Application.Run` costs about 24 us per call.
+- `RELEASING.md` step 9 verifies the signature with
+  `cosign verify-blob --new-bundle-format`, which the v0.3 Sigstore bundles
+  need (#51, third part). `SKILL.md` never proposes the VB6 compiler
+  options, which VBA does not have; `docs/RECOMMENDATIONS.md` discards them
+  and the "200x" late-binding claim (19x measured), and S1, S4 and S8 get
+  the string-comparison, shared-`Collection` and key-case caveats.
+- Measurement run M, the follow-ups of runs A, I and K (#52): `PERF020` to
+  HIGH, as `Debug.Print` costs 1.7 ms per line with the VBA editor closed
+  against 1.1 ms open on the same machine. The hints of `PERF009`,
+  `PERF011` and `PERF020`, `patterns.md` B4 and B5, the README and the
+  website give the new figures: `DoEvents` 46 us-0.3 ms per call, with a
+  clock read every N passes; `CreateObject("Scripting.Dictionary")`
+  0.28-0.42 ms per pass, `New Scripting.Dictionary` with a reference 5 us.
+  The benchmark modules of runs A-H now compare every run with the first
+  variant; `docs/RECOMMENDATIONS.md` records run M and its module.
+- Measurement run L, the claims of a second VB6 book and of older VB tip
+  collections (#53): `M_BookBench11` and its helper `M_BookBench11Text`,
+  27 groups in one session, with the raw output and the two earlier runs of
+  the day in `docs/benchmarks`. `docs/RECOMMENDATIONS.md` records run L:
+  nine rows in the ranking (R33-R41: parentheses around an argument, a
+  second Excel instance, joined SQL, `AddItem`, nested `If`, reference
+  chains, ADO, per-element file I/O), four size-dependent ones (S9-S12:
+  `Collection.Remove`, shifting an array, head-chopping, rebuilding a
+  string), five traps, the book's claims that do not hold and the
+  candidates for #54. Plugin content unchanged.
 
 ### Fixed
 
@@ -275,5 +354,6 @@ Added; the other entries describe what came after that date.
   `Option Private Module` gets a `Public Sub` wrapper. Replaces the
   unverified claim that a `Function` is run the same way.
 
-[Unreleased]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/danielep71/SKILL-VBA-PERFORMANCE/releases/tag/v1.0.0

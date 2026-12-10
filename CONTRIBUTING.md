@@ -53,7 +53,11 @@ Done only when the owner asks. This is an integration, not a release.
    dependencies, and a `## 📅 Schedule — aligned YYYY-MM-DD` section with start
    date ≤ target date ≤ milestone due date, time zone Europe/Rome. One priority
    label, the type labels that fit ([labels](docs/ISSUE_LABELS.md)), an
-   assignee and the milestone.
+   assignee and the milestone. The **Task** issue template holds these
+   sections; a new issue with no milestone gets the open milestone with the
+   earliest due date ([issue automation](#issue-automation)).
+   `python tools/check_issues.py` checks these fields, and the `blocked`
+   label, on every open issue (it needs `gh`, logged in; it changes nothing).
 2. **Branch** from the active release branch, named after the issue.
 3. **Commit** with a subject line and a body that says what changed, why, and
    what was validated at that commit. Commit messages, code and documentation
@@ -88,14 +92,15 @@ it, or when a closed issue lacks this record:
    only if it holds; otherwise leave it unticked and say why, or keep the
    issue open.
 2. **Resolution line.** Right after the criteria, one paragraph:
-   `Done in #PR, squash-merged into release/X.Y.Z as <short SHA>; in main with #PR (<short SHA>); <tests and checks that passed>; CI green on <commit>; Codex reviewed head <short SHA> with <no findings | findings fixed, answered and resolved>.`
+   `Done in #PR, squash-merged into release/X.Y.Z as <short SHA>; in main with #PR (<short SHA>); <tests and checks that passed>; CI green on <commit>; automated review of head <short SHA> with <no findings | findings fixed, answered and resolved>.`
    When several PRs did the work, name each with its merge commit.
 3. **Differences from the scope.** One sentence on what the result does
    beyond or short of the written scope, and a link to any later issue that
    changed or replaced it.
 4. **Stale notes.** Update any sentence that is no longer true ("still to
    do", "after the owner's setup"), with the date and the evidence.
-5. **Metadata.** Labels, assignee and milestone match the work done. The
+5. **Metadata.** Labels, assignee and milestone match the work done, and
+   `python tools/check_issues.py --all` reports nothing for the issue. The
    `## 📅 Schedule` section keeps its planned dates; the resolution line
    gives the actual ones.
 6. **Public text.** No names of other projects, employers, clients,
@@ -173,3 +178,30 @@ and are not checked by CI:
 | Protect `main` | `main` | Require a pull request; require CI; block force pushes and deletion |
 | Protect release branches | `release/*` | Require a pull request; require CI; block force pushes and deletion |
 | Protect release tags | `v*` | Block updates and deletion |
+
+<a id="issue-automation"></a>
+
+## 🗂️ Issue templates and automation
+
+- **Templates** (`.github/ISSUE_TEMPLATE/`): **Task** is a Markdown template
+  with the sections of an issue and its Schedule, so the body keeps its
+  `## ` headings; **Checker or skill problem** is a form for reports from
+  users of the plugin, without labels: the maintainer triages it and adds the
+  schedule, priority and milestone. Blank issues are off in the web form, and
+  vulnerabilities go to the private channel of `SECURITY.md`.
+- **Milestone** (`issue-milestone.yml`): a new or reopened issue with no
+  milestone gets the open milestone with the earliest due date; traffic
+  alerts are left alone. Moving an issue out of a milestone, or into
+  another, stays a decision. Issue events run the copy of the workflow on
+  `main`.
+
+Deferred from v1.0.0 (#24) and decided in v1.1.0 (#55):
+
+| Workflow | Decision |
+| --- | --- |
+| Issue templates | Adopted, as above |
+| Milestone on new issues | Adopted, as above |
+| CodeQL | No workflow file: the default setup in **Settings > Code security** scans Python and GitHub Actions |
+| OpenSSF Scorecard | Dropped: on a one-maintainer repository its review and maintenance checks score low by design, and the pinning, permission and token rules it checks are already followed here |
+| PR reference check (`Refs #N`, no closing keyword) | Dropped: the PR template and the squash message `Refs #N` set the reference; issues are closed by hand with their Progress record |
+| Settings drift | Dropped: it needs an App token with Administration read in a protected environment; the rulesets above are checked by hand on each release candidate ([RELEASING.md](RELEASING.md), checklist row 5) |

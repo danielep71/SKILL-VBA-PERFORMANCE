@@ -1,0 +1,21 @@
+M_BookBench12  2026-12-08 00:37:46  groups 1-1
+Excel 16.0 build 20527  64-bit  Windows (64-bit) NT 10.00
+VBA editor: closed, Immediate window open
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 8%  max 30%
+
+FACTS
+  Timer step 1,953 ms; QueryPerformanceFrequency 10.000.000 ticks per second
+  Timer counts seconds since midnight: at most 86,400, then 0 again; a deadline set as Timer + 0.1 just before midnight is reached only the next day
+  Range("A:A").Value2 with 10.000 values -> 1.048.576 rows
+  TypeName(New Scripting.Dictionary) = Dictionary; TypeName(CreateObject("Scripting.Dictionary")) = Dictionary
+
+G1  5.000 passes of s = s + Sqr(i)  (n=5.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    no output                                                       0,182         36,5       1,00        20  same
+    Debug.Print i every pass                                     8452,909    1690581,9   46342,71         1  same
+    If BENCH12_DEBUG Then Debug.Print i (Const False)               0,192         38,5       1,05        34  same
+    #If BENCH12_TRACE Then Debug.Print i (#Const False)             0,190         38,1       1,04        36  same
+    Debug.Print i every 1,000 passes                                8,630       1726,0      47,31        33  same
+    Application.StatusBar = "Row " & i every pass                 269,839      53967,9    1479,38         4  same
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.

@@ -301,9 +301,12 @@ class SmallLoops(unittest.TestCase):
         self.assertEqual({"MEDIUM"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nDoEvents\nNext K\nEnd Sub\n",
             "PERF009"))
-        self.assertEqual({"LOW"}, severity_of(
+        self.assertEqual({"MEDIUM"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nDebug.Print K\nNext K\nEnd Sub\n",
             "PERF020"))
+        self.assertEqual({"LOW"}, severity_of(
+            "Sub A()\nFor K = 1 To 3\nReDim Preserve A(K)\nNext K\nEnd Sub\n",
+            "PERF004"))
         self.assertEqual({"INFO"}, severity_of(
             "Sub A()\nFor K = 1 To 3\nX = IIf(K > 1, 1, 2)\nNext K\n"
             "End Sub\n", "PERF018"))
@@ -347,7 +350,7 @@ class MeasuredSeverities(unittest.TestCase):
         ("PERF008", "HIGH", 'X = Evaluate("A1*2")', "X = Rate * 2"),
         ("PERF009", "HIGH", "DoEvents", "If I Mod 1000 = 0 Then DoEvents"),
         ("PERF019", "HIGH", "X = Col(I)", "X = Col(Key)"),
-        ("PERF020", "MEDIUM", "Debug.Print I", "Total = Total + I"),
+        ("PERF020", "HIGH", "Debug.Print I", "Total = Total + I"),
     ]
 
     def test_in_loop_severities(self):
@@ -380,7 +383,7 @@ class MeasuredSeverities(unittest.TestCase):
         for rule in ("PERF002", "PERF003", "PERF004", "PERF006", "PERF007",
                      "PERF008", "PERF009", "PERF010", "PERF013", "PERF017",
                      "PERF018", "PERF019", "PERF020", "PERF021"):
-            self.assertRegex(cvp.RULES[rule][1], r"\brun [A-K]\b", rule)
+            self.assertRegex(cvp.RULES[rule][1], r"\bruns? [A-M]\b", rule)
 
 
 class NoFindingCases(unittest.TestCase):
@@ -468,7 +471,7 @@ class NoFindingCases(unittest.TestCase):
     def test_perf020_inside_conditional_compilation(self):
         self.assertNotIn("PERF020", rules(self.loop(
             "#If DEBUG_MODE Then\nDebug.Print I\n#End If")))
-        self.assertEqual({"MEDIUM"}, severity_of(self.loop(
+        self.assertEqual({"HIGH"}, severity_of(self.loop(
             "#If DEBUG_MODE Then\nX = 1\n#End If\nDebug.Print I"),
             "PERF020"))
 
@@ -856,6 +859,160 @@ class QuadraticCompare(unittest.TestCase):
             self.assertNotIn("PERF036", rules(text), text)
 
 
+class RunLRules(unittest.TestCase):
+    """PERF037-PERF042, from the figures of run L (#54)."""
+
+    @staticmethod
+    def proc(body: str, head: str = "") -> str:
+        return f"{head}Sub A()\n{body}\nEnd Sub\n"
+
+    @staticmethod
+    def loop(body: str, head: str = "", header: str = "For I = 1 To N",
+             footer: str = "Next I") -> str:
+        return f"Sub A()\n{head}{header}\n{body}\n{footer}\nEnd Sub\n"
+
+    def test_perf037_by_declared_type(self):
+        cases = [
+            ("Dim Data() As Double\nTakeArg (Data)", "HIGH"),
+            ("Dim Data As Variant\nTakeArg (Data)", "MEDIUM"),
+            ("Dim R As Range\nCall TakeArg((R))", "HIGH"),
+            ("Dim S As String\nTakeArg (S)", "MEDIUM"),
+            ("Dim S$\nTakeArg 1, (S)", "MEDIUM"),
+            ("TakeArg (Unknown)", "LOW"),
+            ("If Ok Then TakeArg (Unknown)", "LOW"),
+        ]
+        for body, severity in cases:
+            self.assertEqual({severity}, severity_of(self.proc(body),
+                                                     "PERF037"), body)
+        # A module-level array, and a parameter.
+        self.assertEqual({"HIGH"}, severity_of(self.proc(
+            "TakeArg (Data)", "Private Data() As Long\n"), "PERF037"))
+        self.assertEqual({"HIGH"}, severity_of(
+            "Sub A(Rng As Range)\nTakeArg (Rng)\nEnd Sub\n", "PERF037"))
+
+    def test_perf037_not_flagged(self):
+        for body in ("Dim Data() As Double\nTakeArg Data",
+                     "Dim Data() As Double\nCall TakeArg(Data)",
+                     "Dim N As Long\nTakeArg (N)",
+                     "Const LIMIT = 10\nTakeArg (LIMIT)",
+                     "TakeArg (N + 1)", 'TakeArg ("text")',
+                     "TakeArg (vbYes)", "TakeArg (Nothing)",
+                     "MsgBox (Msg)", "Debug.Print (Msg)", "Kill (Path)",
+                     "Coll.Add (Item)", "X = F((Y))", "X(1) = (Y)",
+                     "If (Ok) Then Z = 1", "TakeArg (Helper)"):
+            text = self.proc(body) + "Function Helper() As Long\n" \
+                "End Function\n"
+            self.assertNotIn("PERF037", rules(text), body)
+
+    def test_perf038_element_io_in_a_loop(self):
+        head = ("Dim B As Byte, Arr() As Long, Rec As TRec, V\n"
+                "Dim Buffer As String * 60000, Chunk As String, S$\n")
+        for line, severity in (("Get #F, , B", "HIGH"),
+                               ("Put #F, , Arr(I)", "HIGH"),
+                               ("Get #F, I, Rec", "MEDIUM"),
+                               ("Get #F, , V", "MEDIUM")):
+            self.assertEqual({severity}, severity_of(self.loop(
+                line, head), "PERF038"), line)
+        for text in (self.loop("Get #F, , Arr", head),
+                     self.loop("Get #F, , Buffer", head),
+                     self.loop("Get #F, , Chunk", head),
+                     self.loop("Put #F, , S", head),
+                     self.proc("Get #F, , B", head),
+                     self.loop("Line Input #F, S", head),
+                     self.loop("Print #F, S", head)):
+            self.assertNotIn("PERF038", rules(text), text)
+
+    def test_perf039_remove_at_a_counted_index(self):
+        footer = "Next I"
+        for head, line, severity in (
+                ("Dim Col As Collection\n", "Col.Remove I", "HIGH"),
+                ("Dim Col As New Collection\n", "Col.Remove (I)", "HIGH"),
+                ("", "If Odd(I) Then Items.Remove I", "MEDIUM"),
+                ("Dim Col As Collection\nWith Col\n", ".Remove I - 1",
+                 "HIGH"),
+                ("Dim Col As Collection, Pos() As Long\n", "Col.Remove Pos(I)",
+                 "HIGH"),
+                ("Dim Col As Collection, Ids() As Variant\n",
+                 "Col.Remove Ids(I)", "MEDIUM")):
+            text = self.loop(line, head, "For I = N To 1 Step -1", footer)
+            if head.endswith("With Col\n"):
+                text = text.replace("Next I", "Next I\nEnd With")
+            self.assertEqual({severity}, severity_of(text, "PERF039"), line)
+        for head, line in (("Dim D As Object\n", "D.Remove I"),
+                           ("Dim D As Scripting.Dictionary\n", "D.Remove I"),
+                           ("Dim Col As Collection\n", "Col.Remove CStr(I)"),
+                           ("Dim Col As Collection\n", 'Col.Remove "K" & I'),
+                           ("Dim Col As Collection\n", "Col.Remove 1"),
+                           ("Dim Col As Collection, Keys() As String\n",
+                            "Col.Remove Keys(I)"),
+                           ("Dim Col As Collection, Keys$()\n",
+                            "Col.Remove Keys(I)"),
+                           ("Dim Col As Collection\n", "Col.Remove Key")):
+            self.assertNotIn("PERF039", rules(self.loop(line, head)), line)
+        self.assertNotIn("PERF039", rules(self.loop(
+            "Col.Remove I", "Dim Col As Collection\n",
+            "For Each I In Keys")))
+
+    def test_perf040_head_chopping(self):
+        for line in ("S = Mid$(S, P + 1)", "S = Mid(S, 2)",
+                     "S = Right$(S, Len(S) - P)",
+                     "S = Left$(S, Len(S) - 1)",
+                     "If P > 0 Then S = Mid$(S, P + 1)"):
+            self.assertEqual({"HIGH"}, severity_of(self.loop(
+                line, header="Do While Len(S) > 0", footer="Loop"),
+                "PERF040"), line)
+        for text in (self.loop("T = Mid$(S, P + 1)"),
+                     self.loop("S = Mid$(S, P, 9)"),
+                     self.loop("S = Mid$(S, 2) & X"),
+                     self.loop("S = Cells(I, 1).Value\nS = Mid$(S, 2)"),
+                     self.proc("S = Mid$(S, 2)")):
+            self.assertNotIn("PERF040", rules(text), text)
+
+    def test_perf041_add_item_in_a_loop(self):
+        for line in ("Me.ListBox1.AddItem Items(I)",
+                     "Lst.AddItem CStr(I)"):
+            self.assertEqual({"MEDIUM"}, severity_of(self.loop(line),
+                                                     "PERF041"), line)
+        self.assertEqual({"MEDIUM"}, severity_of(
+            "Sub A()\nWith Me.ComboBox1\nFor I = 1 To N\n.AddItem I\n"
+            "Next I\nEnd With\nEnd Sub\n", "PERF041"))
+        for text in (self.proc("Lst.List = Items"),
+                     self.proc("Lst.AddItem X")):
+            self.assertNotIn("PERF041", rules(text), text)
+
+    def test_perf042_costly_operand(self):
+        tail = "Function IsKept(ByVal N As Long) As Boolean\nEnd Function\n"
+        for line in ("If Ok And Cells(I, 1).Value2 > 0 Then N = N + 1",
+                     "If Ok And IsKept(I) Then N = N + 1",
+                     "If IsKept(I) Or Done Then\nN = N + 1\nEnd If",
+                     "If (Ok And IsKept(I)) Then N = N + 1",
+                     "If Not (Done Or IsKept(I)) Then N = N + 1",
+                     "If Ok And (Done Or IsKept(I)) Then N = N + 1",
+                     "If Not ((Ok And Cells(I, 1).Value2 > 0)) Then X = 1",
+                     "If A Then\nX = 1\nElseIf B Or Ws.Range(\"A1\").Value "
+                     "= 0 Then\nX = 2\nEnd If"):
+            self.assertEqual({"MEDIUM"}, severity_of(self.loop(line) + tail,
+                                                     "PERF042"), line)
+        for line in ("If Ok And N > 0 Then X = 1",
+                     "If Ok Then If Cells(I, 1).Value2 > 0 Then X = 1",
+                     "If (I And 3) <> 0 Then X = 1",
+                     "If (I And Mask) <> 0 Then X = IsKept(I)",
+                     "If Not (Ok And N > 0) Then X = 1",
+                     "If (IsKept(I)) Then X = 1",
+                     "If Ok And Len(S) > 0 Then X = 1",
+                     "If IsKept(I) Then X = 1",
+                     "If Cells(I, 1).Value2 > 0 Then X = 1",
+                     "If Mode = Android Then X = 1"):
+            self.assertNotIn("PERF042", rules(self.loop(line) + tail), line)
+        self.assertNotIn("PERF042", rules(
+            self.proc("If Ok And IsKept(1) Then X = 1") + tail))
+
+    def test_new_rules_cite_run_l(self):
+        for rule in ("PERF014", "PERF037", "PERF038", "PERF039", "PERF040",
+                     "PERF041", "PERF042"):
+            self.assertRegex(cvp.RULES[rule][1], r"\brun L\b", rule)
+
+
 class ExcelBenchmarkModules(unittest.TestCase):
     MODULES = HERE / "modules"
     SKILL_COPY = (HERE.parent / "skills" / "vba-performance" / "references"
@@ -900,12 +1057,12 @@ class Categories(unittest.TestCase):
     def test_every_rule_has_one_known_category(self):
         self.assertEqual(set(cvp.RULES), set(cvp.CATEGORY))
         self.assertTrue(set(cvp.CATEGORY.values()) <= set(cvp.CATEGORIES))
-        self.assertEqual(36, len(cvp.CATEGORY))
+        self.assertEqual(42, len(cvp.CATEGORY))
 
     def test_split_matches_the_documented_list(self):
         workbook = {r for r, c in cvp.CATEGORY.items() if c == "workbook"}
         self.assertEqual(self.WORKBOOK, workbook)
-        self.assertEqual(23, sum(1 for c in cvp.CATEGORY.values()
+        self.assertEqual(29, sum(1 for c in cvp.CATEGORY.values()
                                  if c == "vba"))
 
     def test_findings_carry_their_rule_category(self):
@@ -982,7 +1139,7 @@ class Baseline(unittest.TestCase):
 
     def test_baseline_shows_new_and_counts_fixed_and_unchanged(self):
         after = ("\n\nSub A()\nDim I As Long, S As String\nFor I = 1 To N\n"
-                 "S = S & \"x\"\nDebug.Print I\nNext I\nEnd Sub\n")
+                 "S = S & \"x\"\nReDim Preserve A(I)\nNext I\nEnd Sub\n")
         with tempfile.TemporaryDirectory() as folder:
             path = write_module(folder, self.BEFORE)
             _, old = run_cli(path, "--json")
@@ -992,14 +1149,14 @@ class Baseline(unittest.TestCase):
             write_module(folder, after)
             code, out = run_cli(path, "--baseline", str(base),
                                 "--fail-on", "MEDIUM")
-            self.assertEqual(1, code)          # the new Debug.Print is MEDIUM
-            self.assertIn("PERF020", out)
+            self.assertEqual(1, code)          # the new ReDim Preserve is MEDIUM
+            self.assertIn("PERF004", out)
             self.assertNotIn("PERF003", out)
             self.assertIn("1 new, 0 raised, 2 fixed, 1 unchanged", out)
             code, out = run_cli(path, "--baseline", str(base), "--json",
                                 "--fail-on", "HIGH")
             self.assertEqual(0, code)          # PERF003 is not new
-            self.assertEqual(["PERF020"], [f["rule"] for f in json.loads(out)])
+            self.assertEqual(["PERF004"], [f["rule"] for f in json.loads(out)])
 
     def test_same_file_name_in_two_folders(self):
         with tempfile.TemporaryDirectory() as folder:

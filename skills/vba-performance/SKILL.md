@@ -97,9 +97,14 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    results when moving to arrays: `.Value` vs `.Value2` (dates/currency),
    1-based 2-D arrays from `Range.Value`, a single cell returning a scalar
    instead of an array, `.Text` returning the displayed string, formulas
-   overwritten by values. When a fix would change behavior (e.g. dropping
-   `Application.Volatile`), propose it and explain the trade-off instead of
-   applying it. Write new code in the style of the file it goes into: where
+   overwritten by values. Two VBA traps break rewrites too: typing an
+   `Optional` parameter (`Optional X As Long`) makes `IsMissing(X)` always
+   `False`, and `And` / `Or` do not short-circuit, so
+   `If i <= UBound(A) And A(i) > 0` still reads `A(i)`: use nested `If`.
+   Apply the fix the rule's hint gives (for `PERF005`, the array rebuild
+   or one sorted block, not a `Union` first). When a fix would change
+   behavior (e.g. dropping `Application.Volatile`), propose it and explain
+   the trade-off instead of applying it. Write new code in the style of the file it goes into: where
    the repository has its own conventions (headers, naming, section
    banners), follow them; use the vba-house-style skill only when the
    repository has no style of its own or the user asks for it.
@@ -118,7 +123,9 @@ impact. Keep them in mind while reading; they are what the checker hunts for.
    `ThisWorkbook` module, and not in a module declared
    `Option Private Module`. To time a `Function`, a procedure with
    arguments or one of those, add a `Public Sub` wrapper in a standard
-   module that calls it with fixed arguments.
+   module that calls it with fixed arguments. `Application.Run` costs about
+   24 us per call: time blocks of at least about 10 ms (loop inside the
+   macro if needed), or subtract the time of an empty `Public Sub`.
 7. **Re-run the checker** on the changed files with
    `--baseline before.json`: it lists only the findings that are new or
    more severe than before (marked `was ...`), counts the fixed and
@@ -205,7 +212,7 @@ outside Excel, use `--category vba`.
 | PERF017 | LOW | `Dim X As New T` |
 | PERF018 | LOW | `IIf` / `Choose` / `Switch` in a loop |
 | PERF019 | HIGH | `Col(i)` on a Collection inside `For i = 1 To Col.Count` |
-| PERF020 | MEDIUM | `Debug.Print` in a loop, outside `#If` blocks |
+| PERF020 | HIGH | `Debug.Print` in a loop, outside `#If` blocks |
 | PERF023 | INFO | three or more nested loops |
 | PERF024 | LOW (HIGH for a bound read from the sheet: `UsedRange`, `.End(`, `CurrentRegion`; MEDIUM for `.Count` on a variable `As Object`) | `Do While` / `While` / `Loop Until` condition with `.Count`; `UBound`, `Len` and `.Count` on a variable `As Collection` are not flagged |
 | PERF025 | LOW (HIGH when the procedure walks the array or indexes it in 2-D and is called inside a loop in the same file) | `ByVal X As Variant` (or untyped `ByVal X`) that the body indexes: `X(...)`, `UBound(X)`, `LBound(X)` |
@@ -218,6 +225,12 @@ outside Excel, use `--category vba`.
 | PERF033 | MEDIUM | `CopyMemory` / `RtlMoveMemory` with a literal length of 4 or a `VarPtr(X) + n` offset |
 | PERF035 | LOW | module without `Option Explicit` |
 | PERF036 | MEDIUM | inner `For` comparing its element with a value of the outer pass (`If A(i) = A(j)`, `If A(j) = Key` with `Key = A(i)`); not flagged: an inner loop with literal bounds, `M(i, j)`, or no comparison with the outer pass |
+| PERF037 | HIGH for an array or object argument (MEDIUM for a `String` / `Variant`, LOW when the type is not declared) | an argument in extra parentheses: `Foo (X)`, `Call Foo((X))` (a copy is passed); not flagged: numbers, dates, constants, a procedure of the file named in the parentheses |
+| PERF038 | HIGH (MEDIUM for a record or an undeclared variable) | `Get` / `Put` of one element or one scalar inside a loop; not flagged: a `String` (it moves `Len(S)` bytes), a whole array per statement |
+| PERF039 | HIGH on a variable `As Collection` (MEDIUM when undeclared, or for an element of a `Variant` array) | `.Remove` by an index built from a `For` counter; not flagged: `Remove` by key (a string, an element of a `String` array), a `Dictionary` |
+| PERF040 | HIGH | `S = Mid$(S, ...)`, or `S = Right$` / `Left$(S, ...)` with `Len(S)`, inside a loop (head-chopping); not flagged when `S` was assigned afresh earlier in the pass |
+| PERF041 | MEDIUM | `.AddItem` inside a loop |
+| PERF042 | MEDIUM | `If` / `ElseIf` in a loop with `And` / `Or` where an operand calls the object model or a procedure of the file |
 
 Severities are the defaults. Rules that report a statement inside a loop
 drop one level (HIGH to MEDIUM, MEDIUM to LOW, LOW to INFO) when every open
@@ -235,3 +248,5 @@ kept in the code.
 - Don't leave `ScreenUpdating`, `Calculation` or `EnableEvents` off on an
   error path: restore them in the error handler too.
 - Don't promise a speed-up figure you haven't measured.
+- Don't propose VB6 compiler options (native code, removing array bounds
+  or overflow checks, assuming no aliasing): VBA runs p-code and has none.

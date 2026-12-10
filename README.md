@@ -4,11 +4,11 @@
 
 ### Find what makes VBA slow. Fix it without changing results. Measure the gain.
 
-**36 rules · Hot-path triage · Fix recipes with their traps · Every figure timed in Excel · Plugin for Claude**
+**42 rules · Hot-path triage · Fix recipes with their traps · Every figure timed in Excel · Plugin for Claude**
 
 <br>
 
-[![Plugin](https://img.shields.io/badge/plugin-v1.0.0-6f42c1?style=for-the-badge)](.claude-plugin/plugin.json)
+[![Plugin](https://img.shields.io/badge/plugin-v1.1.0-6f42c1?style=for-the-badge)](.claude-plugin/plugin.json)
 [![VBA](https://img.shields.io/badge/VBA-.bas%20%C2%B7%20.cls%20%C2%B7%20.frm-217346?style=for-the-badge)](skills/vba-performance/references/M_PerfTimer.bas)
 [![Python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB?style=for-the-badge&logo=python&logoColor=white)](skills/vba-performance/scripts/check_vba_perf.py)
 [![EOL](https://img.shields.io/badge/line%20endings-CRLF-555555?style=for-the-badge)](.gitattributes)
@@ -77,7 +77,7 @@
 
 | | Step | In short |
 |---|---|---|
-| 🔍 | **Static scan** | 36 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
+| 🔍 | **Static scan** | 42 rules in two categories (workbook interaction, pure VBA) for the shapes that make VBA slow: `Range`/`Cells` in loops, `Select`/`Activate`, `S = S & X`, `ReDim Preserve` in loops, row deletes in loops, clipboard copies, per-row `VLookup`/`Match`/`Find`, volatile UDFs, missing `ScreenUpdating`/`Calculation` guards |
 | 🎯 | **Hot-path triage** | Findings ranked by how often the code runs; a slow line that runs five times is dismissed, with the reason |
 | 🧰 | **Fix recipes** | Arrays instead of cell-by-cell, Dictionary instead of repeated lookups, `Join` instead of concatenation, one-block deletes, and the traps that would change results (`.Value` vs `.Value2`, single cells, formulas overwritten) |
 | 📊 | **Measured rules** | Each rule's cost was timed in Excel (median of five runs): [`docs/RECOMMENDATIONS.md`](docs/RECOMMENDATIONS.md) lists the figures, the benchmark modules in `docs/benchmarks/` reproduce them |
@@ -90,7 +90,7 @@
 
 ```mermaid
 flowchart LR
-    A["1 · Scan<br/>36 rules<br/>check_vba_perf.py"] --> B["2 · Triage<br/>how often<br/>does it run?"]
+    A["1 · Scan<br/>42 rules<br/>check_vba_perf.py"] --> B["2 · Triage<br/>how often<br/>does it run?"]
     B --> C["3 · Fix<br/>recipes in<br/>patterns.md"]
     C --> D["4 · Measure<br/>old vs new<br/>M_PerfTimer.bas"]
     D -. "gain too small" .-> B
@@ -155,9 +155,10 @@ the machines and the raw output:
 | Pattern | Rule | Cost | Against the fix |
 | --- | --- | --- | --- |
 | Large array passed `ByVal ... As Variant` (10,000 x 20) | `PERF025` | 3.4 ms per call | 26,000x `ByRef` |
-| `Debug.Print` on every loop pass | `PERF020` | 0.45-1.8 ms per line | 10,700-24,000x the loop without it |
+| Array in extra parentheses, `Foo (Data)` (10,000 x 20) | `PERF037` | 6.4-17 ms per call | 21,000-30,000x `Foo Data` |
+| `Debug.Print` on every loop pass, editor open or closed | `PERF020` | 0.45-1.8 ms per line | 10,700-46,000x the loop without it |
 | `ws.UsedRange.Rows.Count` in a loop condition | `PERF024` | 0.21 ms per pass | 7,200-10,600x a bound read once |
-| `DoEvents` on every loop pass | `PERF009` | 46 us per pass | 1,700x no `DoEvents` |
+| `DoEvents` on every loop pass | `PERF009` | 46 us-0.3 ms per pass | 1,700-11,900x no `DoEvents` |
 | A row deleted per loop pass (2,500 of 5,000 rows) | `PERF005` | 0.86 ms per delete | 152x rebuilding the block in an array |
 | `.Select` then `ActiveCell` per cell, `ScreenUpdating` on | `PERF001` | 1.6 ms per cell | 55x a direct write |
 | `Cells(r, c).Value` read and write per row | `PERF002` | 31 us per row | 42-46x one read and one write of the block |
@@ -295,7 +296,8 @@ vba-performance/
 │   ├── marketplace.json            🛒 lets claude.ai sync the plugin from this repo
 │   └── plugin.json                 📦 name, version, description, icon
 ├── .github/
-│   ├── workflows/                  ⚙️ CI, label sync and drift, release signing, daily traffic export
+│   ├── workflows/                  ⚙️ CI, label sync and drift, release signing, daily traffic export, issue milestone
+│   ├── ISSUE_TEMPLATE/             🗂️ task template, problem-report form
 │   ├── scripts/                    🏷️ label sync and drift scripts
 │   ├── dependabot.yml              🔄 weekly updates of the pinned actions
 │   ├── labels.json                 🏷️ the issue-label catalogue
@@ -318,14 +320,17 @@ vba-performance/
 │   └── ISSUE_LABELS.md             🏷️ issue rules and labels
 ├── tests/
 │   ├── fixtures/M_Slow.bas         🐢 a deliberately slow module
+│   ├── fixtures/issues/            📋 recorded GitHub API answers for the issue check
 │   ├── modules/
 │   │   ├── M_PerfTimer.bas         ⏱️ copy of the skill's timer (a test keeps it identical)
 │   │   └── M_PerfTimer_Test.bas    🧪 Excel benchmark: per-cell vs array write
+│   ├── test_check_issues.py        🧪 issue-check tests
 │   ├── test_check_vba_perf.py      🧪 checker tests
 │   ├── test_line_endings.py        🧪 VBA stored with CRLF, no converting rule in .gitattributes
 │   └── test_release_tools.py       🧪 release check, reproducible build and icon tests
 ├── tools/
 │   ├── build_plugin.py             🛠️ builds the uploadable ZIP, reproducibly
+│   ├── check_issues.py             📋 issue schedule, labels, assignee, milestone, `blocked`
 │   └── check_release.py            🏷️ changelog and version agree
 ├── CHANGELOG.md                    📜 what changed in each version
 ├── CONTRIBUTING.md                 🤝 branch model and how a change lands

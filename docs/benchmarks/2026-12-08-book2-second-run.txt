@@ -1,0 +1,209 @@
+M_BookBench11  2026-12-08 12:02:17  groups 1-27
+Excel 16.0 build 20527  64-bit  Windows (64-bit) NT 10.00
+VBA editor: closed, Immediate window open
+Pre-flight: EXCEL.EXE=1  Runner.Worker=0  CPU avg 9%  max 15%
+
+FACTS
+  ADO 10.0
+  7 \ 2 = 3; Int(7 / 2) = 3; CLng(7 / 2) = 4; CLng(5 / 2) = 2 (CLng rounds half to even)
+  x = 1.1: x ^ 2 = x * x is True; x ^ 3 = x * x * x is True (group 7 uses whole x, where both are exact)
+  TypeName: Currency / Currency = Double; Currency * Currency = Currency; Single / Single = Single
+  s = "abcdef": Mid$(s, 4, 5) = "XYZ12345" gives s = "abcXYZ" (the replacement is cut, the length kept, no error)
+  "café" = "CAFÉ": False here (Option Compare Binary), True in M_BookBench11Text (Option Compare Text)
+  callee gets: array a: ProbeArg a -> Variant(), change kept True; ProbeArg (a) -> Variant(), change kept False; Call ProbeArg((a)) -> Variant(), change kept False
+  fact 7 failed: error 9: Subscript out of range
+  Range.Sort order: Äpfel apple Banana cherry Date Éclair elder été Fig grape Hazel iris Juniper kiwi Lemon mango Nectar olive Peach quince Rhubarb Yarrow zebra Zürich
+  binary search on that list of 24 words: found 24 with StrComp vbTextCompare, 6 with < and = under Option Compare Binary
+
+G1  write and read back 1.000 cells  (n=1.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    this instance: per-cell writes, then per-cell reads           126,440     126440,0      36,59        25  checksum 500500
+    second instance: per-cell writes, then per-cell reads       17366,740   17366739,7    5025,97         8  same
+    this instance: one block write, one block read                  3,455       3455,4       1,00        41  same
+    second instance: one block write, one block read               77,719      77718,7      22,49        71  same
+
+G2  read 20.000 rows x 4 fields of a disconnected Recordset  (n=20.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    MoveNext loop, rs.Fields("Name").Value                        210,131      10506,5       3,04        21  checksum 251111807
+    MoveNext loop, rs.Fields(1).Value                             152,168       7608,4       2,20         7  same
+    MoveNext loop, cached Field objects, f.Value                  112,481       5624,0       1,63        34  same
+    GetRows, then a loop over the array                            69,204       3460,2       1,00        22  same
+    Range.CopyFromRecordset, then one block read                  207,092      10354,6       2,99        19  same
+
+G3  add 20.000 rows of 4 fields to a disconnected Recordset  (n=20.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    AddNew, rs.Fields("Name").Value = ..., Update                 554,887      27744,4       1,62        26  checksum 200000251111807
+    AddNew, rs.Fields(1).Value = ..., Update                      437,478      21873,9       1,27         7  same
+    AddNew FieldNames, Array(values), no Update call              343,208      17160,4       1,00        29  same
+
+G4  2.000 parameterized queries on a 1.000-row ACE table  (n=2.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Command, Prepared = False, parameter set per query           3262,897    1631448,3       1,86        24  checksum 2002000
+    Command, Prepared = True, parameter set per query            1755,880     877940,2       1,00        20  same
+    Connection.Execute, the Id joined into the SQL               5265,927    2632963,4       3,00        16  same
+
+G5  fill a ListBox with 5.000 items  (n=5.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    form shown: AddItem per item                                  949,350     189870,1     102,68        27  checksum 5000050000
+    form shown, ListBox hidden while filled: AddItem              954,164     190832,9     103,20        50  same
+    form shown: .List = array                                       9,542       1908,5       1,03        20  same
+    form loaded, not shown: AddItem per item                      896,658     179331,5      96,98        19  same
+    form loaded, not shown: .List = array                           9,246       1849,2       1,00        16  same
+
+G6  fill a ComboBox with 5.000 items  (n=5.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    form shown: AddItem per item                                  239,790      47958,0      50,19        83  checksum 5000050000
+    form shown, ComboBox hidden while filled: AddItem             218,002      43600,3      45,63       135  same
+    form shown: .List = array                                       5,204       1040,8       1,09        35  same
+    form loaded, not shown: AddItem per item                      136,902      27380,3      28,65        20  same
+    form loaded, not shown: .List = array                           4,778        955,5       1,00        27  same
+
+G7  1.000.000 passes of s = s + x ^ k, x whole, 0-1023  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    x ^ 2                                                         213,053        213,1       4,39        33  checksum 348876335200
+    x * x                                                          49,133         49,1       1,01        57  same
+    x ^ 3                                                         187,770        187,8       3,87        24  checksum 267784721482752
+    x * x * x                                                      48,581         48,6       1,00        37  same as 3
+
+G8  1.000.000 passes of s = s + a / 7 as a whole number  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    a \ b                                                          26,120         26,1       1,00        26  checksum 71428214286
+    Int(a / b)                                                     89,498         89,5       3,43        13  same
+    CLng(a / b), rounds: its own checksum                          97,665         97,7       3,74        20  checksum 71428642857
+
+G9  1.000.000 passes in Double, Currency and Single  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Double: s = s + a                                              19,216         19,2       1,33        44  checksum 250000
+    Currency: s = s + a                                            14,502         14,5       1,00        15  same
+    Single: s = s + a                                              20,470         20,5       1,41        21  same
+    Double: s = s + a * b                                          20,539         20,5       1,42        50  checksum 375000
+    Currency: s = s + a * b                                        25,726         25,7       1,77        26  same as 4
+    Single: s = s + a * b                                          22,274         22,3       1,54        52  same as 4
+    Double: s = s + a / c                                          21,788         21,8       1,50        68  checksum 62500
+    Currency: s = s + a / c                                        31,915         31,9       2,20        36  same as 7
+    Single: s = s + a / c                                          21,875         21,9       1,51        42  same as 7
+
+G10  read 100.000 cells of column A  (n=100.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    ThisWorkbook.Worksheets(REF_SHEET).Cells(r, 1).Value2        4377,706      43777,1     151,84         5  checksum 5000050000
+    Set ws once, ws.Cells(r, 1).Value2                           2194,944      21949,4      76,13        13  same
+    With ws: .Cells(r, 1).Value2                                 2530,870      25308,7      87,78        15  same
+    one block read, then the array                                 28,831        288,3       1,00       118  same
+
+G11  1.000.000 passes, Cond = (i And 3) <> 0  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    a True: If a And Cond Then                                     45,173         45,2       3,17        23  checksum 750000
+    a True: If a Then If Cond Then (nested)                        42,416         42,4       2,97        27  same
+    a False: If a And Cond Then                                    35,475         35,5       2,49        29  checksum 0
+    a False: If a Then If Cond Then (nested)                       14,261         14,3       1,00        18  same as 3
+
+G12  100.000 passes, Cond = ws.Cells(r, 1).Value2 > 512  (n=100.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    a True: If a And Cond Then                                   2191,298      21913,0    1369,90        10  checksum 49825
+    a True: If a Then If Cond Then (nested)                      2211,617      22116,2    1382,61         7  same
+    a False: If a And Cond Then                                  2308,839      23088,4    1443,39        13  checksum 0
+    a False: If a Then If Cond Then (nested)                        1,600         16,0       1,00        13  same as 3
+
+G13  1.000.000 passes, Cond = IsKept(i), a function call  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    a True: If a And Cond Then                                    216,166        216,2      12,11        28  checksum 750000
+    a True: If a Then If Cond Then (nested)                       185,591        185,6      10,40        32  same
+    a False: If a And Cond Then                                   168,836        168,8       9,46        23  checksum 0
+    a False: If a Then If Cond Then (nested)                       17,852         17,9       1,00         5  same as 3
+
+G14  count 1 key of 50 in 1.000.000 mixed-case accented strings  (n=1.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    s = t, Option Compare Binary: case-sensitive                   84,311         84,3       1,00        41  checksum 1250
+    StrComp(s, t, vbTextCompare) = 0                              384,701        384,7       4,56        17  checksum 20000
+    LCase$(s) = LCase$(t)                                         514,371        514,4       6,10        35  same as 2
+    InStr(1, s, t, vbTextCompare) = 1, same lengths               833,649        833,6       9,89        12  same as 2
+    s = t in a module under Option Compare Text                   417,067        417,1       4,95        12  same as 2
+
+G15  20 calls with a 10.000 x 20 Variant array  (n=20)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    TakeArg x                                                       0,011        560,0       1,00        97  checksum 40
+    TakeArg (x)                                                   340,688   17034390,0   30418,55        21  same
+    Call TakeArg((x))                                             322,525   16126230,0   28796,84        20  same
+    Call TakeArg(x)                                                 0,018        890,0       1,59        83  same
+
+G16  1.000 calls with a 100.000-character string  (n=1.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    TakeArg x                                                       0,242        241,9       1,00         5  checksum 100000000
+    TakeArg (x)                                                    22,138      22138,0      91,52        57  same
+    Call TakeArg((x))                                              18,796      18796,2      77,70        51  same
+    Call TakeArg(x)                                                 0,264        264,1       1,09        53  same
+
+G17  20 calls with a 10.000 x 20 Range  (n=20)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    TakeArg x                                                       0,441      22060,0       1,00        36  checksum 40
+    TakeArg (x)                                                  2467,903  123395125,0    5593,61        16  same
+    Call TakeArg((x))                                            2420,789  121039425,0    5486,83        15  same
+    Call TakeArg(x)                                                 0,588      29420,0       1,33        63  same
+
+G18  split 10.000 tokens of 9 digits (100 KB) and add them up  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    X = Mid$(X, p + 1) per token (head-chopping)                  100,470      10047,0      25,49        14  checksum 50005000
+    InStr from a moving start, Mid$ per token                       3,941        394,1       1,00        32  same
+    Split, then a loop over the array                               7,800        780,0       1,98        14  same
+
+G19  split 30.000 tokens of 9 digits (300 KB) and add them up  (n=30.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    X = Mid$(X, p + 1) per token (head-chopping)                  775,048      25834,9      69,08         7  checksum 450015000
+    InStr from a moving start, Mid$ per token                      11,219        374,0       1,00        46  same
+    Split, then a loop over the array                              25,067        835,6       2,23        14  same
+
+G20  1.000 replacements of 10 characters  (n=1.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    1,000 chars: Mid$(X, p, 10) = piece                             0,104        103,5       1,00        18  checksum 1000000056950
+    1,000 chars: X = Left$(X, p - 1) & piece & Mid$(...)            0,767        766,8       7,41       110  same
+    100,000 chars: Mid$(X, p, 10) = piece                           0,109        109,1       1,05        64  checksum 100000009255000
+    100,000 chars: X = Left$(X, p - 1) & piece & Mid$(...)         49,740      49740,4     480,58        15  same as 3
+    1,000,000 chars: Mid$(X, p, 10) = piece                         0,131        130,8       1,26        12  checksum 1,000000096555E+15
+    1,000,000 chars: X = Left$(X, p - 1) & piece & Mid$(...)     2805,450    2805450,3   27105,80        17  same as 5
+
+G21  remove the multiples of 100 (about 1%) from 1.000 Longs  (n=1.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    shift the tail, ReDim Preserve per removal                      0,071         71,3       3,33        37  checksum 9900049435098
+    swap with the last, ReDim Preserve per removal                  0,024         23,9       1,12         3  same
+    swap with the last, count only, one ReDim at the end            0,021         21,4       1,00         1  same
+    copy the kept items to a second array, one pass                 0,026         26,4       1,23         3  same
+
+G22  remove the multiples of 100 (about 1%) from 10.000 Longs  (n=10.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    shift the tail, ReDim Preserve per removal                      7,763        776,3      33,66        74  checksum 99010495006969
+    swap with the last, ReDim Preserve per removal                  0,285         28,5       1,24        69  same
+    swap with the last, count only, one ReDim at the end            0,231         23,1       1,00       126  same
+    copy the kept items to a second array, one pass                 0,314         31,4       1,36        99  same
+
+G23  remove the multiples of 100 (about 1%) from 100.000 Longs  (n=100.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    shift the tail, ReDim Preserve per removal                   1737,685      17376,9     368,72      5252  checksum 990004950023754
+    swap with the last, ReDim Preserve per removal                  4,713         47,1       1,00       189  same
+    swap with the last, count only, one ReDim at the end            5,213         52,1       1,11       554  same
+    copy the kept items to a second array, one pass                 7,934         79,3       1,68       166  same
+
+G24  read a 6.000.000-byte file and add up its bytes  (n=6.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Get one Byte at a time                                      43385,229       7230,9     212,78        20  checksum 749992656
+    Get 60.000-byte chunks                                        203,894         34,0       1,00        29  same
+    one Get of the whole file                                     219,676         36,6       1,08        16  same
+
+G25  write and read back 1.000.000 Longs  FAILED at open, variant 0: error 6: Overflow - skipped
+
+G26  remove 20.000 of 40.000 items, the odd values  (n=40.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Collection: For i = Count To 1 Step -1, Remove i            19791,912     494797,8   11847,90        31  checksum 200000400020000
+    Collection: copy the kept items to a new Collection            17,278        432,0      10,34        44  same
+    Long array: copy the kept items to a second array               1,671         41,8       1,00       209  same
+
+G27  10.000.000 passes, s As Long  (n=10.000.000)
+    variant                                                     median ms        ns/op  x fastest  spread %  result
+    Long counter: s = s + (i And 7)                               260,868         26,1       1,45        39  checksum 35000000
+    Variant counter (As Variant): s = s + (i And 7)              1034,333        103,4       5,73        42  same
+    implicit Variant counter (Dim i): s = s + (i And 7)           901,806         90,2       5,00        62  same
+    Long counter: s = s + 1                                       180,409         18,0       1,00        45  checksum 10000000
+    Variant counter (As Variant): s = s + 1                       216,305         21,6       1,20        34  same as 4
+    implicit Variant counter (Dim i): s = s + 1                   219,760         22,0       1,22        57  same as 4
+
+spread % = (slowest - fastest run) / median. Above 20: noisy, rerun.
+result: checksum = the reference of its group or pair; same (as k) = equal to that reference in every run.
